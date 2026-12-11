@@ -50,7 +50,7 @@ export function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {
             </h1>
             <p className="text-sm xl:text-base leading-relaxed text-blue-100/90 max-w-md">
               Organize pacientes, agenda, prontuários, evolução emocional e financeiro em um único
-              ambiente seguro feito sob medida para psicólogos.
+              ambiente seguro feito sob medida para profissionais de psicologia.
             </p>
           </div>
 

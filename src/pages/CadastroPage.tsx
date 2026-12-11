@@ -124,7 +124,7 @@ export function CadastroPage() {
               id="cadastro-nome"
               type="text"
               autoComplete="name"
-              placeholder="Ex.: Dra. Clara Mendes"
+              placeholder="Seu nome completo"
               value={nome}
               onChange={(e) => setNome(e.target.value)}
               className="pl-10"
@@ -142,7 +142,7 @@ export function CadastroPage() {
               id="cadastro-email"
               type="email"
               autoComplete="email"
-              placeholder="dra.clara@consultorio.com.br"
+              placeholder="seu.nome@consultorio.com.br"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="pl-10"

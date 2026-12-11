@@ -58,7 +58,7 @@ export function LoginPage() {
               id="login-email"
               type="email"
               autoComplete="email"
-              placeholder="dra.clara@consultorio.com.br"
+              placeholder="seu.nome@consultorio.com.br"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="pl-10"

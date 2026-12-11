@@ -442,7 +442,7 @@ export function LandingPage() {
               <div className="lg:col-span-7 space-y-6">
                 <div className="gp-fade-up inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs sm:text-sm font-medium text-blue-50 backdrop-blur-xs">
                   <ShieldCheck className="h-4 w-4 text-sky-300 shrink-0" />
-                  <span>Feito para psicólogas que atendem sozinhas</span>
+                  <span>Feito para quem atende de forma independente na psicologia</span>
                 </div>
 
                 <h1
@@ -463,8 +463,8 @@ export function LandingPage() {
                   style={{ animationDelay: '180ms' }}
                 >
                   O GimPsique reúne agenda, prontuário, financeiro e recibos num lugar só — feito
-                  para a psicóloga que atende sozinha, com sigilo de verdade e suporte humano no
-                  WhatsApp.
+                  para profissionais de psicologia que atendem de forma independente, com sigilo de
+                  verdade e suporte humano no WhatsApp.
                 </p>
 
                 <div
@@ -494,7 +494,7 @@ export function LandingPage() {
                 </p>
               </div>
 
-              {/* Foto principal: psicóloga sorrindo em consultório acolhedor */}
+              {/* Foto principal: atendimento real em consultório de psicologia */}
               <div
                 className="gp-fade-up lg:col-span-5"
                 style={{ animationDelay: '220ms' }}
@@ -502,11 +502,11 @@ export function LandingPage() {
                 <div className="relative mx-auto max-w-md lg:max-w-none">
                   <div className="overflow-hidden rounded-3xl border-2 border-white/25 bg-blue-900/40 shadow-2xl shadow-blue-950/40">
                     <img
-                      src="/brand/hero-psicologa.jpg"
-                      alt="Psicóloga sorrindo em um consultório acolhedor e luminoso, transmitindo calma e confiança"
-                      width={1200}
-                      height={900}
-                      className="aspect-[4/3] w-full object-cover object-center"
+                      src="/brand/hero-consultorio.jpg"
+                      alt="Atendimento presencial em consultório de psicologia luminoso e acolhedor, com profissional e paciente conversando"
+                      width={1400}
+                      height={933}
+                      className="aspect-[3/2] w-full object-cover object-center"
                     />
                   </div>
                   <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs text-blue-50 backdrop-blur-md">
@@ -542,8 +542,8 @@ export function LandingPage() {
                 Você reconhece alguma dessas situações?
               </h2>
               <p className="text-base text-slate-600">
-                Quem atende sozinha acaba acumulando tudo — e o tempo que era para descansar vai
-                embora com a organização.
+                Quem atende de forma independente acaba acumulando tudo — e o tempo que era para
+                descansar vai embora com a organização.
               </p>
             </Reveal>
 
@@ -643,7 +643,7 @@ export function LandingPage() {
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <Reveal className="mx-auto max-w-2xl text-center space-y-3">
               <h2 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-                Feito para quem atende sozinha
+                Feito para quem atende de forma independente
               </h2>
               <p className="text-base text-slate-600">
                 Sem burocracia de grandes clínicas, sem letras miúdas e com gente de verdade pronta
@@ -835,7 +835,7 @@ export function LandingPage() {
                 />
                 <div className="relative mx-auto max-w-2xl space-y-5">
                   <h2 className="font-display text-2xl font-extrabold leading-tight sm:text-4xl">
-                    Pronta para organizar sua clínica sem papelada?
+                    Que tal organizar sua clínica sem papelada?
                   </h2>
                   <p className="text-sm sm:text-base text-blue-100">
                     Experimente na prática com calma e conte com a gente no WhatsApp sempre que
@@ -867,7 +867,7 @@ export function LandingPage() {
             <div className="space-y-2.5">
               <GimPsiqueLogo size="md" />
               <p className="max-w-sm text-sm text-slate-600">
-                Sistema de gestão para psicólogas que atendem sozinhas.
+                Sistema de gestão para profissionais de psicologia com consultório próprio.
               </p>
             </div>
 
@@ -946,7 +946,7 @@ export function LandingPage() {
                   <p>
                     O <strong>GimPsique</strong> é um sistema de apoio à organização de consultórios
                     de psicologia. A responsabilidade ética, clínica e técnica sobre prontuários,
-                    atendimentos e documentos emitidos permanece integralmente com a psicóloga
+                    atendimentos e documentos emitidos permanece integralmente com cada profissional
                     responsável.
                   </p>
                   <p>
@@ -958,7 +958,7 @@ export function LandingPage() {
               ) : (
                 <>
                   <p>
-                    Levamos o sigilo do seu consultório a sério. Cada psicóloga acessa
+                    Levamos o sigilo do seu consultório a sério. Cada profissional acessa
                     exclusivamente os próprios registros e pacientes, com isolamento de conta.
                   </p>
                   <p>
