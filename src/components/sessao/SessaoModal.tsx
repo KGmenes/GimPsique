@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   Calendar,
   Check,
@@ -57,12 +57,14 @@ function toLocalDateTimeInput(isoOrDate: string | Date): string {
   )}:${pad(date.getMinutes())}`
 }
 
+const EMPTY_PACIENTES: Paciente[] = []
+
 export function SessaoModal({
   open,
   onClose,
   onSaved,
   pacienteFixo,
-  pacientes = [],
+  pacientes = EMPTY_PACIENTES,
   sessaoInicial,
   defaultDateIso,
   allowRecurrence = false,
@@ -103,9 +105,22 @@ export function SessaoModal({
   const [aiStructuring, setAiStructuring] = useState(false)
   const [aiNotice, setAiNotice] = useState<string | null>(null)
   const [aiError, setAiError] = useState<string | null>(null)
+  const initializedKeyRef = useRef<string | null>(null)
+
+  const initKey = open
+    ? `${sessaoInicial?.id ?? 'new'}|${pacienteFixo?.id ?? ''}|${defaultDateIso ?? ''}|${allowRecurrence ? '1' : '0'}`
+    : null
 
   useEffect(() => {
-    if (!open) return
+    if (!open || !initKey) {
+      initializedKeyRef.current = null
+      return
+    }
+    if (initializedKeyRef.current === initKey) {
+      return
+    }
+    initializedKeyRef.current = initKey
+
     setError(null)
     setAiNotice(null)
     setAiError(null)
@@ -161,7 +176,7 @@ export function SessaoModal({
     setStatusPagamento('pendente')
     setFormaPagamento('')
     setDataPagamento('')
-  }, [open, sessaoInicial, pacienteFixo, pacientes, defaultDateIso, psicologo, allowRecurrence])
+  }, [open, initKey, sessaoInicial, pacienteFixo, pacientes, defaultDateIso, psicologo, allowRecurrence])
 
   if (!open) return null
 
@@ -532,7 +547,12 @@ export function SessaoModal({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <Label className="mb-0">Escala de Humor (1 a 10)</Label>
+                    <Label className="mb-0">
+                      Escala de Humor (1 a 10)
+                      {humorEscala !== null && (
+                        <span className="ml-1.5 font-bold text-blue-700">({humorEscala}/10)</span>
+                      )}
+                    </Label>
                     {humorEscala !== null && (
                       <button
                         type="button"
@@ -548,12 +568,13 @@ export function SessaoModal({
                       <button
                         key={val}
                         type="button"
-                        onClick={() => setHumorEscala(val)}
+                        aria-pressed={humorEscala === val}
+                        onClick={() => setHumorEscala((prev) => (prev === val ? null : val))}
                         className={cn(
                           'h-8 rounded-lg text-xs font-semibold transition-all cursor-pointer',
                           humorEscala === val
-                            ? 'bg-blue-700 text-white shadow-xs'
-                            : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-300',
+                            ? 'bg-blue-700 text-white shadow-xs ring-2 ring-blue-300'
+                            : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:bg-blue-50/50',
                         )}
                       >
                         {val}
@@ -564,7 +585,14 @@ export function SessaoModal({
 
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <Label className="mb-0">Escala de Ansiedade (1 a 10)</Label>
+                    <Label className="mb-0">
+                      Escala de Ansiedade (1 a 10)
+                      {ansiedadeEscala !== null && (
+                        <span className="ml-1.5 font-bold text-amber-700">
+                          ({ansiedadeEscala}/10)
+                        </span>
+                      )}
+                    </Label>
                     {ansiedadeEscala !== null && (
                       <button
                         type="button"
@@ -580,12 +608,13 @@ export function SessaoModal({
                       <button
                         key={val}
                         type="button"
-                        onClick={() => setAnsiedadeEscala(val)}
+                        aria-pressed={ansiedadeEscala === val}
+                        onClick={() => setAnsiedadeEscala((prev) => (prev === val ? null : val))}
                         className={cn(
                           'h-8 rounded-lg text-xs font-semibold transition-all cursor-pointer',
                           ansiedadeEscala === val
-                            ? 'bg-amber-600 text-white shadow-xs'
-                            : 'border border-slate-200 bg-white text-slate-600 hover:border-amber-300',
+                            ? 'bg-amber-600 text-white shadow-xs ring-2 ring-amber-300'
+                            : 'border border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/50',
                         )}
                       >
                         {val}
