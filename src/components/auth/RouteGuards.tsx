@@ -100,16 +100,25 @@ function AccountStatusGate({
   )
 }
 
+const SUPER_ADMIN_EMAIL = 'gimeneskevin@gmail.com'
+
 export function PrivateRoute() {
   const { user, psicologo, loading, refreshProfile, signOut } = useAuth()
 
   if (loading) return <FullPageLoader />
   if (!user) return <Navigate to="/login" replace />
 
-  if (psicologo && psicologo.status_conta !== 'ativo') {
+  const normalizedEmail = (psicologo?.email || user.email || '').trim().toLowerCase()
+  const isOwner = normalizedEmail === SUPER_ADMIN_EMAIL || psicologo?.role === 'super_admin'
+
+  if (
+    !isOwner &&
+    psicologo &&
+    (psicologo.status_conta === 'pendente' || psicologo.status_conta === 'bloqueado')
+  ) {
     return (
       <AccountStatusGate
-        status={psicologo.status_conta === 'bloqueado' ? 'bloqueado' : 'pendente'}
+        status={psicologo.status_conta}
         email={psicologo.email || user.email}
         onRefresh={refreshProfile}
         onSignOut={signOut}
@@ -126,11 +135,12 @@ export function AdminRoute() {
   if (loading) return <FullPageLoader />
   if (!user || !psicologo) return <Navigate to="/login" replace />
 
-  const allowed =
-    psicologo.status_conta === 'ativo' &&
-    (psicologo.role === 'super_admin' || psicologo.role === 'colaborador')
+  const normalizedEmail = (psicologo.email || user.email || '').trim().toLowerCase()
+  const isOwner = normalizedEmail === SUPER_ADMIN_EMAIL || psicologo.role === 'super_admin'
+  const isActiveColab =
+    psicologo.role === 'colaborador' && psicologo.status_conta === 'ativo'
 
-  if (!allowed) {
+  if (!isOwner && !isActiveColab) {
     return <Navigate to="/" replace />
   }
 

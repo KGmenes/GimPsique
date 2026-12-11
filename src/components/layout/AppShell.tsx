@@ -92,10 +92,12 @@ export function AppShell() {
   const displayName = psicologo?.nome || user?.name || 'Psicólogo(a)'
   const initials = getInitials(displayName)
   const pageMeta = getPageMeta(location.pathname)
+  const normalizedEmail = (psicologo?.email || user?.email || '').trim().toLowerCase()
+  const isSuperAdmin =
+    psicologo?.role === 'super_admin' || normalizedEmail === 'gimeneskevin@gmail.com'
   const canAccessAdmin =
-    psicologo?.status_conta === 'ativo' &&
-    (psicologo?.role === 'super_admin' || psicologo?.role === 'colaborador')
-  const isSuperAdmin = psicologo?.role === 'super_admin'
+    isSuperAdmin ||
+    (psicologo?.role === 'colaborador' && psicologo?.status_conta === 'ativo')
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-white border-r border-slate-200/80">
