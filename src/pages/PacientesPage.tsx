@@ -1,0 +1,358 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  AlertTriangle,
+  Calendar,
+  ChevronRight,
+  MapPin,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  UserPlus,
+  Users,
+  Video,
+} from 'lucide-react'
+import { Alert } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Badge, Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { usePrivacy } from '@/contexts/PrivacyContext'
+import { neon } from '@/lib/neon'
+import { calculateAge, cn, formatShortDatePtBr, getInitials } from '@/lib/utils'
+import type { ModalidadePreferida, Paciente, PacienteStatus, Sessao } from '@/types/database'
+
+type StatusFilter = 'todos' | PacienteStatus
+
+const statusMeta: Record<
+  PacienteStatus,
+  { label: string; tone: 'emerald' | 'amber' | 'blue' | 'slate' }
+> = {
+  ativo: { label: 'Ativo', tone: 'emerald' },
+  pausa: { label: 'Em pausa', tone: 'amber' },
+  alta: { label: 'Alta', tone: 'blue' },
+  inativo: { label: 'Inativo', tone: 'slate' },
+}
+
+const modalidadeLabel: Record<ModalidadePreferida, string> = {
+  online: 'Online',
+  presencial: 'Presencial',
+  hibrido: 'Híbrido',
+}
+
+export function PacientesPage() {
+  const { privacyMode } = usePrivacy()
+
+  const [pacientes, setPacientes] = useState<Paciente[]>([])
+  const [lastSessionMap, setLastSessionMap] = useState<Record<string, string>>({})
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const loadPacientes = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+
+    try {
+      const [pacientesRes, sessoesRes] = await Promise.all([
+        neon.from('pacientes').select('*').order('nome', { ascending: true }),
+        neon
+          .from('sessoes')
+          .select('paciente_id, data_hora, status')
+          .order('data_hora', { ascending: false }),
+      ])
+
+      if (pacientesRes.error) throw new Error(pacientesRes.error.message)
+      if (sessoesRes.error) throw new Error(sessoesRes.error.message)
+
+      const list = (pacientesRes.data as Paciente[] | null) ?? []
+      const sessoes = (sessoesRes.data as Pick<Sessao, 'paciente_id' | 'data_hora' | 'status'>[] | null) ?? []
+
+      const latestByPatient: Record<string, string> = {}
+      for (const s of sessoes) {
+        if (s.status === 'cancelada') continue
+        if (!latestByPatient[s.paciente_id]) {
+          latestByPatient[s.paciente_id] = s.data_hora
+        }
+      }
+
+      setPacientes(list)
+      setLastSessionMap(latestByPatient)
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível carregar a lista de pacientes.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadPacientes()
+  }, [loadPacientes])
+
+  const counts = useMemo(() => {
+    return {
+      todos: pacientes.length,
+      ativo: pacientes.filter((p) => p.status === 'ativo').length,
+      pausa: pacientes.filter((p) => p.status === 'pausa').length,
+      alta: pacientes.filter((p) => p.status === 'alta').length,
+      inativo: pacientes.filter((p) => p.status === 'inativo').length,
+    }
+  }, [pacientes])
+
+  const filteredPacientes = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    return pacientes.filter((p) => {
+      if (statusFilter !== 'todos' && p.status !== statusFilter) return false
+      if (!query) return true
+
+      const searchable = [
+        p.nome,
+        p.queixa_principal ?? '',
+        p.objetivo_texto ?? '',
+        ...(p.objetivos_terapeuticos ?? []),
+        p.telefone ?? '',
+        p.whatsapp ?? '',
+      ]
+        .join(' ')
+        .toLowerCase()
+
+      return searchable.includes(query)
+    })
+  }, [pacientes, search, statusFilter])
+
+  const filterButtons: { id: StatusFilter; label: string }[] = [
+    { id: 'todos', label: 'Todos' },
+    { id: 'ativo', label: 'Ativos' },
+    { id: 'pausa', label: 'Em pausa' },
+    { id: 'alta', label: 'Alta' },
+    { id: 'inativo', label: 'Inativos' },
+  ]
+
+  return (
+    <div className="space-y-6">
+      {error && (
+        <Alert tone="error" title="Erro ao carregar pacientes">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button size="sm" variant="outline" onClick={() => void loadPacientes()}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Tentar novamente
+            </Button>
+          </div>
+        </Alert>
+      )}
+
+      {/* Barra de busca, filtros e CTA Novo Paciente */}
+      <Card>
+        <CardContent className="p-5 space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1 max-w-xl">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar por nome, queixa principal, objetivo ou telefone..."
+                className="pl-10"
+              />
+            </div>
+
+            <Link to="/pacientes/novo" className="shrink-0">
+              <Button className="w-full sm:w-auto">
+                <UserPlus className="h-4 w-4" />
+                Novo Paciente
+              </Button>
+            </Link>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {filterButtons.map((btn) => {
+              const active = statusFilter === btn.id
+              return (
+                <button
+                  key={btn.id}
+                  type="button"
+                  onClick={() => setStatusFilter(btn.id)}
+                  className={cn(
+                    'inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                    active
+                      ? 'bg-blue-700 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-800',
+                  )}
+                >
+                  <span>{btn.label}</span>
+                  <span
+                    className={cn(
+                      'rounded-full px-1.5 py-0.2 text-[11px]',
+                      active ? 'bg-white/20 text-white' : 'bg-white text-slate-500',
+                    )}
+                  >
+                    {counts[btn.id]}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Listagem */}
+      {loading ? (
+        <div className="space-y-3 animate-pulse">
+          {[1, 2, 3, 4].map((item) => (
+            <div key={item} className="h-24 rounded-2xl border border-slate-200 bg-white" />
+          ))}
+        </div>
+      ) : pacientes.length === 0 ? (
+        <Card className="border-dashed border-blue-200 bg-white">
+          <CardContent className="flex flex-col items-center justify-center py-16 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 ring-1 ring-blue-100">
+              <Users className="h-7 w-7" />
+            </div>
+            <h2 className="mt-4 font-display text-xl font-bold text-slate-900">
+              Nenhum paciente cadastrado ainda
+            </h2>
+            <p className="mt-1.5 max-w-md text-sm text-slate-500">
+              Cadastre seu primeiro paciente com a anamnese psicológica completa para iniciar o
+              acompanhamento clínico no GimPsique.
+            </p>
+            <Link to="/pacientes/novo" className="mt-6">
+              <Button>
+                <UserPlus className="h-4 w-4" />
+                Cadastrar primeiro paciente
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
+      ) : filteredPacientes.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-14 text-center">
+            <Search className="h-9 w-9 text-slate-300" />
+            <p className="mt-3 text-sm font-semibold text-slate-800">
+              Nenhum paciente encontrado com os filtros atuais
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Tente limpar a busca ou selecionar o filtro &ldquo;Todos&rdquo;.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-4"
+              onClick={() => {
+                setSearch('')
+                setStatusFilter('todos')
+              }}
+            >
+              Limpar filtros
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {filteredPacientes.map((paciente) => {
+            const statusInfo = statusMeta[paciente.status]
+            const age = calculateAge(paciente.data_nascimento)
+            const lastSessionIso = lastSessionMap[paciente.id]
+            const primaryFocus =
+              paciente.queixa_principal ||
+              paciente.objetivos_terapeuticos?.[0] ||
+              paciente.objetivo_texto ||
+              'Anamnese inicial em andamento'
+
+            return (
+              <Link
+                key={paciente.id}
+                to={`/pacientes/${paciente.id}`}
+                className="group block rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-xs transition-all duration-150 hover:border-blue-300 hover:bg-blue-50/20 hover:shadow-sm"
+              >
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-50 to-blue-100 text-sm font-bold text-blue-800 ring-1 ring-blue-200/70">
+                      {getInitials(paciente.nome)}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3
+                          className={cn(
+                            'font-display text-base font-bold text-slate-900 group-hover:text-blue-800 transition-colors truncate',
+                            privacyMode && 'privacy-blur',
+                          )}
+                        >
+                          {paciente.nome}
+                        </h3>
+                        {age !== null && (
+                          <span className="text-xs font-medium text-slate-400">{age} anos</span>
+                        )}
+                        <Badge tone={statusInfo.tone}>{statusInfo.label}</Badge>
+
+                        {paciente.nivel_risco === 'alto' && (
+                          <Badge tone="rose">
+                            <ShieldAlert className="h-3 w-3" />
+                            Risco alto
+                          </Badge>
+                        )}
+                        {paciente.nivel_risco === 'moderado' && (
+                          <Badge tone="amber">
+                            <AlertTriangle className="h-3 w-3" />
+                            Risco moderado
+                          </Badge>
+                        )}
+                      </div>
+
+                      <p className="mt-1.5 text-sm text-slate-600 line-clamp-1">{primaryFocus}</p>
+
+                      {paciente.objetivos_terapeuticos?.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {paciente.objetivos_terapeuticos.slice(0, 3).map((obj) => (
+                            <span
+                              key={obj}
+                              className="rounded-md bg-blue-50/80 px-2 py-0.5 text-[11px] font-medium text-blue-800"
+                            >
+                              {obj}
+                            </span>
+                          ))}
+                          {paciente.objetivos_terapeuticos.length > 3 && (
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                              +{paciente.objetivos_terapeuticos.length - 3}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 border-t border-slate-100 pt-3 sm:border-0 sm:pt-0 sm:justify-end shrink-0">
+                    <div className="flex flex-col sm:items-end gap-1 text-xs text-slate-500">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                        <Calendar className="h-3.5 w-3.5 text-blue-600" />
+                        {lastSessionIso
+                          ? `Última sessão: ${formatShortDatePtBr(lastSessionIso)}`
+                          : 'Nenhuma sessão ainda'}
+                      </span>
+                      {paciente.modalidade_preferida && (
+                        <span className="inline-flex items-center gap-1 text-slate-500">
+                          {paciente.modalidade_preferida === 'presencial' ? (
+                            <MapPin className="h-3.5 w-3.5" />
+                          ) : (
+                            <Video className="h-3.5 w-3.5 text-blue-600" />
+                          )}
+                          {modalidadeLabel[paciente.modalidade_preferida]}
+                        </span>
+                      )}
+                    </div>
+
+                    <ChevronRight className="h-5 w-5 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-blue-700" />
+                  </div>
+                </div>
+              </Link>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}

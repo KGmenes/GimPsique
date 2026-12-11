@@ -1,0 +1,409 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useLocation, useParams } from 'react-router-dom'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CalendarClock,
+  CalendarPlus,
+  FileText,
+  MessageCircle,
+  ShieldAlert,
+  Sparkles,
+  User,
+  Wallet,
+} from 'lucide-react'
+import { DocumentosClinicosSection } from '@/components/paciente/DocumentosClinicosSection'
+import { FinanceiroPacienteSection } from '@/components/paciente/FinanceiroPacienteSection'
+import {
+  PacienteForm,
+  type PacienteFormPayload,
+} from '@/components/paciente/PacienteForm'
+import { SessoesPacienteSection } from '@/components/paciente/SessoesPacienteSection'
+import { SessaoModal } from '@/components/sessao/SessaoModal'
+import { Alert } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Badge, Card, CardContent } from '@/components/ui/card'
+import { useAuth } from '@/contexts/AuthContext'
+import { usePrivacy } from '@/contexts/PrivacyContext'
+import { neon } from '@/lib/neon'
+import { printDeclaracaoComparecimento } from '@/lib/printDocuments'
+import {
+  buildWhatsAppUrl,
+  calculateAge,
+  cn,
+  formatCurrency,
+  getInitials,
+} from '@/lib/utils'
+import type { DocumentoClinico, Paciente, PacienteStatus, Sessao } from '@/types/database'
+
+type ProfileTab = 'sessoes' | 'documentos' | 'dados' | 'financeiro'
+
+const statusMeta: Record<
+  PacienteStatus,
+  { label: string; tone: 'emerald' | 'amber' | 'blue' | 'slate' }
+> = {
+  ativo: { label: 'Ativo', tone: 'emerald' },
+  pausa: { label: 'Em pausa', tone: 'amber' },
+  alta: { label: 'Alta', tone: 'blue' },
+  inativo: { label: 'Inativo', tone: 'slate' },
+}
+
+export function PacienteDetalhesPage() {
+  const { id } = useParams<{ id: string }>()
+  const location = useLocation()
+  const { psicologo } = useAuth()
+  const { privacyMode } = usePrivacy()
+
+  const initialMessage =
+    (location.state as { successMessage?: string } | null)?.successMessage ?? null
+
+  const [paciente, setPaciente] = useState<Paciente | null>(null)
+  const [sessoes, setSessoes] = useState<Sessao[]>([])
+  const [documentos, setDocumentos] = useState<DocumentoClinico[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = useState<string | null>(initialMessage)
+  const [activeTab, setActiveTab] = useState<ProfileTab>('sessoes')
+
+  // Modal de sessão
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editingSessao, setEditingSessao] = useState<Sessao | null>(null)
+
+  const loadAll = useCallback(async () => {
+    if (!id) return
+    setLoading(true)
+    setError(null)
+
+    try {
+      const [pacRes, sesRes, docRes] = await Promise.all([
+        neon.from('pacientes').select('*').eq('id', id).maybeSingle(),
+        neon
+          .from('sessoes')
+          .select('*')
+          .eq('paciente_id', id)
+          .order('data_hora', { ascending: false }),
+        neon
+          .from('documentos_clinicos')
+          .select('*')
+          .eq('paciente_id', id)
+          .order('created_at', { ascending: false }),
+      ])
+
+      if (pacRes.error) throw new Error(pacRes.error.message)
+      if (sesRes.error) throw new Error(sesRes.error.message)
+      if (docRes.error) throw new Error(docRes.error.message)
+
+      setPaciente((pacRes.data as Paciente | null) ?? null)
+      setSessoes((sesRes.data as Sessao[] | null) ?? [])
+      setDocumentos((docRes.data as DocumentoClinico[] | null) ?? [])
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Não foi possível carregar o perfil do paciente.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [id])
+
+  useEffect(() => {
+    void loadAll()
+  }, [loadAll])
+
+  async function handleUpdatePaciente(payload: PacienteFormPayload) {
+    if (!paciente) return
+    setSaving(true)
+    setError(null)
+    setSuccessMessage(null)
+
+    try {
+      const { data, error: updateError } = await neon
+        .from('pacientes')
+        .update(payload)
+        .eq('id', paciente.id)
+        .select('*')
+        .single()
+
+      if (updateError || !data) {
+        throw new Error(updateError?.message || 'Não foi possível atualizar o cadastro.')
+      }
+
+      setPaciente(data as Paciente)
+      setSuccessMessage('Alterações salvas com sucesso!')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao atualizar dados do paciente.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleMarcarPago(sessao: Sessao) {
+    setError(null)
+    const today = new Date().toISOString().slice(0, 10)
+    const { error: updateErr } = await neon
+      .from('sessoes')
+      .update({
+        status_pagamento: 'pago',
+        data_pagamento: today,
+      })
+      .eq('id', sessao.id)
+
+    if (updateErr) {
+      setError(updateErr.message)
+      return
+    }
+
+    setSuccessMessage('Pagamento confirmado com sucesso!')
+    await loadAll()
+  }
+
+  if (loading) {
+    return (
+      <div className="space-y-5 animate-pulse">
+        <div className="h-36 rounded-3xl bg-white border border-slate-200" />
+        <div className="h-96 rounded-2xl bg-white border border-slate-200" />
+      </div>
+    )
+  }
+
+  if (!paciente) {
+    return (
+      <Card>
+        <CardContent className="py-14 text-center space-y-4">
+          <p className="font-display text-lg font-bold text-slate-900">Paciente não encontrado</p>
+          <p className="text-sm text-slate-500">
+            Este registro pode ter sido removido ou não pertence à sua conta.
+          </p>
+          <Link to="/pacientes">
+            <Button variant="outline">
+              <ArrowLeft className="h-4 w-4" />
+              Voltar para Pacientes
+            </Button>
+          </Link>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  const age = calculateAge(paciente.data_nascimento)
+  const statusInfo = statusMeta[paciente.status]
+  const whatsUrl = buildWhatsAppUrl(
+    paciente.whatsapp || paciente.telefone,
+    `Olá ${paciente.nome.split(' ')[0]}, tudo bem?`,
+  )
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <Link to="/pacientes">
+          <Button variant="ghost" size="sm" className="-ml-2 text-slate-600">
+            <ArrowLeft className="h-4 w-4" />
+            Voltar para Pacientes
+          </Button>
+        </Link>
+      </div>
+
+      {successMessage && (
+        <Alert tone="success" title="Tudo certo!">
+          {successMessage}
+        </Alert>
+      )}
+
+      {error && (
+        <Alert tone="error" title="Atenção">
+          {error}
+        </Alert>
+      )}
+
+      {/* Alerta clínico se risco moderado/alto ou alertas_clinicos */}
+      {(paciente.nivel_risco !== 'baixo' || paciente.alertas_clinicos) && (
+        <div
+          className={cn(
+            'flex items-start gap-3 rounded-2xl border px-5 py-3.5 text-sm',
+            paciente.nivel_risco === 'alto'
+              ? 'border-rose-200 bg-rose-50 text-rose-900'
+              : 'border-amber-200 bg-amber-50 text-amber-950',
+          )}
+        >
+          {paciente.nivel_risco === 'alto' ? (
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+          ) : (
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          )}
+          <div>
+            <p className="font-semibold">
+              {paciente.nivel_risco === 'alto'
+                ? 'Alerta Clínico — Nível de Risco Alto'
+                : paciente.nivel_risco === 'moderado'
+                  ? 'Atenção Clínica — Nível de Risco Moderado'
+                  : 'Alerta Clínico Registrado'}
+            </p>
+            {paciente.alertas_clinicos && (
+              <p className="mt-0.5 text-xs sm:text-sm opacity-90">{paciente.alertas_clinicos}</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Cabeçalho clínico */}
+      <Card className="overflow-hidden">
+        <div className="h-2 bg-gradient-to-r from-blue-900 via-blue-700 to-blue-500" />
+        <CardContent className="p-6">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-800 to-blue-600 font-display text-xl font-bold text-white shadow-sm">
+                {getInitials(paciente.nome)}
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2
+                    className={cn(
+                      'font-display text-xl sm:text-2xl font-bold text-slate-900 truncate',
+                      privacyMode && 'privacy-blur',
+                    )}
+                  >
+                    {paciente.nome}
+                  </h2>
+                  <Badge tone={statusInfo.tone}>{statusInfo.label}</Badge>
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-slate-500">
+                  {age !== null && <span>{age} anos</span>}
+                  {paciente.profissao && <span>{paciente.profissao}</span>}
+                  {paciente.valor_sessao !== null && (
+                    <span className={cn('font-medium text-blue-800', privacyMode && 'privacy-blur')}>
+                      Sessão: {formatCurrency(Number(paciente.valor_sessao))}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingSessao(null)
+                  setModalOpen(true)
+                }}
+              >
+                <CalendarPlus className="h-4 w-4" />
+                Nova Sessão
+              </Button>
+
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  printDeclaracaoComparecimento({
+                    psicologo,
+                    paciente,
+                  })
+                }
+              >
+                <FileText className="h-4 w-4" />
+                Declaração
+              </Button>
+
+              {whatsUrl && (
+                <a
+                  href={whatsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  WhatsApp
+                </a>
+              )}
+            </div>
+          </div>
+
+          {/* Navegação de abas */}
+          <div className="mt-6 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+            {(
+              [
+                { id: 'sessoes', label: `Evolução & Sessões (${sessoes.length})`, icon: CalendarClock },
+                {
+                  id: 'documentos',
+                  label: `Assistente IA & Documentos (${documentos.length})`,
+                  icon: Sparkles,
+                },
+                { id: 'dados', label: 'Dados & Anamnese', icon: User },
+                { id: 'financeiro', label: 'Financeiro do Paciente', icon: Wallet },
+              ] as const
+            ).map(({ id: tabId, label, icon: Icon }) => (
+              <button
+                key={tabId}
+                type="button"
+                onClick={() => setActiveTab(tabId)}
+                className={cn(
+                  'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+                  activeTab === tabId
+                    ? 'bg-blue-700 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-800',
+                )}
+              >
+                <Icon className="h-4 w-4" />
+                {label}
+              </button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Conteúdo das 4 Abas */}
+      {activeTab === 'sessoes' && (
+        <SessoesPacienteSection
+          paciente={paciente}
+          sessoes={sessoes}
+          onNovaSessao={() => {
+            setEditingSessao(null)
+            setModalOpen(true)
+          }}
+          onEditarSessao={(sessao) => {
+            setEditingSessao(sessao)
+            setModalOpen(true)
+          }}
+          onMarcarPago={handleMarcarPago}
+        />
+      )}
+
+      {activeTab === 'documentos' && (
+        <DocumentosClinicosSection paciente={paciente} documentos={documentos} />
+      )}
+
+      {activeTab === 'dados' && (
+        <PacienteForm
+          key={paciente.updated_at}
+          initialData={paciente}
+          submitLabel="Salvar alterações"
+          submitting={saving}
+          error={error}
+          onSubmit={handleUpdatePaciente}
+        />
+      )}
+
+      {activeTab === 'financeiro' && (
+        <FinanceiroPacienteSection
+          paciente={paciente}
+          sessoes={sessoes}
+          onMarcarPago={handleMarcarPago}
+        />
+      )}
+
+      {/* Modal de Nova / Editar Sessão */}
+      <SessaoModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        onSaved={() => {
+          setSuccessMessage(
+            editingSessao ? 'Sessão atualizada com sucesso!' : 'Sessão registrada com sucesso!',
+          )
+          void loadAll()
+        }}
+        pacienteFixo={paciente}
+        sessaoInicial={editingSessao}
+      />
+    </div>
+  )
+}

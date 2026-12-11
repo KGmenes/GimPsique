@@ -1,0 +1,804 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  AlertTriangle,
+  ArrowRight,
+  CalendarCheck2,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  MapPin,
+  MessageCircle,
+  RefreshCw,
+  TrendingUp,
+  UserCheck,
+  Users,
+  Video,
+  Wallet,
+} from 'lucide-react'
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
+import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
+import { Alert } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import {
+  Badge,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import { useAuth } from '@/contexts/AuthContext'
+import { usePrivacy } from '@/contexts/PrivacyContext'
+import { neon } from '@/lib/neon'
+import {
+  buildWhatsAppUrl,
+  cn,
+  formatCurrency,
+  formatFullDatePtBr,
+  formatShortDatePtBr,
+  formatTimePtBr,
+  getGreetingByHour,
+  getInitials,
+} from '@/lib/utils'
+import type { Paciente, Sessao, SessaoStatus, TransacaoFinanceira } from '@/types/database'
+
+interface PacienteSemRetorno {
+  paciente: Paciente
+  ultimaSessaoIso: string
+  diasSemSessao: number
+}
+
+interface MonthlyChartPoint {
+  mes: string
+  sessoes: number
+  receita: number
+}
+
+const statusConfig: Record<
+  SessaoStatus,
+  { label: string; tone: 'blue' | 'emerald' | 'rose' | 'amber' | 'slate' }
+> = {
+  agendada: { label: 'Agendada', tone: 'blue' },
+  realizada: { label: 'Realizada', tone: 'emerald' },
+  falta: { label: 'Falta', tone: 'rose' },
+  falta_justificada: { label: 'Falta justificada', tone: 'amber' },
+  remarcada: { label: 'Remarcada', tone: 'slate' },
+  cancelada: { label: 'Cancelada', tone: 'slate' },
+}
+
+function startOfWeek(date: Date): Date {
+  const d = new Date(date)
+  const day = d.getDay()
+  const diff = day === 0 ? -6 : 1 - day // Segunda-feira como início da semana
+  d.setDate(d.getDate() + diff)
+  d.setHours(0, 0, 0, 0)
+  return d
+}
+
+function endOfWeek(date: Date): Date {
+  const start = startOfWeek(date)
+  const end = new Date(start)
+  end.setDate(start.getDate() + 6)
+  end.setHours(23, 59, 59, 999)
+  return end
+}
+
+function isSameDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  )
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="space-y-6 animate-pulse">
+      <div className="h-32 rounded-3xl bg-blue-100/70" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[1, 2, 3, 4].map((item) => (
+          <div key={item} className="h-32 rounded-2xl border border-slate-200 bg-white p-5" />
+        ))}
+      </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="h-80 rounded-2xl border border-slate-200 bg-white lg:col-span-2" />
+        <div className="h-80 rounded-2xl border border-slate-200 bg-white" />
+      </div>
+    </div>
+  )
+}
+
+export function DashboardPage() {
+  const { user, psicologo } = useAuth()
+  const { privacyMode } = usePrivacy()
+
+  const [pacientes, setPacientes] = useState<Paciente[]>([])
+  const [sessoes, setSessoes] = useState<Sessao[]>([])
+  const [transacoes, setTransacoes] = useState<TransacaoFinanceira[]>([])
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [chartMetric, setChartMetric] = useState<'sessoes' | 'receita'>('sessoes')
+
+  const loadDashboardData = useCallback(async (isRefresh = false) => {
+    if (isRefresh) {
+      setRefreshing(true)
+    } else {
+      setLoading(true)
+    }
+    setError(null)
+
+    try {
+      const [pacientesRes, sessoesRes, transacoesRes] = await Promise.all([
+        neon.from('pacientes').select('*').order('nome', { ascending: true }),
+        neon.from('sessoes').select('*').order('data_hora', { ascending: false }),
+        neon
+          .from('transacoes_financeiras')
+          .select('*')
+          .order('data_vencimento', { ascending: false }),
+      ])
+
+      if (pacientesRes.error) throw new Error(pacientesRes.error.message)
+      if (sessoesRes.error) throw new Error(sessoesRes.error.message)
+      if (transacoesRes.error) throw new Error(transacoesRes.error.message)
+
+      setPacientes((pacientesRes.data as Paciente[] | null) ?? [])
+      setSessoes((sessoesRes.data as Sessao[] | null) ?? [])
+      setTransacoes((transacoesRes.data as TransacaoFinanceira[] | null) ?? [])
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível carregar os dados do consultório no momento.'
+      setError(msg)
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadDashboardData(false)
+  }, [loadDashboardData])
+
+  const pacientesById = useMemo(() => {
+    const map = new Map<string, Paciente>()
+    for (const p of pacientes) {
+      map.set(p.id, p)
+    }
+    return map
+  }, [pacientes])
+
+  const metrics = useMemo(() => {
+    const now = new Date()
+    const weekStart = startOfWeek(now)
+    const weekEnd = endOfWeek(now)
+    const currentMonth = now.getMonth()
+    const currentYear = now.getFullYear()
+
+    const activePatients = pacientes.filter((p) => p.status === 'ativo')
+
+    // Sessões da semana atual (excluindo canceladas)
+    const weekSessions = sessoes.filter((s) => {
+      if (s.status === 'cancelada') return false
+      const dt = new Date(s.data_hora)
+      return dt >= weekStart && dt <= weekEnd
+    })
+    const weekRealized = weekSessions.filter((s) => s.status === 'realizada').length
+    const weekScheduled = weekSessions.filter((s) => s.status === 'agendada').length
+
+    // Agenda de hoje (ordenada por horário crescente)
+    const todaySessions = sessoes
+      .filter((s) => s.status !== 'cancelada' && isSameDay(new Date(s.data_hora), now))
+      .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
+
+    // Faturamento do mês (sessões + receitas extras não duplicadas por sessao_id)
+    const linkedSessionIds = new Set(
+      transacoes.filter((t) => t.sessao_id).map((t) => t.sessao_id as string),
+    )
+
+    let receivedMonth = 0
+    let pendingMonth = 0
+
+    for (const s of sessoes) {
+      if (s.status === 'cancelada' || linkedSessionIds.has(s.id)) continue
+      const dt = new Date(s.data_hora)
+      if (dt.getMonth() !== currentMonth || dt.getFullYear() !== currentYear) continue
+      const amount = Number(s.valor ?? 0)
+      if (s.status_pagamento === 'pago') receivedMonth += amount
+      if (s.status_pagamento === 'pendente') pendingMonth += amount
+    }
+
+    for (const t of transacoes) {
+      if (t.tipo !== 'receita' || t.status === 'cancelado') continue
+      const dt = new Date(`${t.data_vencimento}T12:00:00`)
+      if (dt.getMonth() !== currentMonth || dt.getFullYear() !== currentYear) continue
+      const amount = Number(t.valor ?? 0)
+      if (t.status === 'pago') receivedMonth += amount
+      if (t.status === 'pendente' || t.status === 'atrasado') pendingMonth += amount
+    }
+
+    // Pacientes sem retorno (> 21 dias desde a última sessão realizada e sem sessão futura agendada)
+    const msInDay = 1000 * 60 * 60 * 24
+    const noReturnPatients: PacienteSemRetorno[] = []
+
+    for (const patient of activePatients) {
+      const patientSessions = sessoes.filter((s) => s.paciente_id === patient.id)
+      const hasUpcoming = patientSessions.some(
+        (s) => s.status === 'agendada' && new Date(s.data_hora) >= now,
+      )
+      if (hasUpcoming) continue
+
+      const realized = patientSessions
+        .filter((s) => s.status === 'realizada')
+        .sort((a, b) => new Date(b.data_hora).getTime() - new Date(a.data_hora).getTime())
+
+      if (realized.length === 0) continue
+
+      const lastSession = realized[0]
+      const daysSince = Math.floor((now.getTime() - new Date(lastSession.data_hora).getTime()) / msInDay)
+
+      if (daysSince > 21) {
+        noReturnPatients.push({
+          paciente: patient,
+          ultimaSessaoIso: lastSession.data_hora,
+          diasSemSessao: daysSince,
+        })
+      }
+    }
+
+    noReturnPatients.sort((a, b) => b.diasSemSessao - a.diasSemSessao)
+
+    // Evolução mensal (últimos 6 meses)
+    const monthlySeries: MonthlyChartPoint[] = []
+    for (let offset = 5; offset >= 0; offset -= 1) {
+      const refDate = new Date(currentYear, currentMonth - offset, 1)
+      const targetMonth = refDate.getMonth()
+      const targetYear = refDate.getFullYear()
+      const label = new Intl.DateTimeFormat('pt-BR', { month: 'short' })
+        .format(refDate)
+        .replace('.', '')
+      const capitalizedLabel = label.charAt(0).toUpperCase() + label.slice(1)
+
+      let monthSessionsCount = 0
+      let monthRevenue = 0
+
+      for (const s of sessoes) {
+        const dt = new Date(s.data_hora)
+        if (dt.getMonth() !== targetMonth || dt.getFullYear() !== targetYear) continue
+        if (s.status === 'realizada') monthSessionsCount += 1
+        if (
+          s.status !== 'cancelada' &&
+          !linkedSessionIds.has(s.id) &&
+          s.status_pagamento === 'pago'
+        ) {
+          monthRevenue += Number(s.valor ?? 0)
+        }
+      }
+
+      for (const t of transacoes) {
+        if (t.tipo !== 'receita' || t.status !== 'pago') continue
+        const dt = new Date(`${t.data_vencimento}T12:00:00`)
+        if (dt.getMonth() !== targetMonth || dt.getFullYear() !== targetYear) continue
+        monthRevenue += Number(t.valor ?? 0)
+      }
+
+      monthlySeries.push({
+        mes: capitalizedLabel,
+        sessoes: monthSessionsCount,
+        receita: monthRevenue,
+      })
+    }
+
+    return {
+      activePatientsCount: activePatients.length,
+      totalPatientsCount: pacientes.length,
+      weekSessionsCount: weekSessions.length,
+      weekRealized,
+      weekScheduled,
+      receivedMonth,
+      pendingMonth,
+      todaySessions,
+      noReturnPatients,
+      monthlySeries,
+    }
+  }, [pacientes, sessoes, transacoes])
+
+  const displayName = psicologo?.nome || user?.name || 'Psicólogo(a)'
+  const greeting = getGreetingByHour()
+  const todayLabel = formatFullDatePtBr()
+
+  if (loading) {
+    return <DashboardSkeleton />
+  }
+
+  return (
+    <div className="space-y-6">
+      {error && (
+        <Alert tone="error" title="Erro ao carregar dados do consultório">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button size="sm" variant="outline" onClick={() => void loadDashboardData(true)}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Tentar novamente
+            </Button>
+          </div>
+        </Alert>
+      )}
+
+      {/* Hero Greeting Banner */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-950 via-blue-800 to-blue-600 p-6 sm:p-7 text-white shadow-sm">
+        <div className="gp-grid-pattern pointer-events-none absolute inset-0 opacity-45" />
+        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-sky-300/20 blur-3xl" />
+
+        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wider text-blue-200">
+              {todayLabel}
+            </p>
+            <h2 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight">
+              {greeting}, {displayName}
+            </h2>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              {psicologo?.crp && (
+                <span className="inline-flex items-center rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-blue-50 ring-1 ring-white/20">
+                  CRP {psicologo.crp}
+                </span>
+              )}
+              {psicologo?.abordagem && (
+                <span className="inline-flex items-center rounded-full bg-white/12 px-3 py-1 text-xs font-medium text-blue-100 ring-1 ring-white/15">
+                  {psicologo.abordagem}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-3 py-1 text-xs font-medium text-emerald-100 ring-1 ring-emerald-300/25">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
+                Neon conectado em tempo real
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <GimPsiqueLogo
+              variant="light"
+              size="md"
+              className="hidden md:inline-block opacity-95"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void loadDashboardData(true)}
+              disabled={refreshing}
+              className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white hover:border-white/40"
+            >
+              <RefreshCw className={cn('h-4 w-4', refreshing && 'animate-spin')} />
+              Atualizar
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      {/* 4 Executive KPI Cards */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Card className="transition-shadow hover:shadow-md">
+          <CardContent className="p-5">
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Pacientes Ativos
+                </p>
+                <p className="mt-2 font-display text-3xl font-bold text-slate-900">
+                  {metrics.activePatientsCount}
+                </p>
+              </div>
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 ring-1 ring-blue-100">
+                <Users className="h-5 w-5" />
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-slate-500">
+              {metrics.totalPatientsCount}{' '}
+              {metrics.totalPatientsCount === 1 ? 'paciente cadastrado' : 'pacientes cadastrados'} no
+              total
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="transition-shadow hover:shadow-md">
+          <CardContent className="p-5">
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Sessões da Semana
+                </p>
+                <p className="mt-2 font-display text-3xl font-bold text-slate-900">
+                  {metrics.weekSessionsCount}
+                </p>
+              </div>
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-50 text-sky-700 ring-1 ring-sky-100">
+                <CalendarCheck2 className="h-5 w-5" />
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-slate-500">
+              <span className="font-semibold text-emerald-700">{metrics.weekRealized} realizadas</span>
+              {' · '}
+              <span className="font-semibold text-blue-700">{metrics.weekScheduled} agendadas</span>
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="transition-shadow hover:shadow-md">
+          <CardContent className="p-5">
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Faturamento do Mês
+                </p>
+                <p
+                  className={cn(
+                    'mt-2 font-display text-3xl font-bold text-slate-900',
+                    privacyMode && 'privacy-blur',
+                  )}
+                >
+                  {formatCurrency(metrics.receivedMonth)}
+                </p>
+              </div>
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100">
+                <Wallet className="h-5 w-5" />
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-slate-500">
+              Pendente:{' '}
+              <span
+                className={cn('font-semibold text-amber-700', privacyMode && 'privacy-blur')}
+              >
+                {formatCurrency(metrics.pendingMonth)}
+              </span>
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="transition-shadow hover:shadow-md">
+          <CardContent className="p-5">
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Pacientes sem Retorno
+                </p>
+                <p className="mt-2 font-display text-3xl font-bold text-slate-900">
+                  {metrics.noReturnPatients.length}
+                </p>
+              </div>
+              <div
+                className={cn(
+                  'flex h-11 w-11 items-center justify-center rounded-2xl ring-1',
+                  metrics.noReturnPatients.length > 0
+                    ? 'bg-amber-50 text-amber-700 ring-amber-200/80'
+                    : 'bg-blue-50 text-blue-700 ring-blue-100',
+                )}
+              >
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-slate-500">
+              Sem sessão há mais de 21 dias e sem retorno agendado
+            </p>
+          </CardContent>
+        </Card>
+      </section>
+
+      {/* Agenda de Hoje + Pacientes sem Retorno */}
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Agenda de Hoje */}
+        <Card className="lg:col-span-2">
+          <CardHeader className="flex flex-row items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+                <CalendarClock className="h-5 w-5 text-blue-700" />
+                Agenda de Hoje
+              </CardTitle>
+              <CardDescription>
+                {metrics.todaySessions.length > 0
+                  ? `${metrics.todaySessions.length} atendimento(s) programado(s) para hoje`
+                  : 'Nenhum atendimento agendado para hoje'}
+              </CardDescription>
+            </div>
+            <Link to="/agenda">
+              <Button variant="ghost" size="sm" className="text-blue-700 hover:text-blue-800">
+                Ver agenda
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </Link>
+          </CardHeader>
+
+          <CardContent className="pt-5">
+            {metrics.todaySessions.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 px-6 py-10 text-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
+                  <CalendarClock className="h-6 w-6" />
+                </div>
+                <p className="mt-3 text-sm font-semibold text-slate-800">
+                  Sua agenda de hoje está livre
+                </p>
+                <p className="mt-1 max-w-sm text-xs text-slate-500">
+                  Agende uma nova sessão ou cadastre um paciente para acompanhar seus atendimentos
+                  aqui em tempo real.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <Link to="/agenda?nova=1">
+                    <Button size="sm">Agendar Sessão</Button>
+                  </Link>
+                  <Link to="/pacientes/novo">
+                    <Button size="sm" variant="outline">
+                      Cadastrar Paciente
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {metrics.todaySessions.map((sessao) => {
+                  const patient = pacientesById.get(sessao.paciente_id)
+                  const patientName = patient?.nome ?? 'Paciente'
+                  const timeStr = formatTimePtBr(sessao.data_hora)
+                  const badgeInfo = statusConfig[sessao.status]
+                  const whatsUrl = buildWhatsAppUrl(
+                    patient?.whatsapp || patient?.telefone,
+                    `Olá ${patientName.split(' ')[0]}, passando para confirmar nossa sessão de hoje às ${timeStr}. Qualquer imprevisto, pode me avisar por aqui!`,
+                  )
+
+                  return (
+                    <div
+                      key={sessao.id}
+                      className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/40 p-4 transition-all hover:border-blue-200 hover:bg-blue-50/30 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="flex flex-col items-center justify-center rounded-xl bg-blue-700 px-3 py-2 text-white min-w-[68px]">
+                          <span className="font-display text-sm font-bold leading-none">
+                            {timeStr}
+                          </span>
+                          <span className="mt-1 flex items-center gap-0.5 text-[10px] text-blue-100">
+                            <Clock className="h-2.5 w-2.5" />
+                            {sessao.duracao_minutos}m
+                          </span>
+                        </div>
+
+                        <div className="min-w-0">
+                          <Link
+                            to={`/pacientes/${sessao.paciente_id}`}
+                            className={cn(
+                              'block truncate font-semibold text-slate-900 hover:text-blue-700 transition-colors',
+                              privacyMode && 'privacy-blur',
+                            )}
+                          >
+                            {patientName}
+                          </Link>
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
+                            <Badge tone={badgeInfo.tone}>{badgeInfo.label}</Badge>
+                            <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                              {sessao.modalidade === 'online' ? (
+                                <>
+                                  <Video className="h-3.5 w-3.5 text-blue-600" />
+                                  Online
+                                </>
+                              ) : (
+                                <>
+                                  <MapPin className="h-3.5 w-3.5 text-slate-500" />
+                                  Presencial
+                                </>
+                              )}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {sessao.modalidade === 'online' && sessao.link_teleconsulta && (
+                          <a
+                            href={sessao.link_teleconsulta}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-800 hover:bg-blue-100 transition-colors"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            Teleconsulta
+                          </a>
+                        )}
+                        {whatsUrl && (
+                          <a
+                            href={whatsUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 transition-colors"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            WhatsApp
+                          </a>
+                        )}
+                        <Link to={`/pacientes/${sessao.paciente_id}`}>
+                          <Button size="sm" variant="outline">
+                            Prontuário
+                          </Button>
+                        </Link>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Pacientes sem Retorno */}
+        <Card>
+          <CardHeader className="border-b border-slate-100 pb-4">
+            <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+              <UserCheck className="h-5 w-5 text-blue-700" />
+              Atenção Clínica
+            </CardTitle>
+            <CardDescription>Pacientes ativos há mais de 21 dias sem retorno</CardDescription>
+          </CardHeader>
+
+          <CardContent className="pt-5">
+            {metrics.noReturnPatients.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-emerald-100 bg-emerald-50/50 px-5 py-10 text-center">
+                <CheckCircle2 className="h-9 w-9 text-emerald-600" />
+                <p className="mt-3 text-sm font-semibold text-emerald-950">
+                  Nenhum paciente sem retorno no momento
+                </p>
+                <p className="mt-1 text-xs text-emerald-800/80">
+                  Todos os pacientes ativos com histórico recente estão com acompanhamento em dia.
+                </p>
+              </div>
+            ) : (
+              <ul className="space-y-2.5">
+                {metrics.noReturnPatients.slice(0, 6).map(({ paciente, ultimaSessaoIso, diasSemSessao }) => (
+                  <li key={paciente.id}>
+                    <Link
+                      to={`/pacientes/${paciente.id}`}
+                      className="group flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-3 transition-all hover:border-blue-300 hover:bg-blue-50/50"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-xs font-bold text-blue-800">
+                          {getInitials(paciente.nome)}
+                        </div>
+                        <div className="min-w-0">
+                          <p
+                            className={cn(
+                              'truncate text-sm font-semibold text-slate-900 group-hover:text-blue-800',
+                              privacyMode && 'privacy-blur',
+                            )}
+                          >
+                            {paciente.nome}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            Última sessão: {formatShortDatePtBr(ultimaSessaoIso)}
+                          </p>
+                        </div>
+                      </div>
+                      <Badge tone="amber" className="shrink-0">
+                        {diasSemSessao}d
+                      </Badge>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+
+      {/* Gráfico de Evolução Mensal */}
+      <Card>
+        <CardHeader className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+              <TrendingUp className="h-5 w-5 text-blue-700" />
+              Evolução Mensal do Consultório
+            </CardTitle>
+            <CardDescription>
+              Acompanhe o ritmo de atendimentos realizados e a receita dos últimos 6 meses
+            </CardDescription>
+          </div>
+
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setChartMetric('sessoes')}
+              className={cn(
+                'rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                chartMetric === 'sessoes'
+                  ? 'bg-white text-blue-800 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900',
+              )}
+            >
+              Sessões realizadas
+            </button>
+            <button
+              type="button"
+              onClick={() => setChartMetric('receita')}
+              className={cn(
+                'rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                chartMetric === 'receita'
+                  ? 'bg-white text-blue-800 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900',
+              )}
+            >
+              Receita mensal
+            </button>
+          </div>
+        </CardHeader>
+
+        <CardContent className="pt-6">
+          <div
+            className={cn(
+              'h-64 w-full',
+              chartMetric === 'receita' && privacyMode && 'privacy-blur',
+            )}
+          >
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart
+                data={metrics.monthlySeries}
+                margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
+              >
+                <defs>
+                  <linearGradient id="gpBlueArea" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#2563EB" stopOpacity={0.28} />
+                    <stop offset="95%" stopColor="#2563EB" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                <XAxis
+                  dataKey="mes"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: '#64748B', fontSize: 12 }}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: '#64748B', fontSize: 12 }}
+                  width={chartMetric === 'receita' ? 76 : 36}
+                  tickFormatter={(val: number) =>
+                    chartMetric === 'receita' ? `R$ ${val}` : String(val)
+                  }
+                />
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: '12px',
+                    border: '1px solid #DBEAFE',
+                    boxShadow: '0 8px 24px -8px rgba(30, 58, 138, 0.16)',
+                    fontSize: '13px',
+                  }}
+                  formatter={(value) => {
+                    const num = Number(value ?? 0)
+                    return chartMetric === 'receita'
+                      ? [formatCurrency(num), 'Receita recebida']
+                      : [`${num} sessão(ões)`, 'Atendimentos']
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey={chartMetric}
+                  stroke="#1D4ED8"
+                  strokeWidth={2.5}
+                  fill="url(#gpBlueArea)"
+                  activeDot={{ r: 5, fill: '#1D4ED8', stroke: '#FFFFFF', strokeWidth: 2 }}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

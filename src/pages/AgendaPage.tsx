@@ -1,0 +1,539 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import {
+  CalendarDays,
+  CalendarPlus,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  ExternalLink,
+  MapPin,
+  MessageCircle,
+  RefreshCw,
+  Video,
+} from 'lucide-react'
+import { SessaoModal } from '@/components/sessao/SessaoModal'
+import { Alert } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Badge, Card, CardContent } from '@/components/ui/card'
+import { usePrivacy } from '@/contexts/PrivacyContext'
+import { neon } from '@/lib/neon'
+import {
+  buildWhatsAppUrl,
+  cn,
+  formatShortDatePtBr,
+  formatTimePtBr,
+} from '@/lib/utils'
+import type { Paciente, Sessao, SessaoStatus } from '@/types/database'
+
+type ViewMode = 'semana' | 'dia'
+
+const statusStyles: Record<
+  SessaoStatus,
+  { label: string; cardClass: string; tone: 'blue' | 'emerald' | 'rose' | 'amber' | 'slate' }
+> = {
+  agendada: {
+    label: 'Agendada',
+    cardClass: 'border-l-4 border-l-blue-600 bg-blue-50/40 border-blue-100',
+    tone: 'blue',
+  },
+  realizada: {
+    label: 'Realizada',
+    cardClass: 'border-l-4 border-l-emerald-600 bg-emerald-50/40 border-emerald-100',
+    tone: 'emerald',
+  },
+  falta: {
+    label: 'Falta',
+    cardClass: 'border-l-4 border-l-rose-500 bg-rose-50/40 border-rose-100',
+    tone: 'rose',
+  },
+  falta_justificada: {
+    label: 'Falta justificada',
+    cardClass: 'border-l-4 border-l-amber-500 bg-amber-50/40 border-amber-100',
+    tone: 'amber',
+  },
+  remarcada: {
+    label: 'Remarcada',
+    cardClass: 'border-l-4 border-l-slate-400 bg-slate-50 border-slate-200',
+    tone: 'slate',
+  },
+  cancelada: {
+    label: 'Cancelada',
+    cardClass: 'border-l-4 border-l-slate-300 bg-slate-50/70 border-slate-200 opacity-75',
+    tone: 'slate',
+  },
+}
+
+function getStartOfWeek(date: Date): Date {
+  const d = new Date(date)
+  const day = d.getDay()
+  const diff = day === 0 ? -6 : 1 - day
+  d.setDate(d.getDate() + diff)
+  d.setHours(0, 0, 0, 0)
+  return d
+}
+
+function isSameDate(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  )
+}
+
+export function AgendaPage() {
+  const { privacyMode } = usePrivacy()
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const [viewMode, setViewMode] = useState<ViewMode>('semana')
+  const [cursorDate, setCursorDate] = useState<Date>(() => new Date())
+  const [pacientes, setPacientes] = useState<Paciente[]>([])
+  const [sessoes, setSessoes] = useState<Sessao[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  // Modal
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editingSessao, setEditingSessao] = useState<Sessao | null>(null)
+  const [defaultModalDate, setDefaultModalDate] = useState<string | undefined>(undefined)
+
+  useEffect(() => {
+    if (searchParams.get('nova') === '1') {
+      setEditingSessao(null)
+      setDefaultModalDate(undefined)
+      setModalOpen(true)
+      searchParams.delete('nova')
+      setSearchParams(searchParams, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
+
+  const loadAgenda = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+
+    try {
+      const [pacRes, sesRes] = await Promise.all([
+        neon.from('pacientes').select('*').order('nome', { ascending: true }),
+        neon.from('sessoes').select('*').order('data_hora', { ascending: true }),
+      ])
+
+      if (pacRes.error) throw new Error(pacRes.error.message)
+      if (sesRes.error) throw new Error(sesRes.error.message)
+
+      setPacientes((pacRes.data as Paciente[] | null) ?? [])
+      setSessoes((sesRes.data as Sessao[] | null) ?? [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao carregar a agenda.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadAgenda()
+  }, [loadAgenda])
+
+  const pacientesById = useMemo(() => {
+    const map = new Map<string, Paciente>()
+    for (const p of pacientes) map.set(p.id, p)
+    return map
+  }, [pacientes])
+
+  const daysToDisplay = useMemo(() => {
+    if (viewMode === 'dia') {
+      return [new Date(cursorDate)]
+    }
+    const start = getStartOfWeek(cursorDate)
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(start)
+      d.setDate(start.getDate() + i)
+      return d
+    })
+  }, [viewMode, cursorDate])
+
+  const periodLabel = useMemo(() => {
+    if (viewMode === 'dia') {
+      const text = new Intl.DateTimeFormat('pt-BR', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).format(cursorDate)
+      return text.charAt(0).toUpperCase() + text.slice(1)
+    }
+    const first = daysToDisplay[0]
+    const last = daysToDisplay[daysToDisplay.length - 1]
+    const fmt = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' })
+    return `${fmt.format(first)} – ${fmt.format(last)} de ${last.getFullYear()}`
+  }, [viewMode, cursorDate, daysToDisplay])
+
+  function navigatePeriod(direction: -1 | 1) {
+    setCursorDate((prev) => {
+      const next = new Date(prev)
+      next.setDate(prev.getDate() + (viewMode === 'semana' ? direction * 7 : direction))
+      return next
+    })
+  }
+
+  async function handleQuickStatusChange(sessaoId: string, newStatus: SessaoStatus) {
+    setError(null)
+    const { error: updateErr } = await neon
+      .from('sessoes')
+      .update({ status: newStatus })
+      .eq('id', sessaoId)
+
+    if (updateErr) {
+      setError(updateErr.message)
+      return
+    }
+
+    setSessoes((prev) =>
+      prev.map((s) => (s.id === sessaoId ? { ...s, status: newStatus } : s)),
+    )
+  }
+
+  function openNewForDay(day: Date) {
+    const d = new Date(day)
+    d.setHours(9, 0, 0, 0)
+    setEditingSessao(null)
+    setDefaultModalDate(d.toISOString())
+    setModalOpen(true)
+  }
+
+  const today = new Date()
+
+  return (
+    <div className="space-y-6">
+      {error && (
+        <Alert tone="error" title="Erro na Agenda">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{error}</span>
+            <Button size="sm" variant="outline" onClick={() => void loadAgenda()}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Recarregar
+            </Button>
+          </div>
+        </Alert>
+      )}
+
+      {/* Barra de controles */}
+      <Card>
+        <CardContent className="p-4 sm:p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+              <button
+                type="button"
+                onClick={() => navigatePeriod(-1)}
+                className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                aria-label="Período anterior"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCursorDate(new Date())}
+                className="rounded-lg px-3 py-1 text-xs font-semibold text-blue-800 hover:bg-blue-50 cursor-pointer"
+              >
+                Hoje
+              </button>
+              <button
+                type="button"
+                onClick={() => navigatePeriod(1)}
+                className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                aria-label="Próximo período"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 ml-1">
+              {periodLabel}
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('semana')}
+                className={cn(
+                  'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                  viewMode === 'semana'
+                    ? 'bg-white text-blue-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900',
+                )}
+              >
+                Semana
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('dia')}
+                className={cn(
+                  'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                  viewMode === 'dia'
+                    ? 'bg-white text-blue-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900',
+                )}
+              >
+                Dia
+              </button>
+            </div>
+
+            <Button
+              onClick={() => {
+                setEditingSessao(null)
+                setDefaultModalDate(undefined)
+                setModalOpen(true)
+              }}
+              disabled={pacientes.length === 0}
+              title={
+                pacientes.length === 0
+                  ? 'Cadastre ao menos um paciente antes de agendar'
+                  : 'Agendar nova sessão'
+              }
+            >
+              <CalendarPlus className="h-4 w-4" />
+              Agendar Sessão
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {pacientes.length === 0 && !loading && (
+        <Alert tone="info" title="Nenhum paciente cadastrado ainda">
+          Para começar a agendar sessões, cadastre primeiro um paciente em{' '}
+          <Link to="/pacientes/novo" className="font-semibold underline">
+            Novo Paciente
+          </Link>
+          .
+        </Alert>
+      )}
+
+      {/* Grade Semanal / Diária */}
+      {loading ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-7 animate-pulse">
+          {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+            <div key={n} className="h-64 rounded-2xl border border-slate-200 bg-white" />
+          ))}
+        </div>
+      ) : (
+        <div
+          className={cn(
+            'grid gap-4',
+            viewMode === 'semana' ? 'grid-cols-1 md:grid-cols-2 xl:grid-cols-7' : 'grid-cols-1',
+          )}
+        >
+          {daysToDisplay.map((day) => {
+            const isToday = isSameDate(day, today)
+            const daySessions = sessoes
+              .filter((s) => isSameDate(new Date(s.data_hora), day))
+              .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
+
+            const weekday = new Intl.DateTimeFormat('pt-BR', { weekday: 'short' })
+              .format(day)
+              .replace('.', '')
+            const dayNumber = day.getDate()
+
+            return (
+              <Card
+                key={day.toISOString()}
+                className={cn(
+                  'flex flex-col overflow-hidden',
+                  isToday && 'border-blue-400 ring-2 ring-blue-100',
+                )}
+              >
+                <div
+                  className={cn(
+                    'flex items-center justify-between border-b px-3.5 py-2.5',
+                    isToday ? 'bg-blue-700 text-white border-blue-700' : 'bg-slate-50/80 border-slate-100',
+                  )}
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={cn(
+                        'text-xs font-semibold uppercase',
+                        isToday ? 'text-blue-100' : 'text-slate-500',
+                      )}
+                    >
+                      {weekday}
+                    </span>
+                    <span
+                      className={cn(
+                        'font-display text-sm font-bold',
+                        isToday ? 'text-white' : 'text-slate-900',
+                      )}
+                    >
+                      {dayNumber}
+                    </span>
+                  </div>
+
+                  {pacientes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => openNewForDay(day)}
+                      title={`Agendar para ${formatShortDatePtBr(day.toISOString())}`}
+                      className={cn(
+                        'rounded-lg px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer',
+                        isToday
+                          ? 'bg-white/15 text-white hover:bg-white/25'
+                          : 'bg-blue-50 text-blue-700 hover:bg-blue-100',
+                      )}
+                    >
+                      +
+                    </button>
+                  )}
+                </div>
+
+                <CardContent className="flex-1 p-3 space-y-2.5">
+                  {daySessions.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-8 text-center text-xs text-slate-400">
+                      <CalendarDays className="h-5 w-5 opacity-40 mb-1" />
+                      Livre
+                    </div>
+                  ) : (
+                    daySessions.map((sessao) => {
+                      const patient = pacientesById.get(sessao.paciente_id)
+                      const patientName = patient?.nome ?? 'Paciente'
+                      const timeStr = formatTimePtBr(sessao.data_hora)
+                      const st = statusStyles[sessao.status]
+                      const whatsUrl = buildWhatsAppUrl(
+                        patient?.whatsapp || patient?.telefone,
+                        `Olá ${patientName.split(' ')[0]}, passando para confirmar nossa sessão no dia ${formatShortDatePtBr(
+                          sessao.data_hora,
+                        )} às ${timeStr}. Qualquer imprevisto, pode me avisar!`,
+                      )
+
+                      return (
+                        <div
+                          key={sessao.id}
+                          className={cn(
+                            'rounded-xl border p-3 transition-shadow hover:shadow-xs space-y-2',
+                            st.cardClass,
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingSessao(sessao)
+                                setModalOpen(true)
+                              }}
+                              className="text-left min-w-0 flex-1 cursor-pointer"
+                            >
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900">
+                                <Clock className="h-3 w-3 shrink-0" />
+                                <span>{timeStr}</span>
+                                <span className="font-normal text-slate-500">
+                                  ({sessao.duracao_minutos}m)
+                                </span>
+                              </div>
+                              <p
+                                className={cn(
+                                  'mt-1 truncate text-sm font-semibold text-slate-900 hover:text-blue-700',
+                                  privacyMode && 'privacy-blur',
+                                )}
+                              >
+                                {patientName}
+                              </p>
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-600">
+                              {sessao.modalidade === 'online' ? (
+                                <>
+                                  <Video className="h-3 w-3 text-blue-600" />
+                                  Online
+                                </>
+                              ) : (
+                                <>
+                                  <MapPin className="h-3 w-3" />
+                                  Presencial
+                                </>
+                              )}
+                            </span>
+
+                            <select
+                              aria-label="Alterar status da sessão"
+                              value={sessao.status}
+                              onChange={(e) =>
+                                void handleQuickStatusChange(
+                                  sessao.id,
+                                  e.target.value as SessaoStatus,
+                                )
+                              }
+                              className="rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 focus:border-blue-500 focus:outline-none cursor-pointer"
+                            >
+                              <option value="agendada">Agendada</option>
+                              <option value="realizada">Realizada</option>
+                              <option value="falta">Falta</option>
+                              <option value="falta_justificada">Falta justif.</option>
+                              <option value="remarcada">Remarcada</option>
+                              <option value="cancelada">Cancelada</option>
+                            </select>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/60">
+                            <Link
+                              to={`/pacientes/${sessao.paciente_id}`}
+                              className="rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-blue-800 ring-1 ring-blue-100 hover:bg-blue-50"
+                            >
+                              Prontuário
+                            </Link>
+                            {sessao.modalidade === 'online' && sessao.link_teleconsulta && (
+                              <a
+                                href={sessao.link_teleconsulta}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-100 hover:bg-blue-50"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                                Sala
+                              </a>
+                            )}
+                            {whatsUrl && (
+                              <a
+                                href={whatsUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                              >
+                                <MessageCircle className="h-3 w-3" />
+                                WhatsApp
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })
+                  )}
+                </CardContent>
+              </Card>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Legenda */}
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <span className="font-semibold text-slate-700">Legenda:</span>
+        {Object.entries(statusStyles).map(([key, info]) => (
+          <Badge key={key} tone={info.tone}>
+            {info.label}
+          </Badge>
+        ))}
+      </div>
+
+      {/* Modal Agendar / Editar Sessão */}
+      <SessaoModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        onSaved={() => void loadAgenda()}
+        pacientes={pacientes}
+        sessaoInicial={editingSessao}
+        defaultDateIso={defaultModalDate}
+        allowRecurrence
+      />
+    </div>
+  )
+}

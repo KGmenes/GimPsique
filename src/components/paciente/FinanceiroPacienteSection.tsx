@@ -1,0 +1,175 @@
+import { useMemo } from 'react'
+import { CheckCircle2, Clock, Receipt, Wallet } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Badge, Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useAuth } from '@/contexts/AuthContext'
+import { usePrivacy } from '@/contexts/PrivacyContext'
+import { printReciboSessao } from '@/lib/printDocuments'
+import { cn, formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
+import type { Paciente, Sessao } from '@/types/database'
+
+interface FinanceiroPacienteSectionProps {
+  paciente: Paciente
+  sessoes: Sessao[]
+  onMarcarPago: (sessao: Sessao) => Promise<void>
+}
+
+export function FinanceiroPacienteSection({
+  paciente,
+  sessoes,
+  onMarcarPago,
+}: FinanceiroPacienteSectionProps) {
+  const { psicologo } = useAuth()
+  const { privacyMode } = usePrivacy()
+
+  const billableSessions = useMemo(
+    () => sessoes.filter((s) => s.status !== 'cancelada'),
+    [sessoes],
+  )
+
+  const summary = useMemo(() => {
+    let totalPago = 0
+    let totalPendente = 0
+    for (const s of billableSessions) {
+      const val = Number(s.valor ?? 0)
+      if (s.status_pagamento === 'pago') totalPago += val
+      if (s.status_pagamento === 'pendente') totalPendente += val
+    }
+    return { totalPago, totalPendente, count: billableSessions.length }
+  }, [billableSessions])
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Card>
+          <CardContent className="p-5">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Total Pago
+            </p>
+            <p
+              className={cn(
+                'mt-2 font-display text-2xl font-bold text-emerald-700',
+                privacyMode && 'privacy-blur',
+              )}
+            >
+              {formatCurrency(summary.totalPago)}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-5">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Em Aberto (Pendente)
+            </p>
+            <p
+              className={cn(
+                'mt-2 font-display text-2xl font-bold text-amber-700',
+                privacyMode && 'privacy-blur',
+              )}
+            >
+              {formatCurrency(summary.totalPendente)}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-5">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Sessões Registradas
+            </p>
+            <p className="mt-2 font-display text-2xl font-bold text-blue-900">{summary.count}</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader className="border-b border-slate-100 pb-4">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Wallet className="h-5 w-5 text-blue-700" />
+            Histórico Financeiro das Sessões
+          </CardTitle>
+        </CardHeader>
+
+        <CardContent className="pt-4">
+          {billableSessions.length === 0 ? (
+            <div className="py-10 text-center text-sm text-slate-500">
+              Nenhuma sessão faturável registrada para este paciente ainda.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {billableSessions.map((sessao) => (
+                <div
+                  key={sessao.id}
+                  className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">
+                      Sessão em {formatShortDatePtBr(sessao.data_hora)} às{' '}
+                      {formatTimePtBr(sessao.data_hora)}
+                    </p>
+                    <p className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
+                      <Clock className="h-3.5 w-3.5" />
+                      {sessao.duracao_minutos} min •{' '}
+                      {sessao.forma_pagamento ? sessao.forma_pagamento.toUpperCase() : 'Forma não informada'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span
+                      className={cn(
+                        'font-display text-sm font-bold text-slate-900',
+                        privacyMode && 'privacy-blur',
+                      )}
+                    >
+                      {formatCurrency(Number(sessao.valor ?? 0))}
+                    </span>
+
+                    <Badge
+                      tone={
+                        sessao.status_pagamento === 'pago'
+                          ? 'emerald'
+                          : sessao.status_pagamento === 'pendente'
+                            ? 'amber'
+                            : 'slate'
+                      }
+                    >
+                      {sessao.status_pagamento === 'pago'
+                        ? 'Pago'
+                        : sessao.status_pagamento === 'pendente'
+                          ? 'Pendente'
+                          : sessao.status_pagamento === 'pacote'
+                            ? 'Pacote'
+                            : 'Isento'}
+                    </Badge>
+
+                    {sessao.status_pagamento === 'pendente' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void onMarcarPago(sessao)}
+                        className="border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Marcar como Pago
+                      </Button>
+                    )}
+
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => printReciboSessao({ psicologo, paciente, sessao })}
+                    >
+                      <Receipt className="h-3.5 w-3.5" />
+                      Recibo (PDF)
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

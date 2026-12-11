@@ -1,0 +1,212 @@
+export type PacienteStatus = 'ativo' | 'pausa' | 'alta' | 'inativo'
+export type ModalidadePreferida = 'presencial' | 'online' | 'hibrido'
+export type ModalidadeSessao = 'presencial' | 'online'
+export type NivelRisco = 'baixo' | 'moderado' | 'alto'
+
+export type SessaoStatus =
+  | 'agendada'
+  | 'realizada'
+  | 'falta'
+  | 'falta_justificada'
+  | 'remarcada'
+  | 'cancelada'
+
+export type StatusPagamentoSessao = 'pago' | 'pendente' | 'isento' | 'pacote'
+
+export type FormaPagamentoSessao =
+  | 'pix'
+  | 'cartao_credito'
+  | 'cartao_debito'
+  | 'dinheiro'
+  | 'transferencia'
+  | 'convenio'
+
+export type FormaPagamentoTransacao = FormaPagamentoSessao | 'boleto'
+
+export type TipoDocumentoClinico =
+  | 'plano_terapeutico'
+  | 'atividade_terapeutica'
+  | 'declaracao_comparecimento'
+  | 'atestado_psicologico'
+  | 'relatorio_psicologico'
+  | 'resumo_evolutivo'
+
+export type TipoTransacao = 'receita' | 'despesa'
+export type StatusTransacao = 'pago' | 'pendente' | 'atrasado' | 'cancelado'
+
+export interface Psicologo {
+  id: string
+  auth_user_id: string
+  nome: string
+  email: string
+  crp: string | null
+  abordagem: string | null
+  telefone: string | null
+  clinica_nome: string | null
+  cidade_uf: string | null
+  valor_sessao_padrao: number | null
+  duracao_sessao_padrao: number | null
+  bio_assinatura: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface Paciente {
+  id: string
+  psicologo_id: string
+  nome: string
+  status: PacienteStatus
+  data_nascimento: string | null
+  genero: string | null
+  cpf: string | null
+  estado_civil: string | null
+  profissao: string | null
+  telefone: string | null
+  whatsapp: string | null
+  email: string | null
+  contato_emergencia_nome: string | null
+  contato_emergencia_telefone: string | null
+  contato_emergencia_parentesco: string | null
+  responsavel_legal: string | null
+  valor_sessao: number | null
+  modalidade_preferida: ModalidadePreferida | null
+  data_inicio_tratamento: string | null
+  queixa_principal: string | null
+  demanda_inicial: string | null
+  objetivos_terapeuticos: string[]
+  objetivo_texto: string | null
+  historico_clinico: string | null
+  historico_familiar: string | null
+  acompanhamento_psiquiatrico: boolean
+  psiquiatra_contato: string | null
+  medicamentos: string | null
+  hipotese_diagnostica: string | null
+  nivel_risco: NivelRisco
+  alertas_clinicos: string | null
+  qualidade_sono: string | null
+  horario_acorda: string | null
+  horario_dorme: string | null
+  rede_apoio: string | null
+  atividade_fisica: boolean
+  atividade_fisica_descricao: string | null
+  habitos_lazer: string | null
+  observacoes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface Sessao {
+  id: string
+  psicologo_id: string
+  paciente_id: string
+  data_hora: string
+  duracao_minutos: number
+  modalidade: ModalidadeSessao
+  link_teleconsulta: string | null
+  status: SessaoStatus
+  humor_escala: number | null
+  ansiedade_escala: number | null
+  emocoes: string[]
+  temas_abordados: string | null
+  evolucao_prontuario: string | null
+  anotacoes_privadas: string | null
+  plano_acao_casa: string | null
+  proxima_sessao: string | null
+  valor: number | null
+  status_pagamento: StatusPagamentoSessao
+  forma_pagamento: FormaPagamentoSessao | null
+  data_pagamento: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface DocumentoClinico {
+  id: string
+  psicologo_id: string
+  paciente_id: string
+  tipo: TipoDocumentoClinico
+  titulo: string
+  conteudo: Record<string, unknown>
+  gerado_por_ia: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface TransacaoFinanceira {
+  id: string
+  psicologo_id: string
+  paciente_id: string | null
+  sessao_id: string | null
+  tipo: TipoTransacao
+  categoria: string
+  descricao: string
+  valor: number
+  status: StatusTransacao
+  forma_pagamento: FormaPagamentoTransacao | null
+  data_vencimento: string
+  data_pagamento: string | null
+  observacoes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export const ABORDAGENS_TERAPEUTICAS = [
+  'Terapia Cognitivo-Comportamental (TCC)',
+  'Psicanálise',
+  'Gestalt-terapia',
+  'Terapia Sistêmica',
+  'Abordagem Centrada na Pessoa (Humanista)',
+  'Terapia de Aceitação e Compromisso (ACT)',
+  'Psicologia Analítica (Junguiana)',
+  'Terapia Integrativa',
+  'Outra',
+] as const
+
+export const OBJETIVOS_TERAPEUTICOS_OPTIONS = [
+  'Ansiedade',
+  'Depressão',
+  'Autoconhecimento',
+  'Relacionamentos',
+  'Carreira e Burnout',
+  'Luto',
+  'Autoestima',
+  'Regulação emocional',
+  'TDAH e Foco',
+  'Traumas',
+] as const
+
+export const GENERO_OPTIONS = [
+  'Feminino',
+  'Masculino',
+  'Não-binário',
+  'Outro',
+  'Prefiro não informar',
+] as const
+
+export const ESTADO_CIVIL_OPTIONS = [
+  'Solteiro(a)',
+  'Casado(a)',
+  'União estável',
+  'Divorciado(a)',
+  'Viúvo(a)',
+  'Outro',
+] as const
+
+export const QUALIDADE_SONO_OPTIONS = [
+  'Ótima',
+  'Regular',
+  'Irregular',
+  'Insônia / Ruim',
+] as const
+
+export const EMOCOES_OPTIONS = [
+  'Calmo',
+  'Ansioso',
+  'Triste',
+  'Sobrecarregado',
+  'Motivado',
+  'Irritado',
+  'Confiante',
+  'Apático',
+  'Grato',
+] as const

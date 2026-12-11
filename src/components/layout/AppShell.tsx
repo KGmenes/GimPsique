@@ -1,0 +1,282 @@
+import { useState } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import {
+  CalendarDays,
+  Eye,
+  EyeOff,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Plus,
+  Settings,
+  UserPlus,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react'
+import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
+import { Button } from '@/components/ui/button'
+import { useAuth } from '@/contexts/AuthContext'
+import { usePrivacy } from '@/contexts/PrivacyContext'
+import { cn, getInitials } from '@/lib/utils'
+
+const navItems = [
+  { label: 'Dashboard', to: '/', icon: LayoutDashboard, end: true },
+  { label: 'Agenda', to: '/agenda', icon: CalendarDays, end: false },
+  { label: 'Pacientes', to: '/pacientes', icon: Users, end: false },
+  { label: 'Financeiro', to: '/financeiro', icon: Wallet, end: false },
+  { label: 'Configurações', to: '/configuracoes', icon: Settings, end: false },
+]
+
+function getPageMeta(pathname: string): { title: string; subtitle: string } {
+  if (pathname === '/') {
+    return {
+      title: 'Dashboard Executivo',
+      subtitle: 'Visão geral do seu consultório em tempo real',
+    }
+  }
+  if (pathname.startsWith('/agenda')) {
+    return {
+      title: 'Agenda Clínica',
+      subtitle: 'Sessões presenciais, teleconsultas e confirmações',
+    }
+  }
+  if (pathname === '/pacientes/novo') {
+    return {
+      title: 'Novo Paciente',
+      subtitle: 'Cadastro completo e anamnese psicológica',
+    }
+  }
+  if (pathname.startsWith('/pacientes/')) {
+    return {
+      title: 'Perfil do Paciente',
+      subtitle: 'Prontuário CFP, evolução emocional e documentos',
+    }
+  }
+  if (pathname.startsWith('/pacientes')) {
+    return {
+      title: 'Pacientes',
+      subtitle: 'Gestão de prontuários, status e anamnese',
+    }
+  }
+  if (pathname.startsWith('/financeiro')) {
+    return {
+      title: 'Financeiro',
+      subtitle: 'Receitas de sessões, pendências e despesas do consultório',
+    }
+  }
+  if (pathname.startsWith('/configuracoes')) {
+    return {
+      title: 'Configurações',
+      subtitle: 'Perfil profissional, CRP, abordagem e valores padrão',
+    }
+  }
+  return { title: 'GimPsique', subtitle: 'Gestão Clínica Psicológica' }
+}
+
+export function AppShell() {
+  const location = useLocation()
+  const { user, psicologo, signOut } = useAuth()
+  const { privacyMode, togglePrivacyMode } = usePrivacy()
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+
+  const displayName = psicologo?.nome || user?.name || 'Psicólogo(a)'
+  const initials = getInitials(displayName)
+  const pageMeta = getPageMeta(location.pathname)
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col bg-white border-r border-slate-200/80">
+      {/* Brand header */}
+      <div className="flex h-20 items-center justify-between px-5 border-b border-slate-100">
+        <Link to="/" onClick={() => setMobileMenuOpen(false)} className="flex items-center">
+          <GimPsiqueLogo size="md" />
+        </Link>
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(false)}
+          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:hidden cursor-pointer"
+          aria-label="Fechar menu"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      {/* Navigation */}
+      <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-1" aria-label="Menu principal">
+        <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          Consultório
+        </p>
+        {navItems.map(({ label, to, icon: Icon, end }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            onClick={() => setMobileMenuOpen(false)}
+            className={({ isActive }) =>
+              cn(
+                'group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
+                isActive
+                  ? 'bg-blue-700 text-white shadow-sm shadow-blue-700/20'
+                  : 'text-slate-600 hover:bg-blue-50/80 hover:text-blue-800',
+              )
+            }
+          >
+            {({ isActive }) => (
+              <>
+                <Icon
+                  className={cn(
+                    'h-4.5 w-4.5 shrink-0 transition-colors',
+                    isActive ? 'text-blue-100' : 'text-slate-400 group-hover:text-blue-700',
+                  )}
+                />
+                <span>{label}</span>
+              </>
+            )}
+          </NavLink>
+        ))}
+      </nav>
+
+      {/* Privacy hint card */}
+      <div className="px-3 pb-3">
+        <button
+          type="button"
+          onClick={togglePrivacyMode}
+          className={cn(
+            'w-full flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer',
+            privacyMode
+              ? 'border-blue-300 bg-blue-50 text-blue-900'
+              : 'border-slate-200/80 bg-slate-50/70 text-slate-600 hover:border-blue-200 hover:bg-blue-50/40',
+          )}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            {privacyMode ? (
+              <EyeOff className="h-4 w-4 shrink-0 text-blue-700" />
+            ) : (
+              <Eye className="h-4 w-4 shrink-0 text-slate-400" />
+            )}
+            <div className="min-w-0">
+              <p className="text-xs font-semibold truncate">
+                {privacyMode ? 'Privacidade ativa' : 'Modo Privacidade'}
+              </p>
+              <p className="text-[11px] text-slate-500">Atalho: Ctrl + Shift + P</p>
+            </div>
+          </div>
+          <span
+            className={cn(
+              'h-2 w-2 shrink-0 rounded-full',
+              privacyMode ? 'bg-blue-600 ring-4 ring-blue-100' : 'bg-slate-300',
+            )}
+          />
+        </button>
+      </div>
+
+      {/* Psychologist profile footer */}
+      <div className="border-t border-slate-100 p-3.5">
+        <div className="flex items-center gap-3 rounded-xl bg-slate-50/90 p-2.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-800 to-blue-600 text-xs font-bold text-white shadow-xs">
+            {initials}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-slate-900 leading-tight">
+              {displayName}
+            </p>
+            <p className="truncate text-xs text-slate-500 mt-0.5">
+              {psicologo?.crp ? `CRP ${psicologo.crp}` : psicologo?.abordagem || user?.email}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            title="Sair da conta"
+            aria-label="Sair da conta"
+            className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="min-h-screen bg-slate-50/90 text-slate-900">
+      {/* Desktop fixed sidebar */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 lg:block">{sidebarContent}</aside>
+
+      {/* Mobile drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px]"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] shadow-2xl">
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      {/* Main content area */}
+      <div className="lg:pl-64 flex min-h-screen flex-col">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/90 px-4 sm:px-6 lg:px-8 backdrop-blur-md">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 lg:hidden cursor-pointer"
+              aria-label="Abrir menu"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <Link to="/" className="lg:hidden shrink-0">
+              <GimPsiqueLogo variant="icon" size="sm" />
+            </Link>
+            <div className="min-w-0">
+              <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">
+                {pageMeta.title}
+              </h1>
+              <p className="hidden sm:block text-xs text-slate-500 truncate">{pageMeta.subtitle}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <Button
+              variant={privacyMode ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={togglePrivacyMode}
+              title="Ofuscar nomes e valores sensíveis (Ctrl + Shift + P)"
+              className={cn(
+                privacyMode && 'border border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100',
+              )}
+            >
+              {privacyMode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              <span className="hidden md:inline">
+                {privacyMode ? 'Privacidade Ativa' : 'Privacidade'}
+              </span>
+            </Button>
+
+            <Link to="/pacientes/novo" className="hidden sm:inline-flex">
+              <Button variant="outline" size="sm">
+                <UserPlus className="h-4 w-4" />
+                <span className="hidden xl:inline">Novo Paciente</span>
+              </Button>
+            </Link>
+
+            <Link to="/agenda?nova=1">
+              <Button size="sm">
+                <Plus className="h-4 w-4" />
+                <span className="hidden sm:inline">Nova Sessão</span>
+              </Button>
+            </Link>
+          </div>
+        </header>
+
+        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-7xl">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+    </div>
+  )
+}

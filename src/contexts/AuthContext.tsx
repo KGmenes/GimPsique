@@ -1,0 +1,323 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
+import { isNeonConfigured, neon } from '@/lib/neon'
+import type { Psicologo } from '@/types/database'
+
+export interface AuthUser {
+  id: string
+  email: string
+  name: string
+}
+
+export interface SignUpInput {
+  nome: string
+  email: string
+  crp?: string
+  abordagem?: string
+  password: string
+}
+
+interface AuthResult {
+  error: string | null
+}
+
+interface AuthContextValue {
+  user: AuthUser | null
+  psicologo: Psicologo | null
+  loading: boolean
+  signIn: (email: string, password: string) => Promise<AuthResult>
+  signUp: (input: SignUpInput) => Promise<AuthResult>
+  signOut: () => Promise<void>
+  refreshProfile: () => Promise<void>
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null)
+
+function translateAuthError(rawMessage?: string | null): string {
+  if (!rawMessage) {
+    return 'Não foi possível concluir a autenticação. Tente novamente.'
+  }
+
+  const msg = rawMessage.toLowerCase()
+
+  if (
+    msg.includes('invalid email or password') ||
+    msg.includes('invalid credentials') ||
+    msg.includes('wrong password') ||
+    msg.includes('user not found')
+  ) {
+    return 'E-mail ou senha incorretos. Verifique seus dados e tente novamente.'
+  }
+
+  if (
+    msg.includes('already exists') ||
+    msg.includes('duplicate') ||
+    msg.includes('user_already_exists')
+  ) {
+    return 'Já existe uma conta cadastrada com este e-mail. Tente fazer login.'
+  }
+
+  if (msg.includes('password') && (msg.includes('short') || msg.includes('length'))) {
+    return 'A senha deve conter no mínimo 9 caracteres.'
+  }
+
+  if (msg.includes('invalid email')) {
+    return 'Informe um endereço de e-mail válido.'
+  }
+
+  if (msg.includes('network') || msg.includes('failed to fetch')) {
+    return 'Sem conexão com o servidor de autenticação. Verifique sua internet e tente novamente.'
+  }
+
+  if (msg.includes('too many requests') || msg.includes('rate limit')) {
+    return 'Muitas tentativas em sequência. Aguarde alguns instantes e tente novamente.'
+  }
+
+  return rawMessage
+}
+
+function extractUserFromSession(sessionData: unknown): AuthUser | null {
+  if (!sessionData || typeof sessionData !== 'object') return null
+  const record = sessionData as Record<string, unknown>
+  const rawUser = (record.user ?? null) as Record<string, unknown> | null
+
+  if (!rawUser || typeof rawUser !== 'object') return null
+  const id = typeof rawUser.id === 'string' ? rawUser.id : ''
+  const email = typeof rawUser.email === 'string' ? rawUser.email : ''
+  const name = typeof rawUser.name === 'string' ? rawUser.name : ''
+
+  if (!id || !email) return null
+  return { id, email, name }
+}
+
+async function fetchOrCreatePsicologo(
+  authUser: AuthUser,
+  extra?: { nome?: string; crp?: string; abordagem?: string },
+): Promise<Psicologo | null> {
+  const { data: existing, error: selectError } = await neon
+    .from('psicologos')
+    .select('*')
+    .eq('auth_user_id', authUser.id)
+    .maybeSingle()
+
+  if (!selectError && existing) {
+    return existing as Psicologo
+  }
+
+  const nome = (extra?.nome || authUser.name || authUser.email.split('@')[0]).trim()
+  const crp = extra?.crp?.trim() || null
+  const abordagem = extra?.abordagem?.trim() || null
+
+  const { data: inserted, error: insertError } = await neon
+    .from('psicologos')
+    .insert({
+      auth_user_id: authUser.id,
+      nome,
+      email: authUser.email,
+      crp,
+      abordagem,
+    })
+    .select('*')
+    .single()
+
+  if (!insertError && inserted) {
+    return inserted as Psicologo
+  }
+
+  // Fallback caso já exista registro criado concorrentemente
+  const { data: retryData } = await neon
+    .from('psicologos')
+    .select('*')
+    .eq('auth_user_id', authUser.id)
+    .maybeSingle()
+
+  return (retryData as Psicologo | null) ?? null
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null)
+  const [psicologo, setPsicologo] = useState<Psicologo | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const syncSession = useCallback(async () => {
+    if (!isNeonConfigured) {
+      setUser(null)
+      setPsicologo(null)
+      setLoading(false)
+      return
+    }
+
+    try {
+      const response = await neon.auth.getSession()
+      const currentUser = extractUserFromSession(response?.data)
+
+      if (!currentUser) {
+        setUser(null)
+        setPsicologo(null)
+        return
+      }
+
+      setUser(currentUser)
+      const profile = await fetchOrCreatePsicologo(currentUser)
+      setPsicologo(profile)
+    } catch {
+      setUser(null)
+      setPsicologo(null)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void syncSession()
+  }, [syncSession])
+
+  const signIn = useCallback(async (email: string, password: string): Promise<AuthResult> => {
+    if (!isNeonConfigured) {
+      return {
+        error:
+          'Neon não configurado. Verifique VITE_NEON_AUTH_URL e VITE_NEON_DATA_API_URL no arquivo .env.',
+      }
+    }
+
+    try {
+      const { error } = await neon.auth.signIn.email({
+        email: email.trim().toLowerCase(),
+        password,
+      })
+
+      if (error) {
+        return { error: translateAuthError(error.message) }
+      }
+
+      const sessionRes = await neon.auth.getSession()
+      const loggedUser = extractUserFromSession(sessionRes?.data)
+
+      if (!loggedUser) {
+        return { error: 'Sessão não inicializada após o login. Tente novamente.' }
+      }
+
+      setUser(loggedUser)
+      const profile = await fetchOrCreatePsicologo(loggedUser)
+      setPsicologo(profile)
+      return { error: null }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : null
+      return { error: translateAuthError(message) }
+    }
+  }, [])
+
+  const signUp = useCallback(async (input: SignUpInput): Promise<AuthResult> => {
+    if (!isNeonConfigured) {
+      return {
+        error:
+          'Neon não configurado. Verifique VITE_NEON_AUTH_URL e VITE_NEON_DATA_API_URL no arquivo .env.',
+      }
+    }
+
+    const nome = input.nome.trim()
+    const email = input.email.trim().toLowerCase()
+
+    if (!nome) {
+      return { error: 'Informe seu nome completo.' }
+    }
+
+    if (input.password.length < 9) {
+      return { error: 'A senha deve ter no mínimo 9 caracteres.' }
+    }
+
+    try {
+      const { error } = await neon.auth.signUp.email({
+        name: nome,
+        email,
+        password: input.password,
+      })
+
+      if (error) {
+        return { error: translateAuthError(error.message) }
+      }
+
+      const sessionRes = await neon.auth.getSession()
+      const createdUser = extractUserFromSession(sessionRes?.data)
+
+      if (!createdUser) {
+        // Caso o provedor não inicie sessão automaticamente, tenta login imediato
+        const signInRes = await neon.auth.signIn.email({ email, password: input.password })
+        if (signInRes.error) {
+          return { error: translateAuthError(signInRes.error.message) }
+        }
+        const retrySession = await neon.auth.getSession()
+        const retryUser = extractUserFromSession(retrySession?.data)
+        if (!retryUser) {
+          return { error: 'Conta criada, mas não foi possível iniciar a sessão. Faça login.' }
+        }
+        setUser(retryUser)
+        const profile = await fetchOrCreatePsicologo(retryUser, {
+          nome,
+          crp: input.crp,
+          abordagem: input.abordagem,
+        })
+        setPsicologo(profile)
+        return { error: null }
+      }
+
+      setUser(createdUser)
+      const profile = await fetchOrCreatePsicologo(createdUser, {
+        nome,
+        crp: input.crp,
+        abordagem: input.abordagem,
+      })
+      setPsicologo(profile)
+      return { error: null }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : null
+      return { error: translateAuthError(message) }
+    }
+  }, [])
+
+  const signOut = useCallback(async () => {
+    try {
+      await neon.auth.signOut()
+    } finally {
+      setUser(null)
+      setPsicologo(null)
+    }
+  }, [])
+
+  const refreshProfile = useCallback(async () => {
+    if (!user) return
+    const profile = await fetchOrCreatePsicologo(user)
+    setPsicologo(profile)
+  }, [user])
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      psicologo,
+      loading,
+      signIn,
+      signUp,
+      signOut,
+      refreshProfile,
+    }),
+    [user, psicologo, loading, signIn, signUp, signOut, refreshProfile],
+  )
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext)
+  if (!ctx) {
+    throw new Error('useAuth deve ser utilizado dentro de AuthProvider.')
+  }
+  return ctx
+}

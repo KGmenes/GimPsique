@@ -1,0 +1,269 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { Award, Building2, Loader2, Save, Stethoscope } from 'lucide-react'
+import { Alert } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input, Label, Select, Textarea } from '@/components/ui/input'
+import { useAuth } from '@/contexts/AuthContext'
+import { neon } from '@/lib/neon'
+import { formatCrp, formatPhoneBr } from '@/lib/utils'
+import { ABORDAGENS_TERAPEUTICAS } from '@/types/database'
+
+export function ConfiguracoesPage() {
+  const { psicologo, user, refreshProfile } = useAuth()
+
+  const [nome, setNome] = useState('')
+  const [crp, setCrp] = useState('')
+  const [abordagem, setAbordagem] = useState<string>(ABORDAGENS_TERAPEUTICAS[0])
+  const [telefone, setTelefone] = useState('')
+  const [clinicaNome, setClinicaNome] = useState('')
+  const [cidadeUf, setCidadeUf] = useState('')
+  const [valorPadrao, setValorPadrao] = useState('180')
+  const [duracaoPadrao, setDuracaoPadrao] = useState('50')
+  const [bioAssinatura, setBioAssinatura] = useState('')
+
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!psicologo) return
+    setNome(psicologo.nome ?? '')
+    setCrp(psicologo.crp ?? '')
+    setAbordagem(psicologo.abordagem ?? ABORDAGENS_TERAPEUTICAS[0])
+    setTelefone(psicologo.telefone ?? '')
+    setClinicaNome(psicologo.clinica_nome ?? '')
+    setCidadeUf(psicologo.cidade_uf ?? '')
+    setValorPadrao(
+      psicologo.valor_sessao_padrao !== null && psicologo.valor_sessao_padrao !== undefined
+        ? String(psicologo.valor_sessao_padrao)
+        : '180',
+    )
+    setDuracaoPadrao(String(psicologo.duracao_sessao_padrao ?? 50))
+    setBioAssinatura(psicologo.bio_assinatura ?? '')
+  }, [psicologo])
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!psicologo) return
+    setError(null)
+    setSuccess(null)
+
+    if (!nome.trim()) {
+      setError('O nome profissional é obrigatório.')
+      return
+    }
+
+    const parsedValor = Number.parseFloat(valorPadrao.replace(',', '.'))
+    const parsedDuracao = Math.min(240, Math.max(15, Number.parseInt(duracaoPadrao, 10) || 50))
+
+    setSaving(true)
+    try {
+      const { error: updateErr } = await neon
+        .from('psicologos')
+        .update({
+          nome: nome.trim(),
+          crp: crp.trim() || null,
+          abordagem: abordagem || null,
+          telefone: telefone.trim() || null,
+          clinica_nome: clinicaNome.trim() || null,
+          cidade_uf: cidadeUf.trim() || null,
+          valor_sessao_padrao: Number.isFinite(parsedValor) ? parsedValor : 180,
+          duracao_sessao_padrao: parsedDuracao,
+          bio_assinatura: bioAssinatura.trim() || null,
+        })
+        .eq('id', psicologo.id)
+
+      if (updateErr) throw new Error(updateErr.message)
+
+      await refreshProfile()
+      setSuccess(
+        'Configurações salvas! Seus novos agendamentos, recibos, declarações e prompts da IA já refletirão estes dados.',
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao salvar configurações.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-6 max-w-4xl">
+      {success && (
+        <Alert tone="success" title="Perfil atualizado">
+          {success}
+        </Alert>
+      )}
+      {error && (
+        <Alert tone="error" title="Não foi possível salvar">
+          {error}
+        </Alert>
+      )}
+
+      <Card>
+        <CardHeader className="border-b border-slate-100 pb-4">
+          <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+            <Award className="h-5 w-5 text-blue-700" />
+            Dados do Profissional
+          </CardTitle>
+          <CardDescription>
+            Identificação exibida no sistema, no cabeçalho dos PDFs e na assinatura dos documentos
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent className="pt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="cfg-nome">Nome completo *</Label>
+            <Input
+              id="cfg-nome"
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              required
+              disabled={saving}
+            />
+          </div>
+
+          <div>
+            <Label htmlFor="cfg-email">E-mail da conta</Label>
+            <Input id="cfg-email" value={psicologo?.email ?? user?.email ?? ''} disabled />
+          </div>
+
+          <div>
+            <Label htmlFor="cfg-crp">Registro CRP</Label>
+            <Input
+              id="cfg-crp"
+              placeholder="06/123456"
+              value={crp}
+              onChange={(e) => setCrp(formatCrp(e.target.value))}
+              disabled={saving}
+            />
+          </div>
+
+          <div>
+            <Label htmlFor="cfg-abordagem">Abordagem terapêutica</Label>
+            <div className="relative">
+              <Stethoscope className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Select
+                id="cfg-abordagem"
+                value={abordagem}
+                onChange={(e) => setAbordagem(e.target.value)}
+                className="pl-10"
+                disabled={saving}
+              >
+                {ABORDAGENS_TERAPEUTICAS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+
+          <div>
+            <Label htmlFor="cfg-tel">Telefone / WhatsApp profissional</Label>
+            <Input
+              id="cfg-tel"
+              placeholder="(11) 99999-9999"
+              value={telefone}
+              onChange={(e) => setTelefone(formatPhoneBr(e.target.value))}
+              disabled={saving}
+            />
+          </div>
+
+          <div>
+            <Label htmlFor="cfg-cidade">Cidade / UF (usado na data dos documentos)</Label>
+            <Input
+              id="cfg-cidade"
+              placeholder="Ex.: São Paulo — SP"
+              value={cidadeUf}
+              onChange={(e) => setCidadeUf(e.target.value)}
+              disabled={saving}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="border-b border-slate-100 pb-4">
+          <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+            <Building2 className="h-5 w-5 text-blue-700" />
+            Consultório e Padrões de Atendimento
+          </CardTitle>
+          <CardDescription>
+            Valores pré-preenchidos ao cadastrar pacientes, agendar sessões e emitir documentos
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent className="pt-6 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="sm:col-span-1">
+              <Label htmlFor="cfg-clinica">Nome do consultório / clínica</Label>
+              <Input
+                id="cfg-clinica"
+                placeholder="Ex.: Clínica GimPsique"
+                value={clinicaNome}
+                onChange={(e) => setClinicaNome(e.target.value)}
+                disabled={saving}
+              />
+            </div>
+
+            <div>
+              <Label htmlFor="cfg-valor">Valor padrão da sessão (R$)</Label>
+              <Input
+                id="cfg-valor"
+                type="number"
+                step="0.01"
+                min="0"
+                value={valorPadrao}
+                onChange={(e) => setValorPadrao(e.target.value)}
+                disabled={saving}
+              />
+            </div>
+
+            <div>
+              <Label htmlFor="cfg-duracao">Duração padrão (minutos)</Label>
+              <Input
+                id="cfg-duracao"
+                type="number"
+                min="15"
+                max="240"
+                step="5"
+                value={duracaoPadrao}
+                onChange={(e) => setDuracaoPadrao(e.target.value)}
+                disabled={saving}
+              />
+            </div>
+          </div>
+
+          <div>
+            <Label htmlFor="cfg-bio">Texto de assinatura / rodapé para documentos PDF</Label>
+            <Textarea
+              id="cfg-bio"
+              rows={3}
+              placeholder="Ex.: Especialista em Terapia Cognitivo-Comportamental • Atendimento presencial e online"
+              value={bioAssinatura}
+              onChange={(e) => setBioAssinatura(e.target.value)}
+              disabled={saving}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="flex justify-end">
+        <Button type="submit" size="lg" disabled={saving}>
+          {saving ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Salvando configurações...
+            </>
+          ) : (
+            <>
+              <Save className="h-4 w-4" />
+              Salvar Configurações
+            </>
+          )}
+        </Button>
+      </div>
+    </form>
+  )
+}

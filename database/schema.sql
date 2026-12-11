@@ -1,0 +1,324 @@
+-- ============================================================================
+-- GimPsique — Schema Completo do Banco de Dados (Neon PostgreSQL + RLS)
+-- Projeto Neon: GimPsique (solitary-math-00488428 | aws-sa-east-1 | PG 18)
+-- ============================================================================
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- ----------------------------------------------------------------------------
+-- Função utilitária de timestamp
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.set_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- 1. Tabela: psicologos
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.psicologos (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  auth_user_id text NOT NULL UNIQUE DEFAULT auth.user_id(),
+  nome text NOT NULL,
+  email text NOT NULL UNIQUE,
+  crp text,
+  abordagem text,
+  telefone text,
+  clinica_nome text,
+  cidade_uf text,
+  valor_sessao_padrao numeric(10,2) DEFAULT 180.00,
+  duracao_sessao_padrao integer DEFAULT 50 CHECK (duracao_sessao_padrao > 0 AND duracao_sessao_padrao <= 480),
+  bio_assinatura text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Helper para resolver o psicologo_id a partir do JWT do Neon Auth (SECURITY INVOKER preserva o contexto pg_session_jwt)
+CREATE OR REPLACE FUNCTION public.current_psicologo_id()
+RETURNS uuid
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public, auth
+AS $$
+  SELECT p.id
+  FROM public.psicologos p
+  WHERE p.auth_user_id = auth.user_id()
+  LIMIT 1;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- 2. Tabela: pacientes (Dados Pessoais, Anamnese Psicológica e Rotina)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.pacientes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id uuid NOT NULL DEFAULT public.current_psicologo_id() REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  nome text NOT NULL,
+  status text NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo', 'pausa', 'alta', 'inativo')),
+  data_nascimento date,
+  genero text,
+  cpf text,
+  estado_civil text,
+  profissao text,
+  telefone text,
+  whatsapp text,
+  email text,
+  contato_emergencia_nome text,
+  contato_emergencia_telefone text,
+  contato_emergencia_parentesco text,
+  responsavel_legal text,
+  valor_sessao numeric(10,2),
+  modalidade_preferida text DEFAULT 'online' CHECK (modalidade_preferida IN ('presencial', 'online', 'hibrido')),
+  data_inicio_tratamento date,
+  queixa_principal text,
+  demanda_inicial text,
+  objetivos_terapeuticos text[] NOT NULL DEFAULT '{}',
+  objetivo_texto text,
+  historico_clinico text,
+  historico_familiar text,
+  acompanhamento_psiquiatrico boolean NOT NULL DEFAULT false,
+  psiquiatra_contato text,
+  medicamentos text,
+  hipotese_diagnostica text,
+  nivel_risco text NOT NULL DEFAULT 'baixo' CHECK (nivel_risco IN ('baixo', 'moderado', 'alto')),
+  alertas_clinicos text,
+  qualidade_sono text,
+  horario_acorda text,
+  horario_dorme text,
+  rede_apoio text,
+  atividade_fisica boolean NOT NULL DEFAULT false,
+  atividade_fisica_descricao text,
+  habitos_lazer text,
+  observacoes text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ----------------------------------------------------------------------------
+-- 3. Tabela: sessoes (Agenda, Prontuário CFP, Evolução Emocional e Pagamento)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.sessoes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id uuid NOT NULL DEFAULT public.current_psicologo_id() REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  paciente_id uuid NOT NULL REFERENCES public.pacientes(id) ON DELETE CASCADE,
+  data_hora timestamptz NOT NULL,
+  duracao_minutos integer NOT NULL DEFAULT 50 CHECK (duracao_minutos > 0 AND duracao_minutos <= 480),
+  modalidade text NOT NULL DEFAULT 'online' CHECK (modalidade IN ('presencial', 'online')),
+  link_teleconsulta text,
+  status text NOT NULL DEFAULT 'agendada' CHECK (status IN ('agendada', 'realizada', 'falta', 'falta_justificada', 'remarcada', 'cancelada')),
+  humor_escala integer CHECK (humor_escala IS NULL OR (humor_escala >= 1 AND humor_escala <= 10)),
+  ansiedade_escala integer CHECK (ansiedade_escala IS NULL OR (ansiedade_escala >= 1 AND ansiedade_escala <= 10)),
+  emocoes text[] NOT NULL DEFAULT '{}',
+  temas_abordados text,
+  evolucao_prontuario text,
+  anotacoes_privadas text,
+  plano_acao_casa text,
+  proxima_sessao timestamptz,
+  valor numeric(10,2),
+  status_pagamento text NOT NULL DEFAULT 'pendente' CHECK (status_pagamento IN ('pago', 'pendente', 'isento', 'pacote')),
+  forma_pagamento text CHECK (forma_pagamento IS NULL OR forma_pagamento IN ('pix', 'cartao_credito', 'cartao_debito', 'dinheiro', 'transferencia', 'convenio')),
+  data_pagamento date,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ----------------------------------------------------------------------------
+-- 4. Tabela: documentos_clinicos (Planos Terapêuticos, IA e Documentos CFP)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.documentos_clinicos (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id uuid NOT NULL DEFAULT public.current_psicologo_id() REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  paciente_id uuid NOT NULL REFERENCES public.pacientes(id) ON DELETE CASCADE,
+  tipo text NOT NULL CHECK (tipo IN ('plano_terapeutico', 'atividade_terapeutica', 'declaracao_comparecimento', 'atestado_psicologico', 'relatorio_psicologico', 'resumo_evolutivo')),
+  titulo text NOT NULL,
+  conteudo jsonb NOT NULL,
+  gerado_por_ia boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ----------------------------------------------------------------------------
+-- 5. Tabela: transacoes_financeiras (Fluxo de Caixa do Consultório)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.transacoes_financeiras (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id uuid NOT NULL DEFAULT public.current_psicologo_id() REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  paciente_id uuid REFERENCES public.pacientes(id) ON DELETE SET NULL,
+  sessao_id uuid UNIQUE REFERENCES public.sessoes(id) ON DELETE SET NULL,
+  tipo text NOT NULL CHECK (tipo IN ('receita', 'despesa')),
+  categoria text NOT NULL,
+  descricao text NOT NULL,
+  valor numeric(10,2) NOT NULL CHECK (valor >= 0),
+  status text NOT NULL DEFAULT 'pendente' CHECK (status IN ('pago', 'pendente', 'atrasado', 'cancelado')),
+  forma_pagamento text CHECK (forma_pagamento IS NULL OR forma_pagamento IN ('pix', 'cartao_credito', 'cartao_debito', 'dinheiro', 'transferencia', 'convenio', 'boleto')),
+  data_vencimento date NOT NULL,
+  data_pagamento date,
+  observacoes text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ----------------------------------------------------------------------------
+-- Índices de Performance
+-- ----------------------------------------------------------------------------
+CREATE INDEX IF NOT EXISTS idx_psicologos_auth_user_id ON public.psicologos(auth_user_id);
+CREATE INDEX IF NOT EXISTS idx_pacientes_psicologo_id ON public.pacientes(psicologo_id);
+CREATE INDEX IF NOT EXISTS idx_pacientes_psicologo_status ON public.pacientes(psicologo_id, status);
+CREATE INDEX IF NOT EXISTS idx_sessoes_psicologo_data ON public.sessoes(psicologo_id, data_hora DESC);
+CREATE INDEX IF NOT EXISTS idx_sessoes_paciente_data ON public.sessoes(paciente_id, data_hora DESC);
+CREATE INDEX IF NOT EXISTS idx_documentos_paciente_created ON public.documentos_clinicos(paciente_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_documentos_psicologo_id ON public.documentos_clinicos(psicologo_id);
+CREATE INDEX IF NOT EXISTS idx_transacoes_psicologo_vencimento ON public.transacoes_financeiras(psicologo_id, data_vencimento DESC);
+CREATE INDEX IF NOT EXISTS idx_transacoes_paciente_id ON public.transacoes_financeiras(paciente_id);
+
+-- ----------------------------------------------------------------------------
+-- Triggers de updated_at
+-- ----------------------------------------------------------------------------
+DROP TRIGGER IF EXISTS trg_psicologos_updated_at ON public.psicologos;
+CREATE TRIGGER trg_psicologos_updated_at BEFORE UPDATE ON public.psicologos FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_pacientes_updated_at ON public.pacientes;
+CREATE TRIGGER trg_pacientes_updated_at BEFORE UPDATE ON public.pacientes FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_sessoes_updated_at ON public.sessoes;
+CREATE TRIGGER trg_sessoes_updated_at BEFORE UPDATE ON public.sessoes FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_documentos_updated_at ON public.documentos_clinicos;
+CREATE TRIGGER trg_documentos_updated_at BEFORE UPDATE ON public.documentos_clinicos FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_transacoes_updated_at ON public.transacoes_financeiras;
+CREATE TRIGGER trg_transacoes_updated_at BEFORE UPDATE ON public.transacoes_financeiras FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+-- ----------------------------------------------------------------------------
+-- Permissões e Row Level Security (RLS)
+-- ----------------------------------------------------------------------------
+REVOKE ALL ON TABLE public.psicologos, public.pacientes, public.sessoes, public.documentos_clinicos, public.transacoes_financeiras FROM anonymous;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.psicologos, public.pacientes, public.sessoes, public.documentos_clinicos, public.transacoes_financeiras TO authenticated;
+
+REVOKE EXECUTE ON FUNCTION public.current_psicologo_id() FROM anonymous;
+GRANT EXECUTE ON FUNCTION public.current_psicologo_id() TO authenticated;
+
+ALTER TABLE public.psicologos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pacientes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.sessoes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.documentos_clinicos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.transacoes_financeiras ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "psicologos_own_record" ON public.psicologos;
+CREATE POLICY "psicologos_own_record"
+  ON public.psicologos
+  FOR ALL
+  TO authenticated
+  USING (auth_user_id = auth.user_id())
+  WITH CHECK (auth_user_id = auth.user_id());
+
+DROP POLICY IF EXISTS "pacientes_psicologo_policy" ON public.pacientes;
+CREATE POLICY "pacientes_psicologo_policy"
+  ON public.pacientes
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+DROP POLICY IF EXISTS "sessoes_psicologo_policy" ON public.sessoes;
+CREATE POLICY "sessoes_psicologo_policy"
+  ON public.sessoes
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+    AND EXISTS (
+      SELECT 1 FROM public.pacientes pac
+      WHERE pac.id = paciente_id
+        AND pac.psicologo_id = sessoes.psicologo_id
+    )
+  );
+
+DROP POLICY IF EXISTS "documentos_psicologo_policy" ON public.documentos_clinicos;
+CREATE POLICY "documentos_psicologo_policy"
+  ON public.documentos_clinicos
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+    AND EXISTS (
+      SELECT 1 FROM public.pacientes pac
+      WHERE pac.id = paciente_id
+        AND pac.psicologo_id = documentos_clinicos.psicologo_id
+    )
+  );
+
+DROP POLICY IF EXISTS "transacoes_psicologo_policy" ON public.transacoes_financeiras;
+CREATE POLICY "transacoes_psicologo_policy"
+  ON public.transacoes_financeiras
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+    AND (
+      paciente_id IS NULL
+      OR EXISTS (
+        SELECT 1 FROM public.pacientes pac
+        WHERE pac.id = paciente_id
+          AND pac.psicologo_id = transacoes_financeiras.psicologo_id
+      )
+    )
+    AND (
+      sessao_id IS NULL
+      OR EXISTS (
+        SELECT 1 FROM public.sessoes s
+        WHERE s.id = sessao_id
+          AND s.psicologo_id = transacoes_financeiras.psicologo_id
+      )
+    )
+  );

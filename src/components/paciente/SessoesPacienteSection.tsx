@@ -1,0 +1,404 @@
+import { useMemo, useState } from 'react'
+import {
+  Activity,
+  CalendarPlus,
+  CheckCircle2,
+  Clock,
+  Edit3,
+  Eye,
+  EyeOff,
+  FileCheck2,
+  FileText,
+  Lock,
+  MapPin,
+  Receipt,
+  Video,
+} from 'lucide-react'
+import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
+import { Button } from '@/components/ui/button'
+import {
+  Badge,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import { useAuth } from '@/contexts/AuthContext'
+import { usePrivacy } from '@/contexts/PrivacyContext'
+import { printDeclaracaoComparecimento, printReciboSessao } from '@/lib/printDocuments'
+import { cn, formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
+import type { Paciente, Sessao, SessaoStatus } from '@/types/database'
+
+interface SessoesPacienteSectionProps {
+  paciente: Paciente
+  sessoes: Sessao[]
+  onNovaSessao: () => void
+  onEditarSessao: (sessao: Sessao) => void
+  onMarcarPago: (sessao: Sessao) => Promise<void>
+}
+
+const statusMeta: Record<
+  SessaoStatus,
+  { label: string; tone: 'blue' | 'emerald' | 'rose' | 'amber' | 'slate' }
+> = {
+  agendada: { label: 'Agendada', tone: 'blue' },
+  realizada: { label: 'Realizada', tone: 'emerald' },
+  falta: { label: 'Falta', tone: 'rose' },
+  falta_justificada: { label: 'Falta justificada', tone: 'amber' },
+  remarcada: { label: 'Remarcada', tone: 'slate' },
+  cancelada: { label: 'Cancelada', tone: 'slate' },
+}
+
+export function SessoesPacienteSection({
+  paciente,
+  sessoes,
+  onNovaSessao,
+  onEditarSessao,
+  onMarcarPago,
+}: SessoesPacienteSectionProps) {
+  const { psicologo } = useAuth()
+  const { privacyMode } = usePrivacy()
+  const [revealedPrivateIds, setRevealedPrivateIds] = useState<Record<string, boolean>>({})
+
+  const chartData = useMemo(() => {
+    return [...sessoes]
+      .filter((s) => s.humor_escala !== null || s.ansiedade_escala !== null)
+      .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
+      .map((s) => ({
+        data: formatShortDatePtBr(s.data_hora).slice(0, 5),
+        dataCompleta: formatShortDatePtBr(s.data_hora),
+        humor: s.humor_escala,
+        ansiedade: s.ansiedade_escala,
+      }))
+  }, [sessoes])
+
+  function togglePrivateNote(id: string) {
+    setRevealedPrivateIds((prev) => ({ ...prev, [id]: !prev[id] }))
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Gráfico de Evolução Emocional */}
+      <Card>
+        <CardHeader className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+              <Activity className="h-5 w-5 text-blue-700" />
+              Evolução Emocional ao Longo das Sessões
+            </CardTitle>
+            <CardDescription>
+              Acompanhamento das escalas de Humor (1–10) e Ansiedade (1–10) registradas nas sessões
+            </CardDescription>
+          </div>
+          <Button onClick={onNovaSessao} size="sm">
+            <CalendarPlus className="h-4 w-4" />
+            Nova Sessão
+          </Button>
+        </CardHeader>
+
+        <CardContent className="pt-6">
+          {chartData.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-6 py-10 text-center">
+              <Activity className="h-9 w-9 text-blue-300" />
+              <p className="mt-3 text-sm font-semibold text-slate-700">
+                Nenhuma evolução emocional registrada ainda
+              </p>
+              <p className="mt-1 max-w-md text-xs text-slate-500">
+                Ao registrar uma sessão e preencher as escalas de Humor ou Ansiedade, o gráfico de
+                evolução será exibido automaticamente aqui.
+              </p>
+            </div>
+          ) : (
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={chartData} margin={{ top: 10, right: 20, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                  <XAxis
+                    dataKey="data"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: '#64748B', fontSize: 12 }}
+                  />
+                  <YAxis
+                    domain={[1, 10]}
+                    ticks={[1, 2, 4, 6, 8, 10]}
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: '#64748B', fontSize: 12 }}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: '12px',
+                      border: '1px solid #DBEAFE',
+                      boxShadow: '0 8px 24px -8px rgba(30, 58, 138, 0.16)',
+                      fontSize: '13px',
+                    }}
+                    labelFormatter={(_, payload) =>
+                      payload?.[0]?.payload?.dataCompleta
+                        ? `Sessão em ${payload[0].payload.dataCompleta}`
+                        : ''
+                    }
+                  />
+                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
+                  <Line
+                    type="monotone"
+                    dataKey="humor"
+                    name="Humor (1–10)"
+                    stroke="#1D4ED8"
+                    strokeWidth={2.75}
+                    connectNulls
+                    dot={{ r: 4, fill: '#1D4ED8', stroke: '#FFFFFF', strokeWidth: 2 }}
+                    activeDot={{ r: 6 }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="ansiedade"
+                    name="Ansiedade (1–10)"
+                    stroke="#D97706"
+                    strokeWidth={2.5}
+                    strokeDasharray="5 4"
+                    connectNulls
+                    dot={{ r: 4, fill: '#D97706', stroke: '#FFFFFF', strokeWidth: 2 }}
+                    activeDot={{ r: 6 }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Linha do Tempo de Sessões e Prontuário */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="font-display text-base font-bold text-slate-900">
+            Histórico de Sessões e Prontuário ({sessoes.length})
+          </h3>
+        </div>
+
+        {sessoes.length === 0 ? (
+          <Card className="border-dashed border-blue-200">
+            <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+              <FileCheck2 className="h-10 w-10 text-blue-300" />
+              <p className="mt-3 text-sm font-semibold text-slate-800">
+                Nenhuma sessão registrada ainda
+              </p>
+              <p className="mt-1 max-w-sm text-xs text-slate-500">
+                Clique em &ldquo;Nova Sessão&rdquo; para agendar ou registrar a primeira evolução no
+                prontuário deste paciente.
+              </p>
+              <Button size="sm" className="mt-4" onClick={onNovaSessao}>
+                <CalendarPlus className="h-4 w-4" />
+                Registrar Primeira Sessão
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-4">
+            {sessoes.map((sessao) => {
+              const info = statusMeta[sessao.status]
+              const privateOpen = Boolean(revealedPrivateIds[sessao.id])
+
+              return (
+                <Card key={sessao.id} className="overflow-hidden transition-shadow hover:shadow-sm">
+                  <CardContent className="p-5 sm:p-6 space-y-4">
+                    {/* Cabeçalho da sessão */}
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-slate-100 pb-4">
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-base font-bold text-slate-900">
+                            {formatShortDatePtBr(sessao.data_hora)} às{' '}
+                            {formatTimePtBr(sessao.data_hora)}
+                          </span>
+                          <Badge tone={info.tone}>{info.label}</Badge>
+                          <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                            <Clock className="h-3.5 w-3.5" />
+                            {sessao.duracao_minutos} min
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                            {sessao.modalidade === 'online' ? (
+                              <>
+                                <Video className="h-3.5 w-3.5 text-blue-600" />
+                                Online
+                              </>
+                            ) : (
+                              <>
+                                <MapPin className="h-3.5 w-3.5" />
+                                Presencial
+                              </>
+                            )}
+                          </span>
+                        </div>
+
+                        {/* Escalas e emoções */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {sessao.humor_escala !== null && (
+                            <Badge tone="blue">Humor: {sessao.humor_escala}/10</Badge>
+                          )}
+                          {sessao.ansiedade_escala !== null && (
+                            <Badge tone="amber">Ansiedade: {sessao.ansiedade_escala}/10</Badge>
+                          )}
+                          {sessao.emocoes?.map((emo) => (
+                            <span
+                              key={emo}
+                              className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600"
+                            >
+                              {emo}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {sessao.valor !== null && (
+                          <Badge
+                            tone={
+                              sessao.status_pagamento === 'pago'
+                                ? 'emerald'
+                                : sessao.status_pagamento === 'pendente'
+                                  ? 'amber'
+                                  : 'slate'
+                            }
+                            className={cn(privacyMode && 'privacy-blur')}
+                          >
+                            {formatCurrency(Number(sessao.valor))} •{' '}
+                            {sessao.status_pagamento === 'pago'
+                              ? 'Pago'
+                              : sessao.status_pagamento === 'pendente'
+                                ? 'Pendente'
+                                : sessao.status_pagamento === 'pacote'
+                                  ? 'Pacote'
+                                  : 'Isento'}
+                          </Badge>
+                        )}
+
+                        {sessao.status_pagamento === 'pendente' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void onMarcarPago(sessao)}
+                            className="border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Pago
+                          </Button>
+                        )}
+
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            printDeclaracaoComparecimento({
+                              psicologo,
+                              paciente,
+                              dataSessaoIso: sessao.data_hora,
+                              horarioInicio: formatTimePtBr(sessao.data_hora),
+                            })
+                          }
+                          title="Imprimir Declaração de Comparecimento"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          Declaração
+                        </Button>
+
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => printReciboSessao({ psicologo, paciente, sessao })}
+                          title="Imprimir Recibo de Pagamento"
+                        >
+                          <Receipt className="h-3.5 w-3.5" />
+                          Recibo
+                        </Button>
+
+                        <Button size="sm" variant="secondary" onClick={() => onEditarSessao(sessao)}>
+                          <Edit3 className="h-3.5 w-3.5" />
+                          Editar
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* Temas */}
+                    {sessao.temas_abordados && (
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                          Temas abordados
+                        </p>
+                        <p className="mt-1 text-sm text-slate-800">{sessao.temas_abordados}</p>
+                      </div>
+                    )}
+
+                    {/* Evolução Oficial CFP */}
+                    {sessao.evolucao_prontuario && (
+                      <div className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-800">
+                          <FileCheck2 className="h-3.5 w-3.5" />
+                          Evolução de Prontuário (Oficial CFP)
+                        </div>
+                        <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+                          {sessao.evolucao_prontuario}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Anotações Privadas (colapsadas por padrão para privacidade de tela) */}
+                    {sessao.anotacoes_privadas && (
+                      <div className="rounded-2xl border border-blue-200/80 bg-blue-50/40 p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-950">
+                            <Lock className="h-3.5 w-3.5 text-blue-700" />
+                            Anotações Privadas Sigilosas
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => togglePrivateNote(sessao.id)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-blue-800 ring-1 ring-blue-200 hover:bg-blue-50 cursor-pointer"
+                          >
+                            {privateOpen ? (
+                              <>
+                                <EyeOff className="h-3.5 w-3.5" />
+                                Ocultar
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="h-3.5 w-3.5" />
+                                Revelar anotação
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        {privateOpen && (
+                          <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-blue-950/90">
+                            {sessao.anotacoes_privadas}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Plano de ação para casa */}
+                    {sessao.plano_acao_casa && (
+                      <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 px-4 py-3 text-sm text-emerald-950">
+                        <span className="font-semibold">Plano de ação / Casa: </span>
+                        {sessao.plano_acao_casa}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
