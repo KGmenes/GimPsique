@@ -7,6 +7,8 @@ import {
   Lock,
   Repeat,
   Save,
+  ShieldCheck,
+  Sparkles,
   Trash2,
   Video,
   Wallet,
@@ -17,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/card'
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
+import { estruturarEvolucaoIA } from '@/lib/assistenteClinico'
 import { neon } from '@/lib/neon'
 import { cn } from '@/lib/utils'
 import {
@@ -97,10 +100,15 @@ export function SessaoModal({
   const [submitting, setSubmitting] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [aiStructuring, setAiStructuring] = useState(false)
+  const [aiNotice, setAiNotice] = useState<string | null>(null)
+  const [aiError, setAiError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
     setError(null)
+    setAiNotice(null)
+    setAiError(null)
 
     if (sessaoInicial) {
       setPacienteId(sessaoInicial.paciente_id)
@@ -176,6 +184,55 @@ export function SessaoModal({
 
   function toggleEmocao(tag: string) {
     setEmocoes((prev) => (prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]))
+  }
+
+  async function handleEstruturarEvolucaoIA() {
+    if (aiStructuring) return
+    setAiError(null)
+    setAiNotice(null)
+
+    const rascunho = evolucaoProntuario.trim() || temasAbordados.trim()
+    if (!rascunho) {
+      setAiError(
+        'Digite alguns tópicos rápidos nos temas abordados ou na evolução de prontuário antes de estruturar com IA.',
+      )
+      return
+    }
+
+    setAiStructuring(true)
+    try {
+      const parsedDuracao = Math.min(240, Math.max(15, Number.parseInt(duracaoMinutos, 10) || 50))
+      // Envia estritamente dados anonimizados — nunca inclui nome do paciente nem anotações privadas
+      const res = await estruturarEvolucaoIA({
+        abordagem_psicologo:
+          psicologo?.abordagem?.trim() || 'Terapia Cognitivo-Comportamental (TCC)',
+        modalidade,
+        duracao_minutos: parsedDuracao,
+        humor_escala: humorEscala,
+        ansiedade_escala: ansiedadeEscala,
+        emocoes,
+        temas_abordados: temasAbordados.trim() || null,
+        topicos_rascunho: rascunho,
+        plano_acao_casa_atual: planoAcaoCasa.trim() || null,
+      })
+
+      setEvolucaoProntuario(res.evolucao_prontuario)
+      if (!temasAbordados.trim() && res.temas_sugeridos) {
+        setTemasAbordados(res.temas_sugeridos)
+      }
+      if (!planoAcaoCasa.trim() && res.plano_acao_casa_sugerido) {
+        setPlanoAcaoCasa(res.plano_acao_casa_sugerido)
+      }
+      setAiNotice(res.aviso_etico)
+    } catch (err) {
+      setAiError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível estruturar a evolução com IA no momento.',
+      )
+    } finally {
+      setAiStructuring(false)
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -578,23 +635,59 @@ export function SessaoModal({
               </div>
 
               {/* Registro Oficial CFP */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Label htmlFor="ses-evolucao" className="mb-0 font-semibold text-slate-900">
-                    Evolução de Prontuário
-                  </Label>
-                  <Badge tone="blue">
-                    <FileCheck2 className="h-3 w-3" />
-                    Registro Oficial — CFP nº 001/2009
-                  </Badge>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Label htmlFor="ses-evolucao" className="mb-0 font-semibold text-slate-900">
+                      Evolução de Prontuário
+                    </Label>
+                    <Badge tone="blue">
+                      <FileCheck2 className="h-3 w-3" />
+                      Registro Oficial — CFP nº 001/2009
+                    </Badge>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={submitting || aiStructuring}
+                    onClick={() => void handleEstruturarEvolucaoIA()}
+                    className="h-8 text-xs border-blue-200 bg-blue-50/70 text-blue-800 hover:bg-blue-100"
+                  >
+                    {aiStructuring ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Estruturando CFP...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-3.5 w-3.5 text-blue-700" />
+                        Estruturar com IA (Rascunho CFP)
+                      </>
+                    )}
+                  </Button>
                 </div>
+
+                {aiError && (
+                  <Alert tone="error" title="Assistente IA indisponível">
+                    {aiError} Você pode continuar redigindo a evolução manualmente abaixo.
+                  </Alert>
+                )}
+
+                {aiNotice && (
+                  <div className="flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-2 text-[11px] text-blue-950">
+                    <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-700" />
+                    <span>{aiNotice}</span>
+                  </div>
+                )}
+
                 <Textarea
                   id="ses-evolucao"
                   rows={4}
-                  placeholder="Registro técnico e objetivo da evolução clínica, intervenções realizadas e encaminhamentos..."
+                  placeholder="Digite tópicos rápidos para estruturar com IA ou redija diretamente o registro técnico da evolução clínica, intervenções realizadas e encaminhamentos..."
                   value={evolucaoProntuario}
                   onChange={(e) => setEvolucaoProntuario(e.target.value)}
-                  disabled={submitting}
+                  disabled={submitting || aiStructuring}
                 />
               </div>
 

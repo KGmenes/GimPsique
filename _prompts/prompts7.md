@@ -84,14 +84,17 @@ git push -u origin main
 ```
 
 ## 3. Configuração na Vercel
+- Projeto Vercel: `https://vercel.com/nutri-gimenes/gim-psique`
+- Domínio de produção: `https://gim-psique.vercel.app`
+- Domínio de preview/deployment: `https://gim-psique-cdtychu72-nutri-gimenes.vercel.app`
 - Framework Preset: `Vite`
 - Build command: `npm run build`
 - Output directory: `dist`
-- Variáveis de ambiente no painel da Vercel:
+- Variáveis de ambiente no painel da Vercel (**Settings → Environment Variables**):
   - `VITE_NEON_AUTH_URL`
   - `VITE_NEON_DATA_API_URL`
   - `GEMINI_API_KEY` *(somente se utilizar o Assistente IA)*
-- Adicionar o domínio de produção (ex.: `https://gimpsique.vercel.app` ou domínio próprio) nos **Trusted Domains / Origins** do **Neon Auth** no projeto **GimPsique**.
+- Adicionar os domínios da Vercel (`https://gim-psique.vercel.app` e `https://gim-psique-cdtychu72-nutri-gimenes.vercel.app`) nos **Trusted Domains / Origins** do **Neon Auth** no projeto **GimPsique** (para que o login e a sessão funcionem de qualquer lugar pelo link público).
 
 # NÃO FAZER
 - Não ignorar erros de lint ou build antes do deploy

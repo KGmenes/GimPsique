@@ -1,4 +1,8 @@
 import { formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
+import type {
+  AtividadeTerapeuticaConteudo,
+  PlanoTerapeuticoConteudo,
+} from '@/types/assistente'
 import type { Paciente, Psicologo, Sessao } from '@/types/database'
 
 function escapeHtml(value: string): string {
@@ -161,6 +165,58 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
       font-weight: 800;
       color: #1d4ed8;
       margin: 4px 0 0;
+    }
+    h2 {
+      font-size: 14px;
+      font-weight: 700;
+      color: #1e3a8a;
+      margin: 22px 0 8px;
+      padding-bottom: 5px;
+      border-bottom: 1px solid #dbeafe;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    h3 {
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0 0 6px;
+    }
+    ul, ol {
+      margin: 6px 0 0;
+      padding-left: 20px;
+    }
+    li {
+      margin-bottom: 5px;
+    }
+    .phase-card {
+      background: #ffffff;
+      border: 1px solid #dbeafe;
+      border-left: 4px solid #1d4ed8;
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin: 12px 0;
+      page-break-inside: avoid;
+    }
+    .meta-pill {
+      display: inline-block;
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 10px;
+      margin-bottom: 10px;
+    }
+    .reflection-box {
+      border: 1px dashed #93c5fd;
+      background: #f8fbff;
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin: 10px 0;
+      min-height: 62px;
+      page-break-inside: avoid;
     }
     .signature-block {
       margin-top: 52px;
@@ -356,4 +412,169 @@ export function printReciboSessao(params: {
   `
 
   openPrintDocument('Recibo de Pagamento', body, psicologo)
+}
+
+function renderListHtml(items: string[], ordered = false): string {
+  const clean = items.map((i) => i.trim()).filter(Boolean)
+  if (clean.length === 0) return '<p style="color:#64748b;margin:0;">Não informado.</p>'
+  const tag = ordered ? 'ol' : 'ul'
+  return `<${tag}>${clean.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</${tag}>`
+}
+
+export function printPlanoTerapeutico(params: {
+  psicologo: Psicologo | null
+  paciente: Paciente
+  plano: PlanoTerapeuticoConteudo
+}) {
+  const { psicologo, paciente, plano } = params
+
+  const fasesHtml = plano.fases
+    .map(
+      (fase) => `
+      <div class="phase-card">
+        <h3>${escapeHtml(fase.fase || 'Etapa do Processo')}</h3>
+        ${fase.foco ? `<p style="margin:0 0 8px;color:#334155;"><strong>Foco clínico:</strong> ${escapeHtml(fase.foco)}</p>` : ''}
+        ${renderListHtml(fase.intervencoes)}
+      </div>
+    `,
+    )
+    .join('')
+
+  const atividadesHtml = plano.atividades_entre_sessoes
+    .map(
+      (ativ) => `
+      <div class="phase-card">
+        <h3>${escapeHtml(ativ.titulo || 'Atividade Prática')}</h3>
+        ${ativ.objetivo ? `<p style="margin:0 0 6px;color:#1d4ed8;font-size:13px;"><strong>Objetivo:</strong> ${escapeHtml(ativ.objetivo)}</p>` : ''}
+        <p style="margin:0;white-space:pre-wrap;">${escapeHtml(ativ.instrucoes)}</p>
+      </div>
+    `,
+    )
+    .join('')
+
+  const body = `
+    <h1>${escapeHtml(plano.titulo || 'PLANO TERAPÊUTICO')}</h1>
+    <div class="box">
+      <div class="grid">
+        <div>
+          <p class="label">Paciente</p>
+          <p class="value">${escapeHtml(paciente.nome)}</p>
+        </div>
+        <div>
+          <p class="label">Abordagem Terapêutica</p>
+          <p class="value">${escapeHtml(plano.abordagem_utilizada || psicologo?.abordagem || 'Psicologia Clínica')}</p>
+        </div>
+      </div>
+    </div>
+
+    ${plano.resumo_clinico ? `<h2>Resumo Clínico</h2><p style="white-space:pre-wrap;">${escapeHtml(plano.resumo_clinico)}</p>` : ''}
+
+    <h2>Objetivos Terapêuticos</h2>
+    <div class="box">
+      <p class="label">Curto Prazo</p>
+      ${renderListHtml(plano.objetivos.curto_prazo)}
+      <p class="label" style="margin-top:14px;">Médio Prazo</p>
+      ${renderListHtml(plano.objetivos.medio_prazo)}
+      <p class="label" style="margin-top:14px;">Longo Prazo</p>
+      ${renderListHtml(plano.objetivos.longo_prazo)}
+    </div>
+
+    ${plano.fases.length > 0 ? `<h2>Fases e Intervenções</h2>${fasesHtml}` : ''}
+
+    ${plano.atividades_entre_sessoes.length > 0 ? `<h2>Atividades Entre Sessões</h2>${atividadesHtml}` : ''}
+
+    ${
+      plano.indicadores_progresso.length > 0
+        ? `<h2>Indicadores de Progresso</h2><div class="box">${renderListHtml(plano.indicadores_progresso)}</div>`
+        : ''
+    }
+  `
+
+  openPrintDocument('Plano Terapêutico', body, psicologo)
+}
+
+export function printAtividadeTerapeutica(params: {
+  psicologo: Psicologo | null
+  paciente: Paciente
+  atividade: AtividadeTerapeuticaConteudo
+}) {
+  const { psicologo, paciente, atividade } = params
+
+  const reflexoesHtml = atividade.perguntas_reflexao
+    .filter((q) => q.trim())
+    .map(
+      (pergunta, idx) => `
+      <div class="reflection-box">
+        <p style="margin:0 0 24px;font-weight:600;color:#1e3a8a;">${idx + 1}. ${escapeHtml(pergunta)}</p>
+      </div>
+    `,
+    )
+    .join('')
+
+  const body = `
+    <h1>${escapeHtml(atividade.titulo || 'ATIVIDADE TERAPÊUTICA')}</h1>
+    <div class="box">
+      <div class="grid">
+        <div>
+          <p class="label">Paciente</p>
+          <p class="value">${escapeHtml(paciente.nome)}</p>
+        </div>
+        <div>
+          <p class="label">Frequência Sugerida</p>
+          <p class="value">${escapeHtml(atividade.frequencia_sugerida || 'Conforme combinado em sessão')}</p>
+        </div>
+      </div>
+    </div>
+
+    ${
+      atividade.objetivo_clinico
+        ? `<h2>Objetivo da Atividade</h2><p style="white-space:pre-wrap;">${escapeHtml(atividade.objetivo_clinico)}</p>`
+        : ''
+    }
+
+    ${
+      atividade.orientacoes_paciente
+        ? `<h2>Orientações para Você</h2><div class="box"><p style="margin:0;white-space:pre-wrap;">${escapeHtml(atividade.orientacoes_paciente)}</p></div>`
+        : ''
+    }
+
+    ${
+      atividade.passos.length > 0
+        ? `<h2>Passo a Passo</h2><div class="phase-card">${renderListHtml(atividade.passos, true)}</div>`
+        : ''
+    }
+
+    ${reflexoesHtml ? `<h2>Espaço para Reflexão</h2>${reflexoesHtml}` : ''}
+  `
+
+  openPrintDocument('Atividade para o Paciente', body, psicologo)
+}
+
+export function printDocumentoClinicoTexto(params: {
+  psicologo: Psicologo | null
+  paciente: Paciente
+  tipoLabel: string
+  titulo: string
+  texto: string
+}) {
+  const { psicologo, paciente, tipoLabel, titulo, texto } = params
+
+  const body = `
+    <h1>${escapeHtml(titulo || tipoLabel)}</h1>
+    <div class="box">
+      <div class="grid">
+        <div>
+          <p class="label">Paciente</p>
+          <p class="value">${escapeHtml(paciente.nome)}</p>
+        </div>
+        <div>
+          <p class="label">Categoria</p>
+          <p class="value">${escapeHtml(tipoLabel)}</p>
+        </div>
+      </div>
+    </div>
+    <div style="white-space:pre-wrap;margin-top:16px;">${escapeHtml(texto)}</div>
+  `
+
+  openPrintDocument(tipoLabel, body, psicologo)
 }

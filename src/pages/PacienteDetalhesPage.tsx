@@ -369,7 +369,15 @@ export function PacienteDetalhesPage() {
       )}
 
       {activeTab === 'documentos' && (
-        <DocumentosClinicosSection paciente={paciente} documentos={documentos} />
+        <DocumentosClinicosSection
+          paciente={paciente}
+          sessoes={sessoes}
+          documentos={documentos}
+          onDocumentSaved={() => {
+            setSuccessMessage('Documento clínico salvo no histórico do paciente!')
+            void loadAll()
+          }}
+        />
       )}
 
       {activeTab === 'dados' && (

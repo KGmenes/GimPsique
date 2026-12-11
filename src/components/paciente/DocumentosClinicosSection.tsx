@@ -1,5 +1,22 @@
-import { useState } from 'react'
-import { ChevronDown, ChevronUp, FileCheck2, FileText, Printer, Sparkles } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import {
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
+  FileCheck2,
+  FilePenLine,
+  FileText,
+  Loader2,
+  Printer,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react'
+import {
+  DocumentoEditorModal,
+  type EditorDraftState,
+} from '@/components/paciente/DocumentoEditorModal'
+import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
   Badge,
@@ -11,13 +28,33 @@ import {
 } from '@/components/ui/card'
 import { Input, Label } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
-import { printDeclaracaoComparecimento } from '@/lib/printDocuments'
+import {
+  buildContextoClinicoAnonimizado,
+  createEmptyPlanoTerapeutico,
+  gerarAtividadeTerapeuticaIA,
+  gerarPlanoTerapeuticoIA,
+  parseAtividadeTerapeutica,
+  parsePlanoTerapeutico,
+} from '@/lib/assistenteClinico'
+import {
+  printAtividadeTerapeutica,
+  printDeclaracaoComparecimento,
+  printDocumentoClinicoTexto,
+  printPlanoTerapeutico,
+} from '@/lib/printDocuments'
 import { formatShortDatePtBr } from '@/lib/utils'
-import type { DocumentoClinico, Paciente, TipoDocumentoClinico } from '@/types/database'
+import type {
+  DocumentoClinico,
+  Paciente,
+  Sessao,
+  TipoDocumentoClinico,
+} from '@/types/database'
 
 interface DocumentosClinicosSectionProps {
   paciente: Paciente
+  sessoes: Sessao[]
   documentos: DocumentoClinico[]
+  onDocumentSaved: () => void
 }
 
 const tipoLabels: Record<TipoDocumentoClinico, string> = {
@@ -29,9 +66,17 @@ const tipoLabels: Record<TipoDocumentoClinico, string> = {
   resumo_evolutivo: 'Resumo Evolutivo',
 }
 
+const LOADING_MESSAGES = [
+  'Analisando contexto clínico anonimizado...',
+  'Estruturando intervenções na sua abordagem...',
+  'Organizando metas e atividades práticas...',
+]
+
 export function DocumentosClinicosSection({
   paciente,
+  sessoes,
   documentos,
+  onDocumentSaved,
 }: DocumentosClinicosSectionProps) {
   const { psicologo } = useAuth()
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -39,7 +84,35 @@ export function DocumentosClinicosSection({
   const [declData, setDeclData] = useState(() => new Date().toISOString().slice(0, 10))
   const [declInicio, setDeclInicio] = useState('14:00')
   const [declFim, setDeclFim] = useState('14:50')
-  const [declFinalidade, setDeclFinalidade] = useState('apresentação no trabalho ou instituição de ensino')
+  const [declFinalidade, setDeclFinalidade] = useState(
+    'apresentação no trabalho ou instituição de ensino',
+  )
+
+  // Assistente Clínico com IA
+  const [focoAdicional, setFocoAdicional] = useState('')
+  const [generatingAction, setGeneratingAction] = useState<
+    'plano_terapeutico' | 'atividade_terapeutica' | null
+  >(null)
+  const [lastFailedAction, setLastFailedAction] = useState<
+    'plano_terapeutico' | 'atividade_terapeutica' | null
+  >(null)
+  const [loadingMsgIndex, setLoadingMsgIndex] = useState(0)
+  const [aiError, setAiError] = useState<string | null>(null)
+
+  // Editor modal
+  const [editorOpen, setEditorOpen] = useState(false)
+  const [editorDraft, setEditorDraft] = useState<EditorDraftState | null>(null)
+
+  useEffect(() => {
+    if (!generatingAction) {
+      setLoadingMsgIndex(0)
+      return
+    }
+    const timer = window.setInterval(() => {
+      setLoadingMsgIndex((prev) => (prev + 1) % LOADING_MESSAGES.length)
+    }, 2400)
+    return () => window.clearInterval(timer)
+  }, [generatingAction])
 
   function handleEmitirDeclaracao() {
     printDeclaracaoComparecimento({
@@ -52,32 +125,317 @@ export function DocumentosClinicosSection({
     })
   }
 
+  async function handleGenerateWithAI(action: 'plano_terapeutico' | 'atividade_terapeutica') {
+    if (generatingAction) return
+    setAiError(null)
+    setLastFailedAction(null)
+    setGeneratingAction(action)
+
+    try {
+      const contexto = buildContextoClinicoAnonimizado({
+        paciente,
+        psicologo,
+        sessoes,
+        focoAdicional,
+      })
+
+      if (action === 'plano_terapeutico') {
+        const plano = await gerarPlanoTerapeuticoIA(contexto)
+        setEditorDraft({
+          mode: 'plano_terapeutico',
+          geradoPorIa: true,
+          plano,
+        })
+      } else {
+        const atividade = await gerarAtividadeTerapeuticaIA(contexto)
+        setEditorDraft({
+          mode: 'atividade_terapeutica',
+          geradoPorIa: true,
+          atividade,
+        })
+      }
+      setEditorOpen(true)
+    } catch (err) {
+      setLastFailedAction(action)
+      setAiError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível gerar com IA no momento.',
+      )
+    } finally {
+      setGeneratingAction(null)
+    }
+  }
+
+  function handleOpenManualEditor() {
+    setAiError(null)
+    setEditorDraft({
+      mode: 'plano_terapeutico',
+      geradoPorIa: false,
+      plano: createEmptyPlanoTerapeutico(psicologo?.abordagem),
+    })
+    setEditorOpen(true)
+  }
+
+  function handlePrintSavedDocument(doc: DocumentoClinico) {
+    if (doc.tipo === 'plano_terapeutico') {
+      const plano = parsePlanoTerapeutico(doc.conteudo)
+      if (plano) {
+        printPlanoTerapeutico({ psicologo, paciente, plano })
+        return
+      }
+    }
+    if (doc.tipo === 'atividade_terapeutica') {
+      const atividade = parseAtividadeTerapeutica(doc.conteudo)
+      if (atividade) {
+        printAtividadeTerapeutica({ psicologo, paciente, atividade })
+        return
+      }
+    }
+
+    const texto =
+      typeof doc.conteudo?.texto === 'string'
+        ? doc.conteudo.texto
+        : JSON.stringify(doc.conteudo, null, 2)
+    printDocumentoClinicoTexto({
+      psicologo,
+      paciente,
+      tipoLabel: tipoLabels[doc.tipo] ?? doc.tipo,
+      titulo: doc.titulo,
+      texto,
+    })
+  }
+
+  function renderSavedDocumentBody(doc: DocumentoClinico) {
+    if (doc.tipo === 'plano_terapeutico') {
+      const plano = parsePlanoTerapeutico(doc.conteudo)
+      if (plano) {
+        return (
+          <div className="space-y-4 text-xs text-slate-700">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="blue">{plano.abordagem_utilizada}</Badge>
+            </div>
+            {plano.resumo_clinico && (
+              <p className="leading-relaxed text-slate-700">{plano.resumo_clinico}</p>
+            )}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {[
+                { label: 'Curto Prazo', items: plano.objetivos.curto_prazo },
+                { label: 'Médio Prazo', items: plano.objetivos.medio_prazo },
+                { label: 'Longo Prazo', items: plano.objetivos.longo_prazo },
+              ].map((group) => (
+                <div
+                  key={group.label}
+                  className="rounded-xl border border-slate-200/80 bg-white p-3"
+                >
+                  <p className="font-bold text-blue-900 mb-1.5">{group.label}</p>
+                  <ul className="list-disc pl-4 space-y-1">
+                    {group.items.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+            {plano.fases.length > 0 && (
+              <div className="space-y-2">
+                <p className="font-bold text-slate-900">Fases e Intervenções</p>
+                <div className="space-y-2">
+                  {plano.fases.map((fase, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl border border-blue-100 bg-white p-3 space-y-1"
+                    >
+                      <p className="font-semibold text-blue-950">{fase.fase}</p>
+                      {fase.foco && <p className="text-slate-600">{fase.foco}</p>}
+                      <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
+                        {fase.intervencoes.map((interv, j) => (
+                          <li key={j}>{interv}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {plano.atividades_entre_sessoes.length > 0 && (
+              <div className="space-y-2">
+                <p className="font-bold text-slate-900">Atividades Entre Sessões</p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {plano.atividades_entre_sessoes.map((ativ, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl border border-slate-200/80 bg-white p-3 space-y-1"
+                    >
+                      <p className="font-semibold text-slate-900">{ativ.titulo}</p>
+                      {ativ.objetivo && (
+                        <p className="text-blue-800 font-medium">{ativ.objetivo}</p>
+                      )}
+                      <p className="text-slate-600 whitespace-pre-wrap">{ativ.instrucoes}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )
+      }
+    }
+
+    if (doc.tipo === 'atividade_terapeutica') {
+      const atividade = parseAtividadeTerapeutica(doc.conteudo)
+      if (atividade) {
+        return (
+          <div className="space-y-3 text-xs text-slate-700">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="blue">{atividade.abordagem_utilizada}</Badge>
+              {atividade.frequencia_sugerida && (
+                <Badge tone="slate">{atividade.frequencia_sugerida}</Badge>
+              )}
+            </div>
+            {atividade.objetivo_clinico && (
+              <p>
+                <strong>Objetivo clínico:</strong> {atividade.objetivo_clinico}
+              </p>
+            )}
+            {atividade.orientacoes_paciente && (
+              <div className="rounded-xl border border-blue-100 bg-white p-3">
+                <p className="font-semibold text-blue-900 mb-1">Orientações ao Paciente</p>
+                <p className="whitespace-pre-wrap">{atividade.orientacoes_paciente}</p>
+              </div>
+            )}
+            {atividade.passos.length > 0 && (
+              <div className="rounded-xl border border-slate-200/80 bg-white p-3">
+                <p className="font-semibold text-slate-900 mb-1">Passo a Passo</p>
+                <ol className="list-decimal pl-4 space-y-1">
+                  {atividade.passos.map((passo, idx) => (
+                    <li key={idx}>{passo}</li>
+                  ))}
+                </ol>
+              </div>
+            )}
+            {atividade.perguntas_reflexao.length > 0 && (
+              <div className="rounded-xl border border-slate-200/80 bg-white p-3">
+                <p className="font-semibold text-slate-900 mb-1">Perguntas de Reflexão</p>
+                <ul className="list-disc pl-4 space-y-1">
+                  {atividade.perguntas_reflexao.map((perg, idx) => (
+                    <li key={idx}>{perg}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )
+      }
+    }
+
+    if (typeof doc.conteudo?.texto === 'string') {
+      return (
+        <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+          {doc.conteudo.texto}
+        </p>
+      )
+    }
+
+    return (
+      <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-slate-700">
+        {JSON.stringify(doc.conteudo, null, 2)}
+      </pre>
+    )
+  }
+
   return (
     <div className="space-y-6">
-      {/* Banner de Ações: Assistente IA (Prompt 6) + Declaração PDF (ativo agora!) */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="border-blue-200/80 bg-gradient-to-br from-blue-950 via-blue-800 to-blue-700 text-white">
-          <CardContent className="p-6 flex flex-col justify-between h-full gap-4">
-            <div className="space-y-2">
-              <Badge className="bg-white/15 text-blue-50 ring-white/25">
-                <Sparkles className="h-3.5 w-3.5" />
-                Gemini Clínico Anonimizado • Prompt 6
-              </Badge>
+      {/* Banner de Ações: Assistente IA + Declaração PDF */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2 border-blue-200/80 bg-gradient-to-br from-blue-950 via-blue-800 to-blue-700 text-white">
+          <CardContent className="p-6 flex flex-col justify-between h-full gap-5">
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge className="bg-white/15 text-blue-50 ring-white/25">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Gemini Clínico Anonimizado • LGPD & CFP
+                </Badge>
+              </div>
               <h3 className="font-display text-xl font-bold">Assistente Clínico com IA</h3>
               <p className="text-sm text-blue-100/90 leading-relaxed">
-                Gere planos terapêuticos estruturados, atividades entre sessões alinhadas à sua
-                abordagem e organize rascunhos de evolução sem expor dados pessoais do paciente.
+                Gere planos terapêuticos estruturados e atividades personalizadas alinhadas à sua
+                abordagem sem enviar nome, CPF, telefone ou e-mail do paciente.
               </p>
+
+              <div className="pt-1">
+                <label
+                  htmlFor="ai-foco-adicional"
+                  className="block text-xs font-medium text-blue-100 mb-1.5"
+                >
+                  Foco ou instrução adicional para a IA (opcional — sem dados pessoais)
+                </label>
+                <Input
+                  id="ai-foco-adicional"
+                  value={focoAdicional}
+                  onChange={(e) => setFocoAdicional(e.target.value)}
+                  disabled={Boolean(generatingAction)}
+                  placeholder="Ex.: Foco em higiene do sono, manejo de crises de ansiedade no trabalho..."
+                  className="border-white/20 bg-white/10 text-white placeholder:text-blue-200/70 focus-visible:border-white/60"
+                />
+              </div>
             </div>
-            <div>
-              <Button
-                variant="secondary"
-                disabled
-                className="bg-white/95 text-blue-900 opacity-90 cursor-not-allowed"
-              >
-                <Sparkles className="h-4 w-4" />
-                Assistente Clínico com IA (em breve no Prompt 6)
-              </Button>
+
+            {generatingAction && (
+              <div className="flex items-center gap-3 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm text-white">
+                <Loader2 className="h-4 w-4 animate-spin shrink-0 text-blue-200" />
+                <span className="font-medium">{LOADING_MESSAGES[loadingMsgIndex]}</span>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Button
+                  variant="secondary"
+                  disabled={Boolean(generatingAction)}
+                  onClick={() => void handleGenerateWithAI('plano_terapeutico')}
+                  className="bg-white text-blue-950 hover:bg-blue-50 font-semibold"
+                >
+                  {generatingAction === 'plano_terapeutico' ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4 text-blue-700" />
+                  )}
+                  Gerar Plano Terapêutico com IA
+                </Button>
+
+                <Button
+                  variant="secondary"
+                  disabled={Boolean(generatingAction)}
+                  onClick={() => void handleGenerateWithAI('atividade_terapeutica')}
+                  className="bg-blue-600/80 text-white border border-white/20 hover:bg-blue-600 font-semibold"
+                >
+                  {generatingAction === 'atividade_terapeutica' ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ClipboardList className="h-4 w-4" />
+                  )}
+                  Gerar Atividade para o Paciente
+                </Button>
+
+                <Button
+                  variant="ghost"
+                  disabled={Boolean(generatingAction)}
+                  onClick={handleOpenManualEditor}
+                  className="text-blue-100 hover:bg-white/15 hover:text-white"
+                >
+                  <FilePenLine className="h-4 w-4" />
+                  Criar Documento Manual
+                </Button>
+              </div>
+
+              <p className="flex items-start gap-1.5 text-[11px] text-blue-100/85">
+                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-200" />
+                <span>
+                  A IA atua apenas como apoio à organização clínica. Todo conteúdo gerado deve ser
+                  revisado e validado pelo(a) psicólogo(a) responsável.
+                </span>
+              </p>
             </div>
           </CardContent>
         </Card>
@@ -160,6 +518,35 @@ export function DocumentosClinicosSection({
         </Card>
       </div>
 
+      {/* Fallback amigável em caso de falha da IA */}
+      {aiError && (
+        <Alert tone="error" title="Não foi possível gerar com IA no momento">
+          <div className="space-y-3">
+            <p>
+              Não foi possível gerar com IA no momento. Deseja tentar novamente ou criar um documento
+              manualmente?
+            </p>
+            <p className="text-xs opacity-80">Detalhe técnico: {aiError}</p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {lastFailedAction && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleGenerateWithAI(lastFailedAction)}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Tentar novamente
+                </Button>
+              )}
+              <Button size="sm" onClick={handleOpenManualEditor}>
+                <FilePenLine className="h-3.5 w-3.5" />
+                Criar Manualmente
+              </Button>
+            </div>
+          </div>
+        </Alert>
+      )}
+
       {/* Histórico de Documentos Salvos */}
       <Card>
         <CardHeader className="border-b border-slate-100 pb-4">
@@ -168,7 +555,8 @@ export function DocumentosClinicosSection({
             Histórico de Documentos e Planos ({documentos.length})
           </CardTitle>
           <CardDescription>
-            Todos os planos terapêuticos, atividades e relatórios salvos no prontuário deste paciente
+            Todos os planos terapêuticos, atividades e relatórios salvos no prontuário deste
+            paciente
           </CardDescription>
         </CardHeader>
 
@@ -193,40 +581,51 @@ export function DocumentosClinicosSection({
                     key={doc.id}
                     className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden"
                   >
-                    <button
-                      type="button"
-                      onClick={() => setExpandedId(isExpanded ? null : doc.id)}
-                      className="flex w-full items-center justify-between gap-4 p-4 text-left hover:bg-blue-50/30 transition-colors cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-sm text-slate-900 truncate">
-                            {doc.titulo}
-                          </span>
-                          <Badge tone="blue">{tipoLabels[doc.tipo] ?? doc.tipo}</Badge>
-                          {doc.gerado_por_ia && (
-                            <Badge tone="emerald">
-                              <Sparkles className="h-3 w-3" />
-                              IA
-                            </Badge>
-                          )}
+                    <div className="flex items-center justify-between gap-3 p-4 hover:bg-blue-50/30 transition-colors">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedId(isExpanded ? null : doc.id)}
+                        className="flex flex-1 min-w-0 items-center justify-between gap-3 text-left cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-sm text-slate-900 truncate">
+                              {doc.titulo}
+                            </span>
+                            <Badge tone="blue">{tipoLabels[doc.tipo] ?? doc.tipo}</Badge>
+                            {doc.gerado_por_ia && (
+                              <Badge tone="emerald">
+                                <Sparkles className="h-3 w-3" />
+                                IA
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="mt-1 text-xs text-slate-500">
+                            Criado em {formatShortDatePtBr(doc.created_at)}
+                          </p>
                         </div>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Criado em {formatShortDatePtBr(doc.created_at)}
-                        </p>
-                      </div>
-                      {isExpanded ? (
-                        <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
-                      ) : (
-                        <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
-                      )}
-                    </button>
+                        {isExpanded ? (
+                          <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                        )}
+                      </button>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handlePrintSavedDocument(doc)}
+                        className="shrink-0"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        PDF
+                      </Button>
+                    </div>
 
                     {isExpanded && (
                       <div className="border-t border-slate-100 bg-slate-50/60 p-4">
-                        <pre className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-slate-700">
-                          {JSON.stringify(doc.conteudo, null, 2)}
-                        </pre>
+                        {renderSavedDocumentBody(doc)}
                       </div>
                     )}
                   </div>
@@ -236,6 +635,15 @@ export function DocumentosClinicosSection({
           )}
         </CardContent>
       </Card>
+
+      {/* Editor Interativo por Abas */}
+      <DocumentoEditorModal
+        open={editorOpen}
+        paciente={paciente}
+        initialDraft={editorDraft}
+        onClose={() => setEditorOpen(false)}
+        onSaved={onDocumentSaved}
+      />
     </div>
   )
 }
