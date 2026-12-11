@@ -1,3 +1,4 @@
+import { getAuthBearerToken } from '@/lib/neon'
 import { calculateAge } from '@/lib/utils'
 import type {
   AtividadeTerapeuticaConteudo,
@@ -20,9 +21,16 @@ function getFaixaEtaria(dataNascimento: string | null): string | null {
   return 'Idoso (60 anos ou mais)'
 }
 
+function redactAccidentalPii(text: string): string {
+  return text
+    .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[CPF_OMITIDO]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[EMAIL_OMITIDO]')
+    .replace(/(?:\+?55\s?)?(?:\(?\d{2}\)?\s?)?9?\d{4}-?\d{4}\b/g, '[TELEFONE_OMITIDO]')
+}
+
 function truncateText(text: string | null | undefined, maxLen = 700): string | null {
   if (!text) return null
-  const clean = text.trim()
+  const clean = redactAccidentalPii(text.trim())
   if (!clean) return null
   return clean.length > maxLen ? `${clean.slice(0, maxLen)}...` : clean
 }
@@ -224,10 +232,16 @@ export function parseAtividadeTerapeutica(raw: unknown): AtividadeTerapeuticaCon
 }
 
 async function callAssistenteApi<T>(body: Record<string, unknown>): Promise<T> {
+  const token = await getAuthBearerToken()
+  if (!token) {
+    throw new Error('Sessão não autenticada. Faça login novamente para usar o Assistente Clínico.')
+  }
+
   const response = await fetch('/api/assistente-clinico', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(body),
   })
@@ -289,9 +303,15 @@ export async function gerarAtividadeTerapeuticaIA(
 export async function estruturarEvolucaoIA(
   contexto: ContextoEvolucaoAnonimizado,
 ): Promise<EvolucaoEstruturadaResposta> {
+  const sanitizedContexto: ContextoEvolucaoAnonimizado = {
+    ...contexto,
+    temas_abordados: truncateText(contexto.temas_abordados, 400),
+    topicos_rascunho: truncateText(contexto.topicos_rascunho, 2000) ?? '',
+    plano_acao_casa_atual: truncateText(contexto.plano_acao_casa_atual, 400),
+  }
   const raw = await callAssistenteApi<unknown>({
     acao: 'estruturar_evolucao',
-    contexto,
+    contexto: sanitizedContexto,
   })
   if (!raw || typeof raw !== 'object') {
     throw new Error('Não foi possível validar o rascunho de evolução retornado.')

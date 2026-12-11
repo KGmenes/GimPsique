@@ -2,9 +2,14 @@ import path from 'node:path'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { executarAssistenteClinico } from './api/assistente-clinico'
+import {
+  executarAssistenteClinico,
+  verificarTokenSessaoNeon,
+} from './api/assistente-clinico'
 
-function localAssistenteApiPlugin(geminiApiKey: string): Plugin {
+const MAX_BODY_BYTES = 32 * 1024
+
+function localAssistenteApiPlugin(geminiApiKey: string, neonDataApiUrl: string): Plugin {
   return {
     name: 'gimpsique-local-assistente-api',
     configureServer(server) {
@@ -13,6 +18,10 @@ function localAssistenteApiPlugin(geminiApiKey: string): Plugin {
           next()
           return
         }
+
+        res.setHeader('Cache-Control', 'no-store, max-age=0')
+        res.setHeader('Pragma', 'no-cache')
+        res.setHeader('X-Content-Type-Options', 'nosniff')
 
         if (req.method === 'OPTIONS') {
           res.statusCode = 204
@@ -27,10 +36,35 @@ function localAssistenteApiPlugin(geminiApiKey: string): Plugin {
           return
         }
 
+        const isAuthenticated = await verificarTokenSessaoNeon(
+          req.headers.authorization,
+          neonDataApiUrl,
+        )
+        if (!isAuthenticated) {
+          res.statusCode = 401
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(
+            JSON.stringify({
+              error:
+                'Acesso não autorizado. Faça login no GimPsique para utilizar o Assistente Clínico.',
+            }),
+          )
+          return
+        }
+
         try {
           const chunks: Buffer[] = []
+          let totalBytes = 0
           for await (const chunk of req) {
-            chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer))
+            const buf = typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer)
+            totalBytes += buf.length
+            if (totalBytes > MAX_BODY_BYTES) {
+              res.statusCode = 413
+              res.setHeader('Content-Type', 'application/json; charset=utf-8')
+              res.end(JSON.stringify({ error: 'Conteúdo enviado excede o limite permitido.' }))
+              return
+            }
+            chunks.push(buf)
           }
           const raw = Buffer.concat(chunks).toString('utf8').trim()
           const body = raw ? (JSON.parse(raw) as unknown) : null
@@ -53,9 +87,10 @@ function localAssistenteApiPlugin(geminiApiKey: string): Plugin {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const geminiApiKey = env.GEMINI_API_KEY ?? process.env.GEMINI_API_KEY ?? ''
+  const neonDataApiUrl = env.VITE_NEON_DATA_API_URL ?? process.env.VITE_NEON_DATA_API_URL ?? ''
 
   return {
-    plugins: [react(), tailwindcss(), localAssistenteApiPlugin(geminiApiKey)],
+    plugins: [react(), tailwindcss(), localAssistenteApiPlugin(geminiApiKey, neonDataApiUrl)],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),

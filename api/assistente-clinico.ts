@@ -16,6 +16,14 @@ interface VercelLikeResponse extends ServerResponse {
 }
 
 const FLASH_MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'] as const
+const MAX_BODY_BYTES = 32 * 1024
+
+function redactAccidentalPii(text: string): string {
+  return text
+    .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[CPF_OMITIDO]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[EMAIL_OMITIDO]')
+    .replace(/(?:\+?55\s?)?(?:\(?\d{2}\)?\s?)?9?\d{4}-?\d{4}\b/g, '[TELEFONE_OMITIDO]')
+}
 
 const SYSTEM_INSTRUCTION = [
   'Você é um assistente clínico especializado em psicologia clínica baseada em evidências no Brasil, atuando exclusivamente como apoio à organização técnica de psicólogos(as) registrados(as) no CFP.',
@@ -177,7 +185,7 @@ const ESTRUTURAR_EVOLUCAO_SCHEMA: Schema = {
 
 function asCleanString(value: unknown, maxLen = 700): string | null {
   if (typeof value !== 'string') return null
-  const trimmed = value.trim()
+  const trimmed = redactAccidentalPii(value.trim())
   if (!trimmed) return null
   return trimmed.length > maxLen ? `${trimmed.slice(0, maxLen)}...` : trimmed
 }
@@ -294,6 +302,32 @@ export interface AssistenteExecResult {
   payload: Record<string, unknown>
 }
 
+export async function verificarTokenSessaoNeon(
+  authHeader: string | string[] | undefined,
+  neonDataApiUrl: string | undefined,
+): Promise<boolean> {
+  const rawHeader = Array.isArray(authHeader) ? authHeader[0] : authHeader
+  if (!rawHeader || !rawHeader.startsWith('Bearer ')) return false
+  const token = rawHeader.slice('Bearer '.length).trim()
+  if (!token || token.split('.').length !== 3) return false
+
+  const baseUrl = neonDataApiUrl?.trim().replace(/\/+$/, '')
+  if (!baseUrl) return false
+
+  try {
+    const response = await fetch(`${baseUrl}/psicologos?select=id&limit=1`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      },
+    })
+    return response.ok
+  } catch {
+    return false
+  }
+}
+
 export async function executarAssistenteClinico(
   body: unknown,
   apiKey: string | undefined,
@@ -395,6 +429,9 @@ export async function executarAssistenteClinico(
 }
 
 function sendJson(res: VercelLikeResponse, statusCode: number, payload: Record<string, unknown>) {
+  res.setHeader('Cache-Control', 'no-store, max-age=0')
+  res.setHeader('Pragma', 'no-cache')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
   if (typeof res.status === 'function' && typeof res.json === 'function') {
     const withStatus = res.status(statusCode)
     if (typeof withStatus.json === 'function') {
@@ -410,14 +447,23 @@ function sendJson(res: VercelLikeResponse, statusCode: number, payload: Record<s
 async function readJsonBody(req: VercelLikeRequest): Promise<unknown> {
   if (req.body !== undefined) {
     if (typeof req.body === 'string') {
+      if (Buffer.byteLength(req.body, 'utf8') > MAX_BODY_BYTES) {
+        throw new Error('PAYLOAD_TOO_LARGE')
+      }
       return JSON.parse(req.body) as unknown
     }
     return req.body
   }
 
   const chunks: Buffer[] = []
+  let totalBytes = 0
   for await (const chunk of req) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer))
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer)
+    totalBytes += buf.length
+    if (totalBytes > MAX_BODY_BYTES) {
+      throw new Error('PAYLOAD_TOO_LARGE')
+    }
+    chunks.push(buf)
   }
   const raw = Buffer.concat(chunks).toString('utf8').trim()
   if (!raw) return null
@@ -436,10 +482,25 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     return
   }
 
+  const isAuthenticated = await verificarTokenSessaoNeon(
+    req.headers.authorization,
+    process.env.VITE_NEON_DATA_API_URL,
+  )
+  if (!isAuthenticated) {
+    sendJson(res, 401, {
+      error: 'Acesso não autorizado. Faça login no GimPsique para utilizar o Assistente Clínico.',
+    })
+    return
+  }
+
   let body: unknown
   try {
     body = await readJsonBody(req)
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {
+      sendJson(res, 413, { error: 'Conteúdo enviado excede o limite permitido.' })
+      return
+    }
     sendJson(res, 400, { error: 'JSON inválido no corpo da requisição.' })
     return
   }

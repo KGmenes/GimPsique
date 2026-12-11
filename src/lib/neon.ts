@@ -21,3 +21,30 @@ export const neon = createClient({
     url: dataApiUrl || 'https://placeholder.apirest.aws.neon.tech/neondb/rest/v1',
   },
 })
+
+export async function getAuthBearerToken(): Promise<string | null> {
+  if (!isNeonConfigured) return null
+  try {
+    const authWithJwt = neon.auth as unknown as {
+      token?: () => Promise<{ data?: { token?: string } | null }>
+    }
+    if (typeof authWithJwt.token === 'function') {
+      const result = await authWithJwt.token()
+      if (result?.data?.token) return result.data.token
+    }
+  } catch {
+    // Fallback via endpoint /token com cookie da sessão
+  }
+
+  try {
+    const response = await fetch(`${authUrl.replace(/\/+$/, '')}/token`, {
+      method: 'GET',
+      credentials: 'include',
+    })
+    if (!response.ok) return null
+    const data = (await response.json()) as { token?: unknown }
+    return typeof data.token === 'string' && data.token.trim() ? data.token.trim() : null
+  } catch {
+    return null
+  }
+}
