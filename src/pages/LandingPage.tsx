@@ -9,7 +9,6 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
-  Clock,
   EyeOff,
   FileSpreadsheet,
   FileText,
@@ -18,6 +17,8 @@ import {
   Lock,
   Menu,
   MessageCircle,
+  Pause,
+  Play,
   Receipt,
   ShieldCheck,
   Sparkles,
@@ -38,6 +39,29 @@ const ROTATING_PHRASES = [
   'papelada e sem planilha',
   'bagunça na agenda',
   'planilha no fim do mês',
+] as const
+
+const HERO_PILLARS = [
+  {
+    icon: CalendarClock,
+    title: `${SITE_CONFIG.trialDays} dias grátis`,
+    subtitle: 'Teste completo sem cartão',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Sigilo padrão CFP',
+    subtitle: 'Prontuário + notas privadas',
+  },
+  {
+    icon: Receipt,
+    title: 'Financeiro & Recibos',
+    subtitle: 'Comprovante pronto na hora',
+  },
+  {
+    icon: MessageCircle,
+    title: 'Suporte humano',
+    subtitle: 'Atendimento real no WhatsApp',
+  },
 ] as const
 
 const PAIN_POINTS = [
@@ -155,19 +179,19 @@ const DIFFERENTIALS = [
 
 const STEPS = [
   {
-    number: '1',
+    number: '01',
     title: 'Crie sua conta sem cartão',
-    description: `Crie sua conta e teste grátis por ${SITE_CONFIG.trialDays} dias, sem cartão.`,
+    description: `Crie sua conta e teste grátis por ${SITE_CONFIG.trialDays} dias, sem informar cartão de crédito.`,
   },
   {
-    number: '2',
+    number: '02',
     title: 'Traga seus pacientes',
-    description: 'Cadastre seus pacientes (ou peça a migração gratuita).',
+    description: 'Cadastre seus pacientes em segundos ou solicite nossa migração gratuita.',
   },
   {
-    number: '3',
+    number: '03',
     title: 'Atenda com tranquilidade',
-    description: 'Organize agenda, prontuário e financeiro num lugar só.',
+    description: 'Organize agenda, prontuário, evoluções e financeiro em um único ambiente seguro.',
   },
 ] as const
 
@@ -239,7 +263,7 @@ function Reveal({
           observer.disconnect()
         }
       },
-      { threshold: 0.12, rootMargin: '0px 0px -30px 0px' },
+      { threshold: 0.1, rootMargin: '0px 0px -24px 0px' },
     )
     observer.observe(el)
     return () => observer.disconnect()
@@ -305,6 +329,8 @@ export function LandingPage() {
   const [phraseIndex, setPhraseIndex] = useState(0)
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0)
   const [legalModal, setLegalModal] = useState<'termos' | 'privacidade' | null>(null)
+  const [videoPlaying, setVideoPlaying] = useState(true)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
 
   const whatsAppUrl = getSupportWhatsAppUrl()
   const formattedPrice = formatPlanPriceBrl(SITE_CONFIG.planPriceBrl)
@@ -314,6 +340,16 @@ export function LandingPage() {
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    const videoEl = videoRef.current
+    if (videoEl) {
+      videoEl.playbackRate = 0.85
+      if (prefersReduced) {
+        videoEl.pause()
+        setVideoPlaying(false)
+      }
+    }
+
     if (prefersReduced) return
 
     const timer = window.setInterval(() => {
@@ -322,7 +358,21 @@ export function LandingPage() {
     return () => window.clearInterval(timer)
   }, [])
 
+  function toggleHeroVideo() {
+    const videoEl = videoRef.current
+    if (!videoEl) return
+    if (videoEl.paused) {
+      videoEl.playbackRate = 0.85
+      void videoEl.play()
+      setVideoPlaying(true)
+    } else {
+      videoEl.pause()
+      setVideoPlaying(false)
+    }
+  }
+
   const navLinks = [
+    { href: '#previa-sistema', label: 'Por dentro' },
     { href: '#funcionalidades', label: 'Funcionalidades' },
     { href: '#diferenciais', label: 'Diferenciais' },
     { href: '#preco', label: 'Preço' },
@@ -332,39 +382,39 @@ export function LandingPage() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       {/* =================================================================== */}
-      {/* 1. TOPO FIXO (MENU)                                                 */}
+      {/* 1. TOPO FIXO FULL-WIDTH (VIDRO ESCURO INTEGRADO AO HERO)            */}
       {/* =================================================================== */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-18 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#061126]/88 backdrop-blur-xl">
+        <div className="mx-auto flex h-[74px] w-full max-w-[1680px] items-center justify-between gap-6 px-5 sm:px-8 lg:px-12 xl:px-16">
           <a href="#inicio" className="flex items-center shrink-0" aria-label="GimPsique — Início">
-            <GimPsiqueLogo size="md" />
+            <GimPsiqueLogo variant="light" size="md" />
           </a>
 
-          <nav className="hidden lg:flex items-center gap-7" aria-label="Navegação principal">
+          <nav className="hidden lg:flex items-center gap-8" aria-label="Navegação principal">
             {navLinks.map((item) => (
               <a
                 key={item.href}
                 href={item.href}
-                className="text-sm font-medium text-slate-600 transition-colors hover:text-blue-700"
+                className="text-sm font-medium text-blue-100/85 transition-colors hover:text-white"
               >
                 {item.label}
               </a>
             ))}
           </nav>
 
-          <div className="hidden sm:flex items-center gap-3">
+          <div className="hidden sm:flex items-center gap-3 shrink-0">
             <Link
               to="/login"
-              className="inline-flex h-10 items-center justify-center rounded-xl px-4 text-sm font-semibold text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-800"
+              className="inline-flex h-10 items-center justify-center rounded-xl px-4 text-sm font-semibold text-blue-100 transition-colors hover:bg-white/10 hover:text-white"
             >
               Entrar
             </Link>
             <Link
               to="/cadastro"
-              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-blue-700 px-5 text-sm font-semibold text-white shadow-sm shadow-blue-700/25 transition-all hover:bg-blue-800 hover:-translate-y-0.5"
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-white px-5 text-sm font-bold text-blue-950 shadow-sm shadow-black/20 transition-all hover:bg-sky-100 hover:-translate-y-0.5"
             >
               Testar grátis
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-4 w-4 text-blue-700" />
             </Link>
           </div>
 
@@ -373,39 +423,39 @@ export function LandingPage() {
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-expanded={mobileMenuOpen}
             aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 lg:hidden cursor-pointer"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white hover:bg-white/20 lg:hidden cursor-pointer"
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
 
-        {/* Menu mobile recolhido simples */}
+        {/* Menu mobile recolhido */}
         {mobileMenuOpen && (
-          <div className="border-t border-slate-100 bg-white px-4 pb-5 pt-3 shadow-lg lg:hidden">
+          <div className="border-t border-white/10 bg-[#061126] px-5 pb-5 pt-3 shadow-2xl lg:hidden">
             <nav className="flex flex-col space-y-1" aria-label="Menu móvel">
               {navLinks.map((item) => (
                 <a
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="rounded-xl px-3.5 py-3 text-base font-medium text-slate-700 hover:bg-blue-50 hover:text-blue-800"
+                  className="rounded-xl px-3.5 py-3 text-base font-medium text-blue-100 hover:bg-white/10 hover:text-white"
                 >
                   {item.label}
                 </a>
               ))}
             </nav>
-            <div className="mt-4 grid grid-cols-2 gap-2.5 pt-3 border-t border-slate-100">
+            <div className="mt-4 grid grid-cols-2 gap-2.5 pt-3 border-t border-white/10">
               <Link
                 to="/login"
                 onClick={() => setMobileMenuOpen(false)}
-                className="inline-flex h-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                className="inline-flex h-11 items-center justify-center rounded-xl border border-white/20 bg-white/5 text-sm font-semibold text-white hover:bg-white/15"
               >
                 Entrar
               </Link>
               <Link
                 to="/cadastro"
                 onClick={() => setMobileMenuOpen(false)}
-                className="inline-flex h-11 items-center justify-center rounded-xl bg-blue-700 text-sm font-semibold text-white hover:bg-blue-800"
+                className="inline-flex h-11 items-center justify-center rounded-xl bg-white text-sm font-bold text-blue-950 hover:bg-sky-100"
               >
                 Testar grátis
               </Link>
@@ -416,50 +466,62 @@ export function LandingPage() {
 
       <main>
         {/* =================================================================== */}
-        {/* 2. PRIMEIRA TELA (HERO)                                             */}
+        {/* 2. HERO CINEMATOGRÁFICO FULL-BLEED (VÍDEO REAL DE CONSULTÓRIO)      */}
         {/* =================================================================== */}
         <section
           id="inicio"
-          className="gp-hero-animated relative overflow-hidden text-white"
+          className="relative flex min-h-[calc(100vh-74px)] w-full flex-col justify-between overflow-hidden bg-[#050f24] text-white"
         >
-          {/* Formas suaves animadas no fundo */}
+          {/* Vídeo real cinematográfico de atendimento clínico preenchendo 100% da tela */}
+          <video
+            ref={videoRef}
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="auto"
+            poster="/brand/hero-cinema-poster.jpg"
+            aria-hidden="true"
+            className="gp-cinema-video pointer-events-none absolute inset-0 h-full w-full object-cover object-center"
+          >
+            <source src="/brand/hero-cinema.mp4" type="video/mp4" />
+          </video>
+
+          {/* Camadas de iluminação cinematográfica para contraste perfeito do texto */}
           <div
             aria-hidden="true"
-            className="gp-grid-pattern pointer-events-none absolute inset-0 opacity-50"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#050f24]/92 via-[#071838]/68 to-[#050f24]/25"
           />
           <div
             aria-hidden="true"
-            className="gp-orb-1 pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-blue-400/20 blur-3xl"
-          />
-          <div
-            aria-hidden="true"
-            className="gp-orb-2 pointer-events-none absolute -bottom-24 right-0 h-96 w-96 rounded-full bg-sky-300/15 blur-3xl"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#061126] via-transparent to-[#061126]/55"
           />
 
-          <div className="relative mx-auto max-w-7xl px-4 pb-16 pt-12 sm:px-6 sm:pb-20 sm:pt-16 lg:px-8 lg:pt-20">
-            {/* Bloco superior: texto + foto principal acolhedora */}
-            <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
-              <div className="lg:col-span-7 space-y-6">
-                <div className="gp-fade-up inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs sm:text-sm font-medium text-blue-50 backdrop-blur-xs">
+          {/* Conteúdo principal widescreen */}
+          <div className="relative z-10 mx-auto flex w-full max-w-[1680px] flex-1 items-center px-5 py-12 sm:px-8 lg:px-12 xl:px-16 lg:py-16">
+            <div className="grid w-full grid-cols-1 items-end gap-10 lg:grid-cols-12 lg:items-center">
+              {/* Bloco editorial esquerdo */}
+              <div className="lg:col-span-7 xl:col-span-6 space-y-6">
+                <div className="gp-fade-up inline-flex items-center gap-2 rounded-full border border-white/20 bg-[#061126]/60 px-4 py-1.5 text-xs sm:text-sm font-medium text-sky-100 backdrop-blur-md">
                   <ShieldCheck className="h-4 w-4 text-sky-300 shrink-0" />
                   <span>Feito para quem atende de forma independente na psicologia</span>
                 </div>
 
                 <h1
-                  className="gp-fade-up font-display text-3xl font-extrabold leading-[1.15] tracking-tight text-white sm:text-5xl lg:text-[52px]"
+                  className="gp-fade-up font-display text-4xl font-extrabold leading-[1.09] tracking-tight text-white sm:text-5xl xl:text-[58px] drop-shadow-sm"
                   style={{ animationDelay: '90ms' }}
                 >
                   Sua clínica organizada, sem{' '}
                   <span
                     key={ROTATING_PHRASES[phraseIndex]}
-                    className="gp-word-swap text-sky-300 underline decoration-sky-300/40 underline-offset-4"
+                    className="gp-word-swap text-sky-300 underline decoration-sky-300/45 underline-offset-4"
                   >
                     {ROTATING_PHRASES[phraseIndex]}
                   </span>
                 </h1>
 
                 <p
-                  className="gp-fade-up max-w-2xl text-base leading-relaxed text-blue-100 sm:text-lg"
+                  className="gp-fade-up max-w-2xl text-base leading-relaxed text-blue-50/90 sm:text-lg xl:text-xl"
                   style={{ animationDelay: '180ms' }}
                 >
                   O GimPsique reúne agenda, prontuário, financeiro e recibos num lugar só — feito
@@ -468,95 +530,154 @@ export function LandingPage() {
                 </p>
 
                 <div
-                  className="gp-fade-up flex flex-col gap-3 pt-1 sm:flex-row sm:items-center"
-                  style={{ animationDelay: '260ms' }}
+                  className="gp-fade-up flex flex-col gap-3 pt-2 sm:flex-row sm:items-center"
+                  style={{ animationDelay: '250ms' }}
                 >
                   <Link
                     to="/cadastro"
-                    className="inline-flex min-h-13 items-center justify-center gap-2 rounded-2xl bg-white px-7 py-3.5 text-base font-bold text-blue-950 shadow-xl shadow-blue-950/30 transition-all hover:bg-sky-50 hover:-translate-y-0.5 active:translate-y-0"
+                    className="inline-flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-white px-8 py-3.5 text-base font-bold text-blue-950 shadow-2xl shadow-black/35 transition-all hover:bg-sky-50 hover:-translate-y-0.5 active:translate-y-0"
                   >
                     Testar grátis por {SITE_CONFIG.trialDays} dias
                     <ArrowRight className="h-5 w-5 text-blue-700" />
                   </Link>
                   <a
                     href="#previa-sistema"
-                    className="inline-flex min-h-13 items-center justify-center gap-2 rounded-2xl border border-white/25 bg-white/10 px-6 py-3.5 text-sm font-semibold text-white backdrop-blur-xs transition-colors hover:bg-white/20"
+                    className="inline-flex min-h-14 items-center justify-center gap-2 rounded-2xl border border-white/30 bg-[#061126]/55 px-7 py-3.5 text-sm sm:text-base font-semibold text-white backdrop-blur-md transition-colors hover:bg-white/20"
                   >
                     Ver o sistema por dentro
                   </a>
                 </div>
 
                 <p
-                  className="gp-fade-up text-xs sm:text-sm text-blue-200/95"
-                  style={{ animationDelay: '320ms' }}
+                  className="gp-fade-up text-xs sm:text-sm text-blue-100/85"
+                  style={{ animationDelay: '310ms' }}
                 >
-                  Sem cartão de crédito. Cancele quando quiser e leve seus dados.
+                  Sem cartão de crédito • Cancele quando quiser e leve seus dados.
                 </p>
               </div>
 
-              {/* Foto principal: atendimento real em consultório de psicologia */}
-              <div
-                className="gp-fade-up lg:col-span-5"
-                style={{ animationDelay: '220ms' }}
-              >
-                <div className="relative mx-auto max-w-md lg:max-w-none">
-                  <div className="overflow-hidden rounded-3xl border-2 border-white/25 bg-blue-900/40 shadow-2xl shadow-blue-950/40">
-                    <img
-                      src="/brand/hero-consultorio.jpg"
-                      alt="Atendimento presencial em consultório de psicologia luminoso e acolhedor, com profissional e paciente conversando"
-                      width={1400}
-                      height={933}
-                      className="aspect-[3/2] w-full object-cover object-center"
-                    />
-                  </div>
-                  <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs text-blue-50 backdrop-blur-md">
-                    <span className="inline-flex items-center gap-2 font-medium">
-                      <Clock className="h-4 w-4 text-sky-300 shrink-0" />
-                      Mais calma para atender, menos tempo com burocracia
+              {/* Lado direito aberto para o vídeo cinematográfico + HUD discreto no canto inferior */}
+              <div className="lg:col-span-5 xl:col-span-6 flex flex-col items-start lg:items-end justify-end lg:self-end gap-3 pt-4 lg:pt-28">
+                <div className="gp-fade-up flex flex-wrap lg:flex-col items-start lg:items-end gap-2.5">
+                  <div className="inline-flex items-center gap-2.5 rounded-2xl border border-white/15 bg-[#061126]/65 px-4 py-2.5 text-xs sm:text-sm text-blue-50 backdrop-blur-xl shadow-xl shadow-black/25">
+                    <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]" />
+                    <span className="font-medium">
+                      Mais presença no consultório, menos tempo com burocracia
                     </span>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={toggleHeroVideo}
+                    className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-[#061126]/70 px-3.5 py-2 text-xs font-semibold text-blue-100 backdrop-blur-md transition-colors hover:bg-white/15 hover:text-white cursor-pointer"
+                    aria-label={videoPlaying ? 'Pausar vídeo de fundo' : 'Reproduzir vídeo de fundo'}
+                  >
+                    {videoPlaying ? (
+                      <>
+                        <Pause className="h-3.5 w-3.5 text-sky-300" />
+                        <span>Pausar cena</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3.5 w-3.5 text-sky-300" />
+                        <span>Reproduzir cena</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
             </div>
+          </div>
 
-            {/* Prévia animada + Carrossel interativo do sistema */}
-            <div id="previa-sistema" className="mt-14 sm:mt-16 lg:mt-20">
-              <div className="mb-6 text-center">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3.5 py-1 text-xs font-semibold text-sky-200 border border-white/15">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Conheça o GimPsique por dentro
-                </span>
-              </div>
-              <SystemPreviewCarousel />
+          {/* Barra inferior full-width em vidro fosco fechando o hero sem espaços vazios */}
+          <div className="relative z-10 w-full border-t border-white/12 bg-[#061126]/75 backdrop-blur-xl">
+            <div className="mx-auto grid w-full max-w-[1680px] grid-cols-2 gap-4 px-5 py-4 sm:px-8 lg:grid-cols-4 lg:gap-8 lg:px-12 xl:px-16">
+              {HERO_PILLARS.map((item) => {
+                const Icon = item.icon
+                return (
+                  <div key={item.title} className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-sky-300">
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-display text-sm font-bold text-white truncate">
+                        {item.title}
+                      </p>
+                      <p className="text-xs text-blue-200/80 truncate">{item.subtitle}</p>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           </div>
         </section>
 
         {/* =================================================================== */}
-        {/* 3. DORES QUE O SISTEMA RESOLVE                                      */}
+        {/* 3. CONHEÇA O GIMPSIQUE POR DENTRO (FULL-WIDTH WIDESCREEN)           */}
+        {/* =================================================================== */}
+        <section
+          id="previa-sistema"
+          className="scroll-mt-18 relative overflow-hidden bg-gradient-to-b from-[#061126] via-[#0c1d42] to-[#102759] py-16 text-white sm:py-22"
+        >
+          <div
+            aria-hidden="true"
+            className="gp-grid-pattern pointer-events-none absolute inset-0 opacity-30"
+          />
+          <div className="relative mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-12 xl:px-16">
+            <div className="mb-10 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+              <div className="space-y-3 max-w-2xl">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3.5 py-1 text-xs font-semibold text-sky-200">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Conheça o GimPsique por dentro
+                </span>
+                <h2 className="font-display text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
+                  Navegue pelas telas reais do consultório digital
+                </h2>
+              </div>
+              <p className="max-w-md text-sm sm:text-base text-blue-100/80">
+                Clique nos módulos à esquerda ou ative o Modo Privacidade para ver na prática como o
+                sistema funciona no dia a dia.
+              </p>
+            </div>
+
+            <SystemPreviewCarousel />
+          </div>
+        </section>
+
+        {/* =================================================================== */}
+        {/* 4. DORES QUE O SISTEMA RESOLVE                                      */}
         {/* =================================================================== */}
         <section className="py-16 sm:py-22 bg-white">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <Reveal className="mx-auto max-w-2xl text-center space-y-3">
-              <h2 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-                Você reconhece alguma dessas situações?
-              </h2>
-              <p className="text-base text-slate-600">
-                Quem atende de forma independente acaba acumulando tudo — e o tempo que era para
-                descansar vai embora com a organização.
-              </p>
+          <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-12 xl:px-16">
+            <Reveal className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+              <div className="max-w-2xl space-y-2">
+                <h2 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+                  Você reconhece alguma dessas situações?
+                </h2>
+                <p className="text-base text-slate-600">
+                  Quem atende de forma independente acaba acumulando tudo — e o tempo que era para
+                  descansar vai embora com a organização.
+                </p>
+              </div>
+              <Link
+                to="/cadastro"
+                className="inline-flex items-center gap-2 text-sm font-bold text-blue-700 hover:text-blue-900 transition-colors shrink-0"
+              >
+                Resolver isso no meu consultório
+                <ArrowRight className="h-4 w-4" />
+              </Link>
             </Reveal>
 
-            <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {PAIN_POINTS.map((pain, idx) => {
                 const Icon = pain.icon
                 return (
-                  <Reveal key={pain.title} delayMs={idx * 70}>
-                    <div className="h-full rounded-3xl border border-slate-200/80 bg-slate-50/70 p-6 transition-all hover:border-blue-200 hover:bg-white hover:shadow-md hover:shadow-blue-950/5">
+                  <Reveal key={pain.title} delayMs={idx * 60}>
+                    <div className="h-full rounded-3xl border border-slate-200/80 bg-slate-50/70 p-6 sm:p-7 transition-all hover:border-blue-200 hover:bg-white hover:shadow-md hover:shadow-blue-950/5">
                       <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-100/80 text-blue-800">
                         <Icon className="h-5 w-5" />
                       </div>
-                      <h3 className="mt-4 font-display text-base font-bold text-slate-900">
+                      <h3 className="mt-4 font-display text-lg font-bold text-slate-900">
                         {pain.title}
                       </h3>
                       <p className="mt-2 text-sm leading-relaxed text-slate-600">
@@ -568,8 +689,8 @@ export function LandingPage() {
               })}
 
               {/* Card de fechamento da seção */}
-              <Reveal delayMs={350}>
-                <div className="flex h-full flex-col justify-between rounded-3xl bg-gradient-to-br from-blue-950 via-blue-900 to-blue-800 p-6 text-white shadow-lg shadow-blue-950/15">
+              <Reveal delayMs={320}>
+                <div className="flex h-full flex-col justify-between rounded-3xl bg-gradient-to-br from-blue-950 via-blue-900 to-blue-800 p-6 sm:p-7 text-white shadow-lg shadow-blue-950/15">
                   <div className="space-y-3">
                     <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/15 text-sky-200">
                       <BadgeCheck className="h-5 w-5" />
@@ -592,26 +713,28 @@ export function LandingPage() {
         </section>
 
         {/* =================================================================== */}
-        {/* 4. FUNCIONALIDADES                                                  */}
+        {/* 5. FUNCIONALIDADES                                                  */}
         {/* =================================================================== */}
         <section id="funcionalidades" className="scroll-mt-20 py-16 sm:py-22 bg-slate-50">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <Reveal className="mx-auto max-w-2xl text-center space-y-3">
-              <h2 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-                Tudo o que você precisa, num lugar só
-              </h2>
-              <p className="text-base text-slate-600">
-                Ferramentas pensadas para a rotina real do consultório — diretas, fáceis de usar e
-                sem excesso de botões.
-              </p>
+          <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-12 xl:px-16">
+            <Reveal className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+              <div className="max-w-2xl space-y-2">
+                <h2 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+                  Tudo o que você precisa, num lugar só
+                </h2>
+                <p className="text-base text-slate-600">
+                  Ferramentas pensadas para a rotina real do consultório — diretas, fáceis de usar e
+                  sem excesso de botões.
+                </p>
+              </div>
             </Reveal>
 
-            <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
               {FEATURES.map((feat, idx) => {
                 const Icon = feat.icon
                 return (
-                  <Reveal key={feat.title} delayMs={idx * 55}>
-                    <div className="flex h-full flex-col rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs transition-all hover:border-blue-200 hover:-translate-y-0.5 hover:shadow-md hover:shadow-blue-950/5">
+                  <Reveal key={feat.title} delayMs={idx * 45}>
+                    <div className="flex h-full flex-col rounded-3xl border border-slate-200/80 bg-white p-6 sm:p-7 shadow-xs transition-all hover:border-blue-200 hover:-translate-y-0.5 hover:shadow-md hover:shadow-blue-950/5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 ring-1 ring-blue-100">
                           <Icon className="h-5 w-5" />
@@ -637,11 +760,11 @@ export function LandingPage() {
         </section>
 
         {/* =================================================================== */}
-        {/* 5. DIFERENCIAIS                                                     */}
+        {/* 6. DIFERENCIAIS                                                     */}
         {/* =================================================================== */}
         <section id="diferenciais" className="scroll-mt-20 py-16 sm:py-22 bg-white">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <Reveal className="mx-auto max-w-2xl text-center space-y-3">
+          <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-12 xl:px-16">
+            <Reveal className="max-w-2xl space-y-2">
               <h2 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
                 Feito para quem atende de forma independente
               </h2>
@@ -651,20 +774,20 @@ export function LandingPage() {
               </p>
             </Reveal>
 
-            <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-2">
+            <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
               {DIFFERENTIALS.map((item, idx) => {
                 const Icon = item.icon
                 return (
-                  <Reveal key={item.title} delayMs={idx * 80}>
-                    <div className="flex h-full items-start gap-4 rounded-3xl border border-blue-100 bg-gradient-to-br from-blue-50/50 to-white p-6 sm:p-7 shadow-xs transition-all hover:border-blue-300 hover:shadow-md hover:shadow-blue-950/5">
+                  <Reveal key={item.title} delayMs={idx * 70}>
+                    <div className="flex h-full flex-col gap-4 rounded-3xl border border-blue-100 bg-gradient-to-br from-blue-50/60 to-white p-6 sm:p-7 shadow-xs transition-all hover:border-blue-300 hover:shadow-md hover:shadow-blue-950/5">
                       <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-700 text-white shadow-sm shadow-blue-700/25">
                         <Icon className="h-5 w-5" />
                       </div>
-                      <div className="space-y-1.5">
+                      <div className="space-y-2">
                         <h3 className="font-display text-lg font-bold text-blue-950">
                           {item.title}
                         </h3>
-                        <p className="text-sm sm:text-base leading-relaxed text-slate-600">
+                        <p className="text-sm leading-relaxed text-slate-600">
                           {item.description}
                         </p>
                       </div>
@@ -677,30 +800,32 @@ export function LandingPage() {
         </section>
 
         {/* =================================================================== */}
-        {/* 6. COMO FUNCIONA                                                    */}
+        {/* 7. COMO FUNCIONA                                                    */}
         {/* =================================================================== */}
         <section className="py-16 sm:py-22 bg-slate-50">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <Reveal className="mx-auto max-w-2xl text-center space-y-3">
-              <h2 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-                Comece em minutos
-              </h2>
-              <p className="text-base text-slate-600">
-                Sem instalação complicada e sem precisar de equipe técnica.
-              </p>
+          <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-12 xl:px-16">
+            <Reveal className="flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between">
+              <div className="space-y-2">
+                <h2 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+                  Comece em minutos
+                </h2>
+                <p className="text-base text-slate-600">
+                  Sem instalação complicada e sem precisar de equipe técnica.
+                </p>
+              </div>
             </Reveal>
 
             <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
               {STEPS.map((step, idx) => (
-                <Reveal key={step.number} delayMs={idx * 90}>
-                  <div className="relative h-full rounded-3xl border border-slate-200/80 bg-white p-6 sm:p-7 shadow-xs">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-950 font-display text-lg font-extrabold text-white">
+                <Reveal key={step.number} delayMs={idx * 80}>
+                  <div className="relative h-full rounded-3xl border border-slate-200/80 bg-white p-7 sm:p-8 shadow-xs">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-950 font-display text-base font-extrabold text-white">
                       {step.number}
                     </div>
-                    <h3 className="mt-5 font-display text-lg font-bold text-slate-900">
+                    <h3 className="mt-5 font-display text-xl font-bold text-slate-900">
                       {step.title}
                     </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                    <p className="mt-2.5 text-sm sm:text-base leading-relaxed text-slate-600">
                       {step.description}
                     </p>
                   </div>
@@ -711,140 +836,188 @@ export function LandingPage() {
         </section>
 
         {/* =================================================================== */}
-        {/* 7. PREÇO                                                            */}
+        {/* 8. PREÇO (LAYOUT WIDESCREEN EM 2 COLUNAS)                           */}
         {/* =================================================================== */}
         <section id="preco" className="scroll-mt-20 py-16 sm:py-22 bg-white">
-          <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-            <Reveal className="mx-auto max-w-2xl text-center space-y-3">
-              <h2 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-                Um preço só, tudo incluído
-              </h2>
-              <p className="text-base text-slate-600">
-                Sem cobrar por paciente extra, sem surpresa na fatura.
-              </p>
-            </Reveal>
+          <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-12 xl:px-16">
+            <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
+              <Reveal className="lg:col-span-5 space-y-6">
+                <span className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3.5 py-1 text-xs font-bold text-blue-800">
+                  <Tag className="h-3.5 w-3.5" />
+                  Transparência total
+                </span>
+                <h2 className="font-display text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+                  Um preço só, tudo incluído
+                </h2>
+                <p className="text-base leading-relaxed text-slate-600">
+                  Sem cobrar por paciente extra, sem módulos trancados e sem surpresa na fatura.
+                  Você tem acesso completo ao consultório digital desde o primeiro dia.
+                </p>
 
-            <Reveal delayMs={100} className="mt-10">
-              <div className="mx-auto max-w-xl overflow-hidden rounded-3xl border-2 border-blue-700 bg-white shadow-2xl shadow-blue-950/10">
-                <div className="bg-gradient-to-r from-blue-950 via-blue-800 to-blue-700 px-6 py-6 text-white sm:px-8">
-                  <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3.5 py-1 text-xs font-bold text-sky-100 ring-1 ring-white/25">
-                    <CalendarClock className="h-3.5 w-3.5 text-sky-300" />
-                    <span>
-                      <AnimatedTrialCounter target={SITE_CONFIG.trialDays} /> dias grátis para
-                      testar, sem cartão
-                    </span>
-                  </div>
-                  <div className="mt-4 flex flex-wrap items-baseline gap-2">
-                    <span className="font-display text-lg font-bold text-blue-100">
-                      {SITE_CONFIG.planName} —
-                    </span>
-                    <span className="font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
-                      {formattedPrice}
-                    </span>
-                    <span className="text-base font-medium text-blue-100">/mês</span>
-                  </div>
-                </div>
-
-                <div className="p-6 sm:p-8 space-y-6">
-                  <ul className="space-y-3">
-                    {PLAN_INCLUDES.map((item) => (
-                      <li key={item} className="flex items-start gap-3 text-sm sm:text-base text-slate-700">
-                        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                          <Check className="h-3.5 w-3.5" />
-                        </span>
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <div className="pt-2 space-y-3">
-                    <Link
-                      to="/cadastro"
-                      className="flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-blue-700 px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-blue-700/25 transition-all hover:bg-blue-800 hover:-translate-y-0.5"
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 pt-2">
+                  {[
+                    { title: 'Sem fidelidade', desc: 'Cancele quando quiser, sem multa.' },
+                    { title: 'Migração gratuita', desc: 'Trazemos seus dados para você.' },
+                    { title: 'Dados portáteis', desc: 'Exporte suas informações quando precisar.' },
+                    { title: 'Suporte no WhatsApp', desc: 'Atendimento humano de verdade.' },
+                  ].map((g) => (
+                    <div
+                      key={g.title}
+                      className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-4"
                     >
-                      Começar meu teste grátis
-                      <ArrowRight className="h-5 w-5" />
-                    </Link>
-                    <p className="text-center text-xs text-slate-500">
-                      Sem cartão de crédito. Cancele quando quiser e leve seus dados.
-                    </p>
+                      <p className="font-display text-sm font-bold text-slate-900">{g.title}</p>
+                      <p className="mt-1 text-xs text-slate-600">{g.desc}</p>
+                    </div>
+                  ))}
+                </div>
+              </Reveal>
+
+              <Reveal delayMs={100} className="lg:col-span-7">
+                <div className="overflow-hidden rounded-3xl border-2 border-blue-700 bg-white shadow-2xl shadow-blue-950/10">
+                  <div className="bg-gradient-to-r from-[#061126] via-blue-900 to-blue-700 px-6 py-7 text-white sm:px-9">
+                    <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3.5 py-1 text-xs font-bold text-sky-100 ring-1 ring-white/25">
+                      <CalendarClock className="h-3.5 w-3.5 text-sky-300" />
+                      <span>
+                        <AnimatedTrialCounter target={SITE_CONFIG.trialDays} /> dias grátis para
+                        testar, sem cartão
+                      </span>
+                    </div>
+                    <div className="mt-4 flex flex-wrap items-baseline gap-2">
+                      <span className="font-display text-lg font-bold text-blue-100">
+                        {SITE_CONFIG.planName} —
+                      </span>
+                      <span className="font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
+                        {formattedPrice}
+                      </span>
+                      <span className="text-base font-medium text-blue-100">/mês</span>
+                    </div>
+                  </div>
+
+                  <div className="p-6 sm:p-9 space-y-7">
+                    <ul className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                      {PLAN_INCLUDES.map((item) => (
+                        <li
+                          key={item}
+                          className="flex items-start gap-3 text-sm sm:text-base text-slate-700"
+                        >
+                          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                            <Check className="h-3.5 w-3.5" />
+                          </span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <div className="pt-2 space-y-3">
+                      <Link
+                        to="/cadastro"
+                        className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-blue-700 px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-blue-700/25 transition-all hover:bg-blue-800 hover:-translate-y-0.5"
+                      >
+                        Começar meu teste grátis
+                        <ArrowRight className="h-5 w-5" />
+                      </Link>
+                      <p className="text-center text-xs text-slate-500">
+                        Sem cartão de crédito. Cancele quando quiser e leve seus dados.
+                      </p>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </Reveal>
-          </div>
-        </section>
-
-        {/* =================================================================== */}
-        {/* 8. PERGUNTAS FREQUENTES                                             */}
-        {/* =================================================================== */}
-        <section id="faq" className="scroll-mt-20 py-16 sm:py-22 bg-slate-50">
-          <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
-            <Reveal className="text-center space-y-3">
-              <h2 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-                Perguntas frequentes
-              </h2>
-              <p className="text-base text-slate-600">
-                Respostas diretas para as dúvidas mais comuns antes de começar.
-              </p>
-            </Reveal>
-
-            <div className="mt-10 space-y-3">
-              {FAQ_ITEMS.map((item, idx) => {
-                const isOpen = openFaqIndex === idx
-                return (
-                  <Reveal key={item.question} delayMs={idx * 45}>
-                    <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
-                      <button
-                        type="button"
-                        aria-expanded={isOpen}
-                        onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
-                        className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left font-display text-sm sm:text-base font-bold text-slate-900 hover:bg-blue-50/40 transition-colors cursor-pointer"
-                      >
-                        <span>{item.question}</span>
-                        <ChevronDown
-                          className={cn(
-                            'h-5 w-5 shrink-0 text-blue-700 transition-transform duration-200',
-                            isOpen && 'rotate-180',
-                          )}
-                        />
-                      </button>
-                      {isOpen && (
-                        <div className="border-t border-slate-100 px-5 pb-5 pt-3 text-sm sm:text-base leading-relaxed text-slate-600">
-                          {item.answer}
-                        </div>
-                      )}
-                    </div>
-                  </Reveal>
-                )
-              })}
+              </Reveal>
             </div>
           </div>
         </section>
 
         {/* =================================================================== */}
-        {/* 9. CHAMADA FINAL                                                    */}
+        {/* 9. PERGUNTAS FREQUENTES (LAYOUT WIDESCREEN EM 2 COLUNAS)            */}
+        {/* =================================================================== */}
+        <section id="faq" className="scroll-mt-20 py-16 sm:py-22 bg-slate-50">
+          <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-12 xl:px-16">
+            <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-start">
+              <Reveal className="lg:col-span-4 space-y-5 lg:sticky lg:top-24">
+                <h2 className="font-display text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+                  Perguntas frequentes
+                </h2>
+                <p className="text-base text-slate-600">
+                  Respostas diretas para as dúvidas mais comuns antes de começar no GimPsique.
+                </p>
+                <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-6 space-y-3">
+                  <p className="font-display text-base font-bold text-emerald-950">
+                    Ficou com alguma dúvida específica?
+                  </p>
+                  <p className="text-sm text-emerald-900/80">
+                    Nossa equipe responde diretamente pelo WhatsApp, sem robôs e sem burocracia.
+                  </p>
+                  <a
+                    href={whatsAppUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 transition-colors"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    Falar no WhatsApp
+                  </a>
+                </div>
+              </Reveal>
+
+              <div className="lg:col-span-8 space-y-3">
+                {FAQ_ITEMS.map((item, idx) => {
+                  const isOpen = openFaqIndex === idx
+                  return (
+                    <Reveal key={item.question} delayMs={idx * 40}>
+                      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs">
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
+                          className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left font-display text-base font-bold text-slate-900 hover:bg-blue-50/40 transition-colors cursor-pointer"
+                        >
+                          <span>{item.question}</span>
+                          <ChevronDown
+                            className={cn(
+                              'h-5 w-5 shrink-0 text-blue-700 transition-transform duration-200',
+                              isOpen && 'rotate-180',
+                            )}
+                          />
+                        </button>
+                        {isOpen && (
+                          <div className="border-t border-slate-100 px-6 pb-5 pt-3.5 text-sm sm:text-base leading-relaxed text-slate-600">
+                            {item.answer}
+                          </div>
+                        )}
+                      </div>
+                    </Reveal>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* =================================================================== */}
+        {/* 10. CHAMADA FINAL FULL-WIDTH                                        */}
         {/* =================================================================== */}
         <section className="py-16 sm:py-20 bg-white">
-          <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-12 xl:px-16">
             <Reveal>
-              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-950 via-blue-900 to-blue-800 px-6 py-12 text-center text-white shadow-2xl shadow-blue-950/20 sm:px-12 sm:py-16">
+              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#061126] via-blue-900 to-blue-800 px-7 py-12 text-white shadow-2xl shadow-blue-950/20 sm:px-12 sm:py-16">
                 <div
                   aria-hidden="true"
-                  className="gp-grid-pattern pointer-events-none absolute inset-0 opacity-40"
+                  className="gp-grid-pattern pointer-events-none absolute inset-0 opacity-35"
                 />
-                <div className="relative mx-auto max-w-2xl space-y-5">
-                  <h2 className="font-display text-2xl font-extrabold leading-tight sm:text-4xl">
-                    Que tal organizar sua clínica sem papelada?
-                  </h2>
-                  <p className="text-sm sm:text-base text-blue-100">
-                    Experimente na prática com calma e conte com a gente no WhatsApp sempre que
-                    precisar.
-                  </p>
-                  <div className="pt-2 flex flex-col items-center gap-3">
+                <div className="relative flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="max-w-2xl space-y-3">
+                    <h2 className="font-display text-3xl font-extrabold leading-tight sm:text-4xl">
+                      Que tal organizar sua clínica sem papelada?
+                    </h2>
+                    <p className="text-sm sm:text-base text-blue-100">
+                      Experimente na prática com calma durante {SITE_CONFIG.trialDays} dias e conte
+                      com a gente no WhatsApp sempre que precisar.
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-start lg:items-end gap-2.5 shrink-0">
                     <Link
                       to="/cadastro"
-                      className="inline-flex min-h-13 items-center justify-center gap-2 rounded-2xl bg-white px-8 py-3.5 text-base font-bold text-blue-950 shadow-xl shadow-blue-950/25 transition-all hover:bg-sky-50 hover:-translate-y-0.5"
+                      className="inline-flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-white px-8 py-3.5 text-base font-bold text-blue-950 shadow-xl shadow-black/25 transition-all hover:bg-sky-50 hover:-translate-y-0.5"
                     >
                       Testar grátis por {SITE_CONFIG.trialDays} dias
                       <ArrowRight className="h-5 w-5 text-blue-700" />
@@ -859,10 +1032,10 @@ export function LandingPage() {
       </main>
 
       {/* =================================================================== */}
-      {/* 10. RODAPÉ                                                          */}
+      {/* 11. RODAPÉ FULL-WIDTH                                               */}
       {/* =================================================================== */}
       <footer className="border-t border-slate-200 bg-slate-50 pb-24 pt-12 sm:pb-14">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-12 xl:px-16">
           <div className="flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
             <div className="space-y-2.5">
               <GimPsiqueLogo size="md" />
@@ -896,7 +1069,9 @@ export function LandingPage() {
           </div>
 
           <div className="mt-8 border-t border-slate-200/80 pt-6 text-xs text-slate-500 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p>© {currentYear} {SITE_CONFIG.brandName}. Todos os direitos reservados.</p>
+            <p>
+              © {currentYear} {SITE_CONFIG.brandName}. Todos os direitos reservados.
+            </p>
             <p>Suporte humano no WhatsApp: {SITE_CONFIG.supportWhatsAppDisplay}</p>
           </div>
         </div>

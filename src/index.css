@@ -113,8 +113,22 @@
   }
 }
 
+@keyframes gpCinemaZoom {
+  0% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(1.06);
+  }
+}
+
+.gp-cinema-video {
+  filter: saturate(0.92) contrast(1.04) brightness(0.84);
+  animation: gpCinemaZoom 28s ease-in-out infinite alternate;
+}
+
 .gp-hero-animated {
-  background: linear-gradient(125deg, #0f1f4b 0%, #172554 35%, #1e3a8a 70%, #1d4ed8 100%);
+  background: linear-gradient(125deg, #071226 0%, #0d1d40 42%, #172f66 78%, #1d4ed8 100%);
   background-size: 220% 220%;
   animation: gpGradientShift 16s ease-in-out infinite;
 }
@@ -161,6 +175,7 @@
     scroll-behavior: auto;
   }
   .gp-hero-animated,
+  .gp-cinema-video,
   .gp-orb-1,
   .gp-orb-2,
   .gp-float,

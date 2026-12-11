@@ -72,7 +72,7 @@ export function GimPsiqueLogo({
   return (
     <div
       className={cn('inline-flex items-center select-none', cfg.gap, className)}
-      aria-label="GimPsique — Sistema para Psicólogos"
+      aria-label="GimPsique — Sistema para Psicologia"
     >
       <img
         src={markSrc}
@@ -94,7 +94,7 @@ export function GimPsiqueLogo({
               isLight ? 'text-blue-100/95' : 'text-[#1E3A5F]',
             )}
           >
-            SISTEMA PARA PSICÓLOGOS
+            SISTEMA PARA PSICOLOGIA
           </span>
         )}
       </div>
