@@ -322,3 +322,96 @@ CREATE POLICY "transacoes_psicologo_policy"
       )
     )
   );
+
+
+-- ----------------------------------------------------------------------------
+-- 6. Administração Master (Super Admin exclusivo + Colaboradores + Auditoria)
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.psicologos
+  ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'psicologo',
+  ADD COLUMN IF NOT EXISTS status_conta text NOT NULL DEFAULT 'pendente',
+  ADD COLUMN IF NOT EXISTS permissoes_colaborador jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS aprovado_por uuid REFERENCES public.psicologos(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS aprovado_em timestamptz,
+  ADD COLUMN IF NOT EXISTS observacao_admin text;
+
+ALTER TABLE public.psicologos
+  ADD CONSTRAINT chk_psicologos_role CHECK (role IN ('super_admin', 'colaborador', 'psicologo')),
+  ADD CONSTRAINT chk_psicologos_status_conta CHECK (status_conta IN ('pendente', 'ativo', 'bloqueado')),
+  ADD CONSTRAINT chk_only_kevin_super_admin CHECK (role <> 'super_admin' OR lower(email) = 'gimeneskevin@gmail.com');
+
+CREATE OR REPLACE FUNCTION public.protect_psicologos_admin_fields()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.role = 'super_admin' OR lower(OLD.email) = 'gimeneskevin@gmail.com' THEN
+      RAISE EXCEPTION 'A conta do administrador principal (super_admin) não pode ser removida.';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF lower(NEW.email) = 'gimeneskevin@gmail.com' THEN
+      NEW.role := 'super_admin';
+      NEW.status_conta := 'ativo';
+      NEW.aprovado_em := COALESCE(NEW.aprovado_em, now());
+    ELSIF current_user = 'authenticated' THEN
+      NEW.role := 'psicologo';
+      NEW.status_conta := 'pendente';
+      NEW.permissoes_colaborador := '{}'::jsonb;
+      NEW.aprovado_por := NULL;
+      NEW.aprovado_em := NULL;
+      NEW.observacao_admin := NULL;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.role = 'super_admin' OR lower(OLD.email) = 'gimeneskevin@gmail.com' THEN
+      NEW.role := 'super_admin';
+      NEW.status_conta := 'ativo';
+      NEW.email := OLD.email;
+    END IF;
+    IF current_user = 'authenticated' THEN
+      NEW.role := OLD.role;
+      NEW.status_conta := OLD.status_conta;
+      NEW.permissoes_colaborador := OLD.permissoes_colaborador;
+      NEW.aprovado_por := OLD.aprovado_por;
+      NEW.aprovado_em := OLD.aprovado_em;
+      NEW.observacao_admin := OLD.observacao_admin;
+      NEW.email := OLD.email;
+      NEW.auth_user_id := OLD.auth_user_id;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_psicologos_admin_fields ON public.psicologos;
+CREATE TRIGGER trg_protect_psicologos_admin_fields
+  BEFORE INSERT OR UPDATE OR DELETE ON public.psicologos
+  FOR EACH ROW
+  EXECUTE FUNCTION public.protect_psicologos_admin_fields();
+
+REVOKE DELETE ON public.psicologos FROM authenticated;
+
+CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  actor_psicologo_id uuid REFERENCES public.psicologos(id) ON DELETE SET NULL,
+  actor_email text NOT NULL,
+  actor_role text NOT NULL,
+  acao text NOT NULL,
+  alvo_psicologo_id uuid,
+  alvo_email text,
+  detalhes jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.admin_audit_logs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.admin_audit_logs FROM PUBLIC, anonymous, authenticated;
+CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_created_at ON public.admin_audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_psicologos_role_status ON public.psicologos (role, status_conta);

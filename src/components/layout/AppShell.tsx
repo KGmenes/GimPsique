@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   CalendarDays,
+  Crown,
   Eye,
   EyeOff,
   LayoutDashboard,
@@ -9,6 +10,7 @@ import {
   Menu,
   Plus,
   Settings,
+  Shield,
   UserPlus,
   Users,
   Wallet,
@@ -72,6 +74,12 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
       subtitle: 'Perfil profissional, CRP, abordagem e valores padrão',
     }
   }
+  if (pathname.startsWith('/admin')) {
+    return {
+      title: 'Administração',
+      subtitle: 'Aprovações de psicólogos, suporte de contas e equipe',
+    }
+  }
   return { title: 'GimPsique', subtitle: 'Gestão Clínica Psicológica' }
 }
 
@@ -84,6 +92,10 @@ export function AppShell() {
   const displayName = psicologo?.nome || user?.name || 'Psicólogo(a)'
   const initials = getInitials(displayName)
   const pageMeta = getPageMeta(location.pathname)
+  const canAccessAdmin =
+    psicologo?.status_conta === 'ativo' &&
+    (psicologo?.role === 'super_admin' || psicologo?.role === 'colaborador')
+  const isSuperAdmin = psicologo?.role === 'super_admin'
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-white border-r border-slate-200/80">
@@ -135,6 +147,47 @@ export function AppShell() {
             )}
           </NavLink>
         ))}
+
+        {canAccessAdmin && (
+          <div className="pt-4 mt-3 border-t border-slate-100">
+            <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              {isSuperAdmin ? 'Gestão Master' : 'Suporte Admin'}
+            </p>
+            <NavLink
+              to="/admin"
+              onClick={() => setMobileMenuOpen(false)}
+              className={({ isActive }) =>
+                cn(
+                  'group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
+                  isActive
+                    ? 'bg-blue-900 text-white shadow-sm shadow-blue-900/25'
+                    : 'text-slate-700 hover:bg-blue-50/80 hover:text-blue-900',
+                )
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  {isSuperAdmin ? (
+                    <Crown
+                      className={cn(
+                        'h-4.5 w-4.5 shrink-0',
+                        isActive ? 'text-amber-300' : 'text-amber-500',
+                      )}
+                    />
+                  ) : (
+                    <Shield
+                      className={cn(
+                        'h-4.5 w-4.5 shrink-0',
+                        isActive ? 'text-blue-100' : 'text-blue-600',
+                      )}
+                    />
+                  )}
+                  <span>Administração</span>
+                </>
+              )}
+            </NavLink>
+          </div>
+        )}
       </nav>
 
       {/* Privacy hint card */}
@@ -182,7 +235,13 @@ export function AppShell() {
               {displayName}
             </p>
             <p className="truncate text-xs text-slate-500 mt-0.5">
-              {psicologo?.crp ? `CRP ${psicologo.crp}` : psicologo?.abordagem || user?.email}
+              {isSuperAdmin
+                ? 'Administrador Principal'
+                : psicologo?.role === 'colaborador'
+                  ? 'Colaborador de Suporte'
+                  : psicologo?.crp
+                    ? `CRP ${psicologo.crp}`
+                    : psicologo?.abordagem || user?.email}
             </p>
           </div>
           <button

@@ -1,8 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { PrivateRoute, PublicOnlyRoute } from '@/components/auth/RouteGuards'
+import { AdminRoute, PrivateRoute, PublicOnlyRoute } from '@/components/auth/RouteGuards'
 import { AppShell } from '@/components/layout/AppShell'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { PrivacyProvider } from '@/contexts/PrivacyContext'
+import { AdminPage } from '@/pages/AdminPage'
 import { AgendaPage } from '@/pages/AgendaPage'
 import { CadastroPage } from '@/pages/CadastroPage'
 import { ConfiguracoesPage } from '@/pages/ConfiguracoesPage'
@@ -33,6 +34,9 @@ export function App() {
                 <Route path="/pacientes/:id" element={<PacienteDetalhesPage />} />
                 <Route path="/financeiro" element={<FinanceiroPage />} />
                 <Route path="/configuracoes" element={<ConfiguracoesPage />} />
+                <Route element={<AdminRoute />}>
+                  <Route path="/admin" element={<AdminPage />} />
+                </Route>
               </Route>
             </Route>
 

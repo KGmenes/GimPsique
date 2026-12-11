@@ -33,6 +33,14 @@ export type TipoDocumentoClinico =
 
 export type TipoTransacao = 'receita' | 'despesa'
 export type StatusTransacao = 'pago' | 'pendente' | 'atrasado' | 'cancelado'
+export type UserRole = 'super_admin' | 'colaborador' | 'psicologo'
+export type StatusConta = 'pendente' | 'ativo' | 'bloqueado'
+
+export interface PermissoesColaborador {
+  pode_aprovar_psicologos: boolean
+  pode_resetar_senhas: boolean
+  pode_editar_perfil_suporte: boolean
+}
 
 export interface Psicologo {
   id: string
@@ -47,6 +55,11 @@ export interface Psicologo {
   valor_sessao_padrao: number | null
   duracao_sessao_padrao: number | null
   bio_assinatura: string | null
+  role: UserRole
+  status_conta: StatusConta
+  permissoes_colaborador?: Partial<PermissoesColaborador> | null
+  aprovado_em?: string | null
+  observacao_admin?: string | null
   created_at: string
   updated_at: string
 }
