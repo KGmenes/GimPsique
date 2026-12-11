@@ -6,80 +6,107 @@ import {
   executarAssistenteClinico,
   verificarTokenSessaoNeon,
 } from './api/assistente-clinico'
+import { executarSuporteThami } from './api/suporte-thami'
 
 const MAX_BODY_BYTES = 32 * 1024
 
-function localAssistenteApiPlugin(geminiApiKey: string, neonDataApiUrl: string): Plugin {
+function createProtectedLocalPostRoute(
+  routePath: string,
+  neonDataApiUrl: string,
+  unauthorizedMessage: string,
+  executor: (body: unknown) => Promise<{ status: number; payload: Record<string, unknown> }>,
+) {
+  return async (
+    req: import('node:http').IncomingMessage,
+    res: import('node:http').ServerResponse,
+    next: () => void,
+  ) => {
+    if (req.url && req.url !== '/' && !req.url.startsWith('/?')) {
+      next()
+      return
+    }
+
+    res.setHeader('Cache-Control', 'no-store, max-age=0')
+    res.setHeader('Pragma', 'no-cache')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204
+      res.end()
+      return
+    }
+
+    if (req.method !== 'POST') {
+      res.statusCode = 405
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.end(JSON.stringify({ error: 'Método não permitido. Use POST.' }))
+      return
+    }
+
+    const isAuthenticated = await verificarTokenSessaoNeon(
+      req.headers.authorization,
+      neonDataApiUrl,
+    )
+    if (!isAuthenticated) {
+      res.statusCode = 401
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.end(JSON.stringify({ error: unauthorizedMessage }))
+      return
+    }
+
+    try {
+      const chunks: Buffer[] = []
+      let totalBytes = 0
+      for await (const chunk of req) {
+        const buf = typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer)
+        totalBytes += buf.length
+        if (totalBytes > MAX_BODY_BYTES) {
+          res.statusCode = 413
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Conteúdo enviado excede o limite permitido.' }))
+          return
+        }
+        chunks.push(buf)
+      }
+      const raw = Buffer.concat(chunks).toString('utf8').trim()
+      const body = raw ? (JSON.parse(raw) as unknown) : null
+
+      const result = await executor(body)
+      res.statusCode = result.status
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.end(JSON.stringify(result.payload))
+    } catch (err) {
+      console.error(`[GimPsique dev middleware ${routePath}]`, err)
+      res.statusCode = 400
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.end(JSON.stringify({ error: 'Corpo JSON inválido ou erro interno na API local.' }))
+    }
+  }
+}
+
+function localApiPlugin(geminiApiKey: string, neonDataApiUrl: string): Plugin {
   return {
-    name: 'gimpsique-local-assistente-api',
+    name: 'gimpsique-local-api',
     configureServer(server) {
-      server.middlewares.use('/api/assistente-clinico', async (req, res, next) => {
-        if (req.url && req.url !== '/' && !req.url.startsWith('/?')) {
-          next()
-          return
-        }
-
-        res.setHeader('Cache-Control', 'no-store, max-age=0')
-        res.setHeader('Pragma', 'no-cache')
-        res.setHeader('X-Content-Type-Options', 'nosniff')
-
-        if (req.method === 'OPTIONS') {
-          res.statusCode = 204
-          res.end()
-          return
-        }
-
-        if (req.method !== 'POST') {
-          res.statusCode = 405
-          res.setHeader('Content-Type', 'application/json; charset=utf-8')
-          res.end(JSON.stringify({ error: 'Método não permitido. Use POST.' }))
-          return
-        }
-
-        const isAuthenticated = await verificarTokenSessaoNeon(
-          req.headers.authorization,
+      server.middlewares.use(
+        '/api/assistente-clinico',
+        createProtectedLocalPostRoute(
+          '/api/assistente-clinico',
           neonDataApiUrl,
-        )
-        if (!isAuthenticated) {
-          res.statusCode = 401
-          res.setHeader('Content-Type', 'application/json; charset=utf-8')
-          res.end(
-            JSON.stringify({
-              error:
-                'Acesso não autorizado. Faça login no GimPsique para utilizar o Assistente Clínico.',
-            }),
-          )
-          return
-        }
+          'Acesso não autorizado. Faça login no GimPsique para utilizar o Assistente Clínico.',
+          (body) => executarAssistenteClinico(body, geminiApiKey),
+        ),
+      )
 
-        try {
-          const chunks: Buffer[] = []
-          let totalBytes = 0
-          for await (const chunk of req) {
-            const buf = typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer)
-            totalBytes += buf.length
-            if (totalBytes > MAX_BODY_BYTES) {
-              res.statusCode = 413
-              res.setHeader('Content-Type', 'application/json; charset=utf-8')
-              res.end(JSON.stringify({ error: 'Conteúdo enviado excede o limite permitido.' }))
-              return
-            }
-            chunks.push(buf)
-          }
-          const raw = Buffer.concat(chunks).toString('utf8').trim()
-          const body = raw ? (JSON.parse(raw) as unknown) : null
-
-          const result = await executarAssistenteClinico(body, geminiApiKey)
-          res.statusCode = result.status
-          res.setHeader('Content-Type', 'application/json; charset=utf-8')
-          res.end(JSON.stringify(result.payload))
-        } catch (err) {
-          console.error('[GimPsique dev middleware /api/assistente-clinico]', err)
-          res.statusCode = 400
-          res.setHeader('Content-Type', 'application/json; charset=utf-8')
-          res.end(JSON.stringify({ error: 'Corpo JSON inválido ou erro interno na API local.' }))
-        }
-      })
+      server.middlewares.use(
+        '/api/suporte-thami',
+        createProtectedLocalPostRoute(
+          '/api/suporte-thami',
+          neonDataApiUrl,
+          'Faça login no GimPsique para conversar com a Thami.',
+          (body) => executarSuporteThami(body, geminiApiKey),
+        ),
+      )
     },
   }
 }
@@ -90,7 +117,7 @@ export default defineConfig(({ mode }) => {
   const neonDataApiUrl = env.VITE_NEON_DATA_API_URL ?? process.env.VITE_NEON_DATA_API_URL ?? ''
 
   return {
-    plugins: [react(), tailwindcss(), localAssistenteApiPlugin(geminiApiKey, neonDataApiUrl)],
+    plugins: [react(), tailwindcss(), localApiPlugin(geminiApiKey, neonDataApiUrl)],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),

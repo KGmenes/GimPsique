@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
+import { ThamiSupportChat } from '@/components/suporte/ThamiSupportChat'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
@@ -271,12 +272,15 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-7xl">
             <Outlet />
           </div>
         </main>
       </div>
+
+      {/* Assistente de Suporte Thami — acessível em todas as telas */}
+      <ThamiSupportChat pageTitle={pageMeta.title} />
     </div>
   )
 }
