@@ -415,3 +415,35 @@ ALTER TABLE public.admin_audit_logs ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.admin_audit_logs FROM PUBLIC, anonymous, authenticated;
 CREATE INDEX IF NOT EXISTS idx_admin_audit_logs_created_at ON public.admin_audit_logs (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_psicologos_role_status ON public.psicologos (role, status_conta);
+
+-- ----------------------------------------------------------------------------
+-- 7. Financeiro SaaS & Assinaturas (Exclusivo Super Admin — Kevin Gimenes)
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.psicologos
+  ADD COLUMN IF NOT EXISTS plano_nome text NOT NULL DEFAULT 'Profissional',
+  ADD COLUMN IF NOT EXISTS valor_mensalidade numeric(10,2) NOT NULL DEFAULT 97.00,
+  ADD COLUMN IF NOT EXISTS dia_vencimento integer NOT NULL DEFAULT 10,
+  ADD COLUMN IF NOT EXISTS status_assinatura text NOT NULL DEFAULT 'trial',
+  ADD COLUMN IF NOT EXISTS trial_ate date;
+
+CREATE TABLE IF NOT EXISTS public.cobrancas_assinatura (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id uuid NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  competencia text NOT NULL CHECK (competencia ~ '^\d{4}-\d{2}$'),
+  descricao text NOT NULL,
+  valor numeric(10,2) NOT NULL CHECK (valor >= 0),
+  data_vencimento date NOT NULL,
+  data_pagamento date,
+  status text NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente', 'pago', 'atrasado', 'isento', 'cancelado')),
+  forma_pagamento text CHECK (forma_pagamento IS NULL OR forma_pagamento IN ('pix', 'cartao_credito', 'cartao_debito', 'boleto', 'transferencia', 'dinheiro')),
+  numero_recibo text UNIQUE,
+  observacoes text,
+  criado_por uuid REFERENCES public.psicologos(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.cobrancas_assinatura ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.cobrancas_assinatura FROM PUBLIC, anonymous, authenticated;
+CREATE INDEX IF NOT EXISTS idx_cobrancas_assinatura_comp ON public.cobrancas_assinatura (competencia DESC, data_vencimento DESC);
+CREATE INDEX IF NOT EXISTS idx_cobrancas_assinatura_psicologo ON public.cobrancas_assinatura (psicologo_id, competencia DESC);

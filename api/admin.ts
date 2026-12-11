@@ -190,6 +190,17 @@ async function logAudit(
   )
 }
 
+async function gerarNumeroRecibo(client: Pool | PoolClient, competencia: string): Promise<string> {
+  const ym = competencia.replace('-', '')
+  const { rows } = await client.query<{ total: number }>(
+    `SELECT count(*)::int AS total FROM public.cobrancas_assinatura WHERE numero_recibo LIKE $1`,
+    [`GIMP-${ym}-%`],
+  )
+  const seq = (rows[0]?.total ?? 0) + 1
+  const suffix = randomBytes(2).toString('hex').toUpperCase()
+  return `GIMP-${ym}-${String(seq).padStart(3, '0')}-${suffix}`
+}
+
 export interface AdminExecResult {
   status: number
   payload: Record<string, unknown>
@@ -242,10 +253,10 @@ export async function executarAdminAction(params: {
 
   try {
     // ------------------------------------------------------------------------
-    // 1. LISTAR PAINEL (psicólogos, colaboradores [só super_admin] e auditoria)
+    // 1. LISTAR PAINEL (psicólogos, colaboradores [só super_admin], financeiro SaaS [só super_admin] e auditoria)
     // ------------------------------------------------------------------------
     if (acao === 'listar_painel') {
-      const { rows: psicologos } = await pool.query(
+      const { rows: psicologosRaw } = await pool.query(
         `SELECT
            p.id,
            p.auth_user_id,
@@ -261,6 +272,11 @@ export async function executarAdminAction(params: {
            p.permissoes_colaborador,
            p.aprovado_em,
            p.observacao_admin,
+           p.plano_nome,
+           p.valor_mensalidade,
+           p.dia_vencimento,
+           p.status_assinatura,
+           p.trial_ate,
            p.created_at,
            (SELECT count(*)::int FROM public.pacientes pac WHERE pac.psicologo_id = p.id) AS total_pacientes,
            (SELECT count(*)::int FROM public.sessoes ses WHERE ses.psicologo_id = p.id) AS total_sessoes
@@ -271,8 +287,21 @@ export async function executarAdminAction(params: {
            p.created_at DESC`,
       )
 
+      // Oculta dados financeiros/assinatura para colaboradores (somente super_admin vê)
+      const psicologos = actorIsSuperAdmin
+        ? psicologosRaw
+        : psicologosRaw.map((row) => ({
+            ...row,
+            plano_nome: null,
+            valor_mensalidade: null,
+            dia_vencimento: null,
+            status_assinatura: null,
+            trial_ate: null,
+          }))
+
       let colaboradores: unknown[] = []
       let auditLogs: unknown[] = []
+      let cobrancasAssinatura: unknown[] = []
 
       if (actorIsSuperAdmin) {
         const colabRes = await pool.query(
@@ -284,6 +313,33 @@ export async function executarAdminAction(params: {
            ORDER BY created_at DESC`,
         )
         colaboradores = colabRes.rows
+
+        const cobrancasRes = await pool.query(
+          `SELECT
+             c.id,
+             c.psicologo_id,
+             c.competencia,
+             c.descricao,
+             c.valor,
+             c.data_vencimento,
+             c.data_pagamento,
+             c.status,
+             c.forma_pagamento,
+             c.numero_recibo,
+             c.observacoes,
+             c.created_at,
+             p.nome AS psicologo_nome,
+             p.email AS psicologo_email,
+             p.crp AS psicologo_crp,
+             p.telefone AS psicologo_telefone,
+             p.clinica_nome AS psicologo_clinica,
+             p.plano_nome AS psicologo_plano
+           FROM public.cobrancas_assinatura c
+           JOIN public.psicologos p ON p.id = c.psicologo_id
+           ORDER BY c.competencia DESC, c.data_vencimento DESC, c.created_at DESC
+           LIMIT 300`,
+        )
+        cobrancasAssinatura = cobrancasRes.rows
 
         const logsRes = await pool.query(
           `SELECT id, actor_email, actor_role, acao, alvo_email, detalhes, created_at
@@ -314,6 +370,7 @@ export async function executarAdminAction(params: {
           },
           psicologos,
           colaboradores,
+          cobrancasAssinatura,
           auditLogs,
         },
       }
@@ -635,6 +692,385 @@ export async function executarAdminAction(params: {
     }
 
     // ------------------------------------------------------------------------
+    // 9. CONFIGURAR PLANO / ASSINATURA DO PSICÓLOGO — EXCLUSIVO SUPER ADMIN (KEVIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'configurar_assinatura_psicologo') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Controle financeiro SaaS exclusivo do Administrador Principal.' },
+        }
+      }
+
+      const targetId = asTrimmed(reqData.targetId, 80)
+      const planoNome = asTrimmed(reqData.plano_nome, 80) || 'Profissional'
+      const valorRaw = Number(reqData.valor_mensalidade)
+      const diaRaw = Number.parseInt(String(reqData.dia_vencimento ?? 10), 10)
+      const statusAssinatura = asTrimmed(reqData.status_assinatura, 20) || 'ativa'
+      const trialAte = asTrimmed(reqData.trial_ate, 20)
+
+      if (!targetId) {
+        return { status: 400, payload: { error: 'Informe o psicólogo.' } }
+      }
+      if (!Number.isFinite(valorRaw) || valorRaw < 0) {
+        return { status: 400, payload: { error: 'Valor de mensalidade inválido.' } }
+      }
+      if (!['trial', 'ativa', 'atrasada', 'cancelada', 'isenta'].includes(statusAssinatura)) {
+        return { status: 400, payload: { error: 'Status de assinatura inválido.' } }
+      }
+      const diaVencimento = Math.min(28, Math.max(1, Number.isFinite(diaRaw) ? diaRaw : 10))
+
+      const { rows: targetRows } = await pool.query<ActorRecord>(
+        `SELECT id, email, role FROM public.psicologos WHERE id = $1`,
+        [targetId],
+      )
+      const target = targetRows[0]
+      if (!target || target.role !== 'psicologo') {
+        return { status: 404, payload: { error: 'Psicólogo não encontrado.' } }
+      }
+
+      await pool.query(
+        `UPDATE public.psicologos
+         SET plano_nome = $1,
+             valor_mensalidade = $2,
+             dia_vencimento = $3,
+             status_assinatura = $4,
+             trial_ate = $5
+         WHERE id = $6`,
+        [planoNome, valorRaw, diaVencimento, statusAssinatura, trialAte || null, target.id],
+      )
+
+      await logAudit(
+        pool,
+        actor,
+        'configurar_assinatura_psicologo',
+        { id: target.id, email: target.email },
+        { plano_nome: planoNome, valor_mensalidade: valorRaw, dia_vencimento: diaVencimento, status_assinatura: statusAssinatura },
+      )
+
+      return { status: 200, payload: { ok: true } }
+    }
+
+    // ------------------------------------------------------------------------
+    // 10. GERAR MENSALIDADES DO MÊS EM LOTE — EXCLUSIVO SUPER ADMIN (KEVIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'gerar_cobrancas_mes') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Controle financeiro SaaS exclusivo do Administrador Principal.' },
+        }
+      }
+
+      const competencia = asTrimmed(reqData.competencia, 7)
+      if (!competencia || !/^\d{4}-\d{2}$/.test(competencia)) {
+        return { status: 400, payload: { error: 'Informe uma competência válida no formato AAAA-MM.' } }
+      }
+
+      const [yearStr, monthStr] = competencia.split('-')
+      const { rows: elegiveis } = await pool.query<{
+        id: string
+        nome: string
+        email: string
+        plano_nome: string
+        valor_mensalidade: number
+        dia_vencimento: number
+      }>(
+        `SELECT p.id, p.nome, p.email, p.plano_nome, p.valor_mensalidade::float8, p.dia_vencimento
+         FROM public.psicologos p
+         WHERE p.role = 'psicologo'
+           AND p.status_conta = 'ativo'
+           AND p.status_assinatura IN ('ativa', 'atrasada')
+           AND p.valor_mensalidade > 0
+           AND NOT EXISTS (
+             SELECT 1 FROM public.cobrancas_assinatura c
+             WHERE c.psicologo_id = p.id
+               AND c.competencia = $1
+               AND c.status <> 'cancelado'
+           )`,
+        [competencia],
+      )
+
+      if (elegiveis.length === 0) {
+        return {
+          status: 200,
+          payload: { ok: true, criadas: 0 },
+        }
+      }
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        for (const p of elegiveis) {
+          const day = String(Math.min(28, Math.max(1, p.dia_vencimento || 10))).padStart(2, '0')
+          const dueDate = `${yearStr}-${monthStr}-${day}`
+          const descricao = `Assinatura GimPsique — Plano ${p.plano_nome} (${monthStr}/${yearStr})`
+          await client.query(
+            `INSERT INTO public.cobrancas_assinatura
+               (psicologo_id, competencia, descricao, valor, data_vencimento, status, criado_por)
+             VALUES ($1, $2, $3, $4, $5::date, 'pendente', $6)`,
+            [p.id, competencia, descricao, p.valor_mensalidade, dueDate, actor.id],
+          )
+        }
+
+        await logAudit(
+          client,
+          actor,
+          'gerar_cobrancas_mes',
+          { id: null, email: null },
+          { competencia, criadas: elegiveis.length },
+        )
+        await client.query('COMMIT')
+        return { status: 200, payload: { ok: true, criadas: elegiveis.length } }
+      } catch (err) {
+        await client.query('ROLLBACK')
+        throw err
+      } finally {
+        client.release()
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 11. CRIAR COBRANÇA INDIVIDUAL — EXCLUSIVO SUPER ADMIN (KEVIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'criar_cobranca_assinatura') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Controle financeiro SaaS exclusivo do Administrador Principal.' },
+        }
+      }
+
+      const psicologoId = asTrimmed(reqData.psicologo_id, 80)
+      const competencia = asTrimmed(reqData.competencia, 7)
+      const descricao = asTrimmed(reqData.descricao, 200)
+      const valor = Number(reqData.valor)
+      const dataVencimento = asTrimmed(reqData.data_vencimento, 20)
+      const status = asTrimmed(reqData.status, 20) || 'pendente'
+      const formaPagamento = asTrimmed(reqData.forma_pagamento, 30)
+      const dataPagamento = asTrimmed(reqData.data_pagamento, 20)
+      const observacoes = asTrimmed(reqData.observacoes, 400)
+
+      if (!psicologoId || !competencia || !/^\d{4}-\d{2}$/.test(competencia) || !descricao || !dataVencimento) {
+        return { status: 400, payload: { error: 'Preencha psicólogo, competência, descrição e vencimento.' } }
+      }
+      if (!Number.isFinite(valor) || valor < 0) {
+        return { status: 400, payload: { error: 'Informe um valor válido.' } }
+      }
+      if (!['pendente', 'pago', 'atrasado', 'isento', 'cancelado'].includes(status)) {
+        return { status: 400, payload: { error: 'Status de cobrança inválido.' } }
+      }
+
+      const { rows: targetRows } = await pool.query<ActorRecord>(
+        `SELECT id, email, role FROM public.psicologos WHERE id = $1`,
+        [psicologoId],
+      )
+      const target = targetRows[0]
+      if (!target || target.role !== 'psicologo') {
+        return { status: 404, payload: { error: 'Psicólogo não encontrado.' } }
+      }
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        const numeroRecibo =
+          status === 'pago' ? await gerarNumeroRecibo(client, competencia) : null
+        const effectiveDataPag =
+          status === 'pago' ? dataPagamento || new Date().toISOString().slice(0, 10) : null
+
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO public.cobrancas_assinatura
+             (psicologo_id, competencia, descricao, valor, data_vencimento, data_pagamento, status, forma_pagamento, numero_recibo, observacoes, criado_por)
+           VALUES ($1, $2, $3, $4, $5::date, $6::date, $7, $8, $9, $10, $11)
+           RETURNING id`,
+          [
+            target.id,
+            competencia,
+            descricao,
+            valor,
+            dataVencimento,
+            effectiveDataPag,
+            status,
+            formaPagamento || null,
+            numeroRecibo,
+            observacoes,
+            actor.id,
+          ],
+        )
+
+        if (status === 'pago') {
+          await client.query(
+            `UPDATE public.psicologos SET status_assinatura = 'ativa' WHERE id = $1 AND status_assinatura IN ('trial', 'atrasada')`,
+            [target.id],
+          )
+        }
+
+        await logAudit(
+          client,
+          actor,
+          'criar_cobranca_assinatura',
+          { id: target.id, email: target.email },
+          { cobranca_id: inserted.rows[0].id, competencia, valor, status },
+        )
+        await client.query('COMMIT')
+        return { status: 201, payload: { ok: true, id: inserted.rows[0].id, numero_recibo: numeroRecibo } }
+      } catch (err) {
+        await client.query('ROLLBACK')
+        throw err
+      } finally {
+        client.release()
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 12. ATUALIZAR / DAR BAIXA EM COBRANÇA (gera recibo automático ao pagar)
+    // ------------------------------------------------------------------------
+    if (acao === 'atualizar_cobranca_assinatura') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Controle financeiro SaaS exclusivo do Administrador Principal.' },
+        }
+      }
+
+      const cobrancaId = asTrimmed(reqData.cobrancaId, 80)
+      if (!cobrancaId) {
+        return { status: 400, payload: { error: 'Informe a cobrança.' } }
+      }
+
+      const { rows: existingRows } = await pool.query<{
+        id: string
+        psicologo_id: string
+        competencia: string
+        status: string
+        numero_recibo: string | null
+        valor: number
+        forma_pagamento: string | null
+        data_pagamento: string | null
+        observacoes: string | null
+        psicologo_email: string
+      }>(
+        `SELECT c.*, p.email AS psicologo_email
+         FROM public.cobrancas_assinatura c
+         JOIN public.psicologos p ON p.id = c.psicologo_id
+         WHERE c.id = $1`,
+        [cobrancaId],
+      )
+      const current = existingRows[0]
+      if (!current) {
+        return { status: 404, payload: { error: 'Cobrança não encontrada.' } }
+      }
+
+      const novoStatus = asTrimmed(reqData.status, 20) || current.status
+      if (!['pendente', 'pago', 'atrasado', 'isento', 'cancelado'].includes(novoStatus)) {
+        return { status: 400, payload: { error: 'Status de cobrança inválido.' } }
+      }
+
+      const novoValor =
+        reqData.valor !== undefined && Number.isFinite(Number(reqData.valor))
+          ? Number(reqData.valor)
+          : current.valor
+      const novaForma =
+        reqData.forma_pagamento !== undefined
+          ? asTrimmed(reqData.forma_pagamento, 30)
+          : current.forma_pagamento
+      const novaObs =
+        reqData.observacoes !== undefined
+          ? asTrimmed(reqData.observacoes, 400)
+          : current.observacoes
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        const numeroRecibo =
+          novoStatus === 'pago'
+            ? current.numero_recibo || (await gerarNumeroRecibo(client, current.competencia))
+            : current.numero_recibo
+        const novaDataPag =
+          novoStatus === 'pago'
+            ? asTrimmed(reqData.data_pagamento, 20) ||
+              current.data_pagamento ||
+              new Date().toISOString().slice(0, 10)
+            : novoStatus === 'pendente' || novoStatus === 'atrasado'
+              ? null
+              : current.data_pagamento
+
+        await client.query(
+          `UPDATE public.cobrancas_assinatura
+           SET status = $1,
+               valor = $2,
+               forma_pagamento = $3,
+               data_pagamento = $4::date,
+               numero_recibo = $5,
+               observacoes = $6
+           WHERE id = $7`,
+          [novoStatus, novoValor, novaForma, novaDataPag, numeroRecibo, novaObs, current.id],
+        )
+
+        if (novoStatus === 'pago') {
+          await client.query(
+            `UPDATE public.psicologos SET status_assinatura = 'ativa' WHERE id = $1 AND status_assinatura IN ('trial', 'atrasada')`,
+            [current.psicologo_id],
+          )
+        } else if (novoStatus === 'atrasado') {
+          await client.query(
+            `UPDATE public.psicologos SET status_assinatura = 'atrasada' WHERE id = $1 AND status_assinatura = 'ativa'`,
+            [current.psicologo_id],
+          )
+        }
+
+        await logAudit(
+          client,
+          actor,
+          'atualizar_cobranca_assinatura',
+          { id: current.psicologo_id, email: current.psicologo_email },
+          { cobranca_id: current.id, status_novo: novoStatus, valor: novoValor, numero_recibo: numeroRecibo },
+        )
+        await client.query('COMMIT')
+        return { status: 200, payload: { ok: true, numero_recibo: numeroRecibo } }
+      } catch (err) {
+        await client.query('ROLLBACK')
+        throw err
+      } finally {
+        client.release()
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 13. EXCLUIR COBRANÇA — EXCLUSIVO SUPER ADMIN (KEVIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'excluir_cobranca_assinatura') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Controle financeiro SaaS exclusivo do Administrador Principal.' },
+        }
+      }
+
+      const cobrancaId = asTrimmed(reqData.cobrancaId, 80)
+      if (!cobrancaId) {
+        return { status: 400, payload: { error: 'Informe a cobrança.' } }
+      }
+
+      const { rows } = await pool.query<{ id: string; psicologo_id: string; competencia: string }>(
+        `DELETE FROM public.cobrancas_assinatura WHERE id = $1 RETURNING id, psicologo_id, competencia`,
+        [cobrancaId],
+      )
+      if (rows.length === 0) {
+        return { status: 404, payload: { error: 'Cobrança não encontrada.' } }
+      }
+
+      await logAudit(
+        pool,
+        actor,
+        'excluir_cobranca_assinatura',
+        { id: rows[0].psicologo_id, email: null },
+        { cobranca_id: rows[0].id, competencia: rows[0].competencia },
+      )
+      return { status: 200, payload: { ok: true } }
+    }
+
+    // ------------------------------------------------------------------------
     // 6. CRIAR COLABORADOR — EXCLUSIVO DO SUPER ADMIN (KEVIN)
     //    Colaboradores JAMAIS recebem role super_admin!
     // ------------------------------------------------------------------------
@@ -857,6 +1293,385 @@ export async function executarAdminAction(params: {
       } finally {
         client.release()
       }
+    }
+
+    // ------------------------------------------------------------------------
+    // 9. CONFIGURAR PLANO / ASSINATURA DO PSICÓLOGO — EXCLUSIVO SUPER ADMIN (KEVIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'configurar_assinatura_psicologo') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Controle financeiro SaaS exclusivo do Administrador Principal.' },
+        }
+      }
+
+      const targetId = asTrimmed(reqData.targetId, 80)
+      const planoNome = asTrimmed(reqData.plano_nome, 80) || 'Profissional'
+      const valorRaw = Number(reqData.valor_mensalidade)
+      const diaRaw = Number.parseInt(String(reqData.dia_vencimento ?? 10), 10)
+      const statusAssinatura = asTrimmed(reqData.status_assinatura, 20) || 'ativa'
+      const trialAte = asTrimmed(reqData.trial_ate, 20)
+
+      if (!targetId) {
+        return { status: 400, payload: { error: 'Informe o psicólogo.' } }
+      }
+      if (!Number.isFinite(valorRaw) || valorRaw < 0) {
+        return { status: 400, payload: { error: 'Valor de mensalidade inválido.' } }
+      }
+      if (!['trial', 'ativa', 'atrasada', 'cancelada', 'isenta'].includes(statusAssinatura)) {
+        return { status: 400, payload: { error: 'Status de assinatura inválido.' } }
+      }
+      const diaVencimento = Math.min(28, Math.max(1, Number.isFinite(diaRaw) ? diaRaw : 10))
+
+      const { rows: targetRows } = await pool.query<ActorRecord>(
+        `SELECT id, email, role FROM public.psicologos WHERE id = $1`,
+        [targetId],
+      )
+      const target = targetRows[0]
+      if (!target || target.role !== 'psicologo') {
+        return { status: 404, payload: { error: 'Psicólogo não encontrado.' } }
+      }
+
+      await pool.query(
+        `UPDATE public.psicologos
+         SET plano_nome = $1,
+             valor_mensalidade = $2,
+             dia_vencimento = $3,
+             status_assinatura = $4,
+             trial_ate = $5
+         WHERE id = $6`,
+        [planoNome, valorRaw, diaVencimento, statusAssinatura, trialAte || null, target.id],
+      )
+
+      await logAudit(
+        pool,
+        actor,
+        'configurar_assinatura_psicologo',
+        { id: target.id, email: target.email },
+        { plano_nome: planoNome, valor_mensalidade: valorRaw, dia_vencimento: diaVencimento, status_assinatura: statusAssinatura },
+      )
+
+      return { status: 200, payload: { ok: true } }
+    }
+
+    // ------------------------------------------------------------------------
+    // 10. GERAR MENSALIDADES DO MÊS EM LOTE — EXCLUSIVO SUPER ADMIN (KEVIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'gerar_cobrancas_mes') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Controle financeiro SaaS exclusivo do Administrador Principal.' },
+        }
+      }
+
+      const competencia = asTrimmed(reqData.competencia, 7)
+      if (!competencia || !/^\d{4}-\d{2}$/.test(competencia)) {
+        return { status: 400, payload: { error: 'Informe uma competência válida no formato AAAA-MM.' } }
+      }
+
+      const [yearStr, monthStr] = competencia.split('-')
+      const { rows: elegiveis } = await pool.query<{
+        id: string
+        nome: string
+        email: string
+        plano_nome: string
+        valor_mensalidade: number
+        dia_vencimento: number
+      }>(
+        `SELECT p.id, p.nome, p.email, p.plano_nome, p.valor_mensalidade::float8, p.dia_vencimento
+         FROM public.psicologos p
+         WHERE p.role = 'psicologo'
+           AND p.status_conta = 'ativo'
+           AND p.status_assinatura IN ('ativa', 'atrasada')
+           AND p.valor_mensalidade > 0
+           AND NOT EXISTS (
+             SELECT 1 FROM public.cobrancas_assinatura c
+             WHERE c.psicologo_id = p.id
+               AND c.competencia = $1
+               AND c.status <> 'cancelado'
+           )`,
+        [competencia],
+      )
+
+      if (elegiveis.length === 0) {
+        return {
+          status: 200,
+          payload: { ok: true, criadas: 0 },
+        }
+      }
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        for (const p of elegiveis) {
+          const day = String(Math.min(28, Math.max(1, p.dia_vencimento || 10))).padStart(2, '0')
+          const dueDate = `${yearStr}-${monthStr}-${day}`
+          const descricao = `Assinatura GimPsique — Plano ${p.plano_nome} (${monthStr}/${yearStr})`
+          await client.query(
+            `INSERT INTO public.cobrancas_assinatura
+               (psicologo_id, competencia, descricao, valor, data_vencimento, status, criado_por)
+             VALUES ($1, $2, $3, $4, $5::date, 'pendente', $6)`,
+            [p.id, competencia, descricao, p.valor_mensalidade, dueDate, actor.id],
+          )
+        }
+
+        await logAudit(
+          client,
+          actor,
+          'gerar_cobrancas_mes',
+          { id: null, email: null },
+          { competencia, criadas: elegiveis.length },
+        )
+        await client.query('COMMIT')
+        return { status: 200, payload: { ok: true, criadas: elegiveis.length } }
+      } catch (err) {
+        await client.query('ROLLBACK')
+        throw err
+      } finally {
+        client.release()
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 11. CRIAR COBRANÇA INDIVIDUAL — EXCLUSIVO SUPER ADMIN (KEVIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'criar_cobranca_assinatura') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Controle financeiro SaaS exclusivo do Administrador Principal.' },
+        }
+      }
+
+      const psicologoId = asTrimmed(reqData.psicologo_id, 80)
+      const competencia = asTrimmed(reqData.competencia, 7)
+      const descricao = asTrimmed(reqData.descricao, 200)
+      const valor = Number(reqData.valor)
+      const dataVencimento = asTrimmed(reqData.data_vencimento, 20)
+      const status = asTrimmed(reqData.status, 20) || 'pendente'
+      const formaPagamento = asTrimmed(reqData.forma_pagamento, 30)
+      const dataPagamento = asTrimmed(reqData.data_pagamento, 20)
+      const observacoes = asTrimmed(reqData.observacoes, 400)
+
+      if (!psicologoId || !competencia || !/^\d{4}-\d{2}$/.test(competencia) || !descricao || !dataVencimento) {
+        return { status: 400, payload: { error: 'Preencha psicólogo, competência, descrição e vencimento.' } }
+      }
+      if (!Number.isFinite(valor) || valor < 0) {
+        return { status: 400, payload: { error: 'Informe um valor válido.' } }
+      }
+      if (!['pendente', 'pago', 'atrasado', 'isento', 'cancelado'].includes(status)) {
+        return { status: 400, payload: { error: 'Status de cobrança inválido.' } }
+      }
+
+      const { rows: targetRows } = await pool.query<ActorRecord>(
+        `SELECT id, email, role FROM public.psicologos WHERE id = $1`,
+        [psicologoId],
+      )
+      const target = targetRows[0]
+      if (!target || target.role !== 'psicologo') {
+        return { status: 404, payload: { error: 'Psicólogo não encontrado.' } }
+      }
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        const numeroRecibo =
+          status === 'pago' ? await gerarNumeroRecibo(client, competencia) : null
+        const effectiveDataPag =
+          status === 'pago' ? dataPagamento || new Date().toISOString().slice(0, 10) : null
+
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO public.cobrancas_assinatura
+             (psicologo_id, competencia, descricao, valor, data_vencimento, data_pagamento, status, forma_pagamento, numero_recibo, observacoes, criado_por)
+           VALUES ($1, $2, $3, $4, $5::date, $6::date, $7, $8, $9, $10, $11)
+           RETURNING id`,
+          [
+            target.id,
+            competencia,
+            descricao,
+            valor,
+            dataVencimento,
+            effectiveDataPag,
+            status,
+            formaPagamento || null,
+            numeroRecibo,
+            observacoes,
+            actor.id,
+          ],
+        )
+
+        if (status === 'pago') {
+          await client.query(
+            `UPDATE public.psicologos SET status_assinatura = 'ativa' WHERE id = $1 AND status_assinatura IN ('trial', 'atrasada')`,
+            [target.id],
+          )
+        }
+
+        await logAudit(
+          client,
+          actor,
+          'criar_cobranca_assinatura',
+          { id: target.id, email: target.email },
+          { cobranca_id: inserted.rows[0].id, competencia, valor, status },
+        )
+        await client.query('COMMIT')
+        return { status: 201, payload: { ok: true, id: inserted.rows[0].id, numero_recibo: numeroRecibo } }
+      } catch (err) {
+        await client.query('ROLLBACK')
+        throw err
+      } finally {
+        client.release()
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 12. ATUALIZAR / DAR BAIXA EM COBRANÇA (gera recibo automático ao pagar)
+    // ------------------------------------------------------------------------
+    if (acao === 'atualizar_cobranca_assinatura') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Controle financeiro SaaS exclusivo do Administrador Principal.' },
+        }
+      }
+
+      const cobrancaId = asTrimmed(reqData.cobrancaId, 80)
+      if (!cobrancaId) {
+        return { status: 400, payload: { error: 'Informe a cobrança.' } }
+      }
+
+      const { rows: existingRows } = await pool.query<{
+        id: string
+        psicologo_id: string
+        competencia: string
+        status: string
+        numero_recibo: string | null
+        valor: number
+        forma_pagamento: string | null
+        data_pagamento: string | null
+        observacoes: string | null
+        psicologo_email: string
+      }>(
+        `SELECT c.*, p.email AS psicologo_email
+         FROM public.cobrancas_assinatura c
+         JOIN public.psicologos p ON p.id = c.psicologo_id
+         WHERE c.id = $1`,
+        [cobrancaId],
+      )
+      const current = existingRows[0]
+      if (!current) {
+        return { status: 404, payload: { error: 'Cobrança não encontrada.' } }
+      }
+
+      const novoStatus = asTrimmed(reqData.status, 20) || current.status
+      if (!['pendente', 'pago', 'atrasado', 'isento', 'cancelado'].includes(novoStatus)) {
+        return { status: 400, payload: { error: 'Status de cobrança inválido.' } }
+      }
+
+      const novoValor =
+        reqData.valor !== undefined && Number.isFinite(Number(reqData.valor))
+          ? Number(reqData.valor)
+          : current.valor
+      const novaForma =
+        reqData.forma_pagamento !== undefined
+          ? asTrimmed(reqData.forma_pagamento, 30)
+          : current.forma_pagamento
+      const novaObs =
+        reqData.observacoes !== undefined
+          ? asTrimmed(reqData.observacoes, 400)
+          : current.observacoes
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        const numeroRecibo =
+          novoStatus === 'pago'
+            ? current.numero_recibo || (await gerarNumeroRecibo(client, current.competencia))
+            : current.numero_recibo
+        const novaDataPag =
+          novoStatus === 'pago'
+            ? asTrimmed(reqData.data_pagamento, 20) ||
+              current.data_pagamento ||
+              new Date().toISOString().slice(0, 10)
+            : novoStatus === 'pendente' || novoStatus === 'atrasado'
+              ? null
+              : current.data_pagamento
+
+        await client.query(
+          `UPDATE public.cobrancas_assinatura
+           SET status = $1,
+               valor = $2,
+               forma_pagamento = $3,
+               data_pagamento = $4::date,
+               numero_recibo = $5,
+               observacoes = $6
+           WHERE id = $7`,
+          [novoStatus, novoValor, novaForma, novaDataPag, numeroRecibo, novaObs, current.id],
+        )
+
+        if (novoStatus === 'pago') {
+          await client.query(
+            `UPDATE public.psicologos SET status_assinatura = 'ativa' WHERE id = $1 AND status_assinatura IN ('trial', 'atrasada')`,
+            [current.psicologo_id],
+          )
+        } else if (novoStatus === 'atrasado') {
+          await client.query(
+            `UPDATE public.psicologos SET status_assinatura = 'atrasada' WHERE id = $1 AND status_assinatura = 'ativa'`,
+            [current.psicologo_id],
+          )
+        }
+
+        await logAudit(
+          client,
+          actor,
+          'atualizar_cobranca_assinatura',
+          { id: current.psicologo_id, email: current.psicologo_email },
+          { cobranca_id: current.id, status_novo: novoStatus, valor: novoValor, numero_recibo: numeroRecibo },
+        )
+        await client.query('COMMIT')
+        return { status: 200, payload: { ok: true, numero_recibo: numeroRecibo } }
+      } catch (err) {
+        await client.query('ROLLBACK')
+        throw err
+      } finally {
+        client.release()
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 13. EXCLUIR COBRANÇA — EXCLUSIVO SUPER ADMIN (KEVIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'excluir_cobranca_assinatura') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Controle financeiro SaaS exclusivo do Administrador Principal.' },
+        }
+      }
+
+      const cobrancaId = asTrimmed(reqData.cobrancaId, 80)
+      if (!cobrancaId) {
+        return { status: 400, payload: { error: 'Informe a cobrança.' } }
+      }
+
+      const { rows } = await pool.query<{ id: string; psicologo_id: string; competencia: string }>(
+        `DELETE FROM public.cobrancas_assinatura WHERE id = $1 RETURNING id, psicologo_id, competencia`,
+        [cobrancaId],
+      )
+      if (rows.length === 0) {
+        return { status: 404, payload: { error: 'Cobrança não encontrada.' } }
+      }
+
+      await logAudit(
+        pool,
+        actor,
+        'excluir_cobranca_assinatura',
+        { id: rows[0].psicologo_id, email: null },
+        { cobranca_id: rows[0].id, competencia: rows[0].competencia },
+      )
+      return { status: 200, payload: { ok: true } }
     }
 
     return { status: 400, payload: { error: `Ação administrativa inválida: ${acao}` } }

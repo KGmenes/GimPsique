@@ -10,6 +10,16 @@ export interface AdminActorInfo {
   permissoes: PermissoesColaborador
 }
 
+export type StatusAssinatura = 'trial' | 'ativa' | 'atrasada' | 'cancelada' | 'isenta'
+export type StatusCobrancaAssinatura = 'pendente' | 'pago' | 'atrasado' | 'isento' | 'cancelado'
+export type FormaPagamentoAssinatura =
+  | 'pix'
+  | 'cartao_credito'
+  | 'cartao_debito'
+  | 'boleto'
+  | 'transferencia'
+  | 'dinheiro'
+
 export interface AdminPsicologoRow {
   id: string
   auth_user_id: string
@@ -24,9 +34,35 @@ export interface AdminPsicologoRow {
   status_conta: StatusConta
   aprovado_em: string | null
   observacao_admin: string | null
+  plano_nome: string | null
+  valor_mensalidade: number | string | null
+  dia_vencimento: number | null
+  status_assinatura: StatusAssinatura | null
+  trial_ate: string | null
   created_at: string
   total_pacientes: number
   total_sessoes: number
+}
+
+export interface AdminCobrancaAssinaturaRow {
+  id: string
+  psicologo_id: string
+  competencia: string
+  descricao: string
+  valor: number | string
+  data_vencimento: string
+  data_pagamento: string | null
+  status: StatusCobrancaAssinatura
+  forma_pagamento: FormaPagamentoAssinatura | null
+  numero_recibo: string | null
+  observacoes: string | null
+  created_at: string
+  psicologo_nome: string
+  psicologo_email: string
+  psicologo_crp: string | null
+  psicologo_telefone: string | null
+  psicologo_clinica: string | null
+  psicologo_plano: string | null
 }
 
 export interface AdminColaboradorRow {
@@ -58,6 +94,7 @@ export interface AdminPainelResponse {
   actor: AdminActorInfo
   psicologos: AdminPsicologoRow[]
   colaboradores: AdminColaboradorRow[]
+  cobrancasAssinatura: AdminCobrancaAssinaturaRow[]
   auditLogs: AdminAuditLogRow[]
 }
 
@@ -171,5 +208,64 @@ export function removerColaborador(targetId: string) {
   return callAdminApi<{ ok: true }>({
     acao: 'remover_colaborador',
     targetId,
+  })
+}
+
+export function configurarAssinaturaPsicologo(params: {
+  targetId: string
+  plano_nome: string
+  valor_mensalidade: number
+  dia_vencimento: number
+  status_assinatura: StatusAssinatura
+  trial_ate?: string | null
+}) {
+  return callAdminApi<{ ok: true }>({
+    acao: 'configurar_assinatura_psicologo',
+    ...params,
+  })
+}
+
+export function gerarCobrancasMes(competencia: string) {
+  return callAdminApi<{ ok: true; criadas: number }>({
+    acao: 'gerar_cobrancas_mes',
+    competencia,
+  })
+}
+
+export function criarCobrancaAssinatura(params: {
+  psicologo_id: string
+  competencia: string
+  descricao: string
+  valor: number
+  data_vencimento: string
+  status: StatusCobrancaAssinatura
+  forma_pagamento?: FormaPagamentoAssinatura | ''
+  data_pagamento?: string
+  observacoes?: string
+}) {
+  return callAdminApi<{ ok: true; id: string; numero_recibo: string | null }>({
+    acao: 'criar_cobranca_assinatura',
+    ...params,
+  })
+}
+
+export function atualizarCobrancaAssinatura(params: {
+  cobrancaId: string
+  status?: StatusCobrancaAssinatura
+  valor?: number
+  forma_pagamento?: FormaPagamentoAssinatura | '' | null
+  data_pagamento?: string | null
+  observacoes?: string | null
+}) {
+  return callAdminApi<{ ok: true; numero_recibo: string | null }>({
+    acao: 'atualizar_cobranca_assinatura',
+    ...params,
+  })
+}
+
+export function excluirCobrancaAssinatura(cobrancaId: string) {
+  return callAdminApi<{ ok: true }>({
+    acao: 'excluir_cobranca_assinatura',
+    cobrancaId,
   })
 }

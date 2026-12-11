@@ -578,3 +578,165 @@ export function printDocumentoClinicoTexto(params: {
 
   openPrintDocument(tipoLabel, body, psicologo)
 }
+
+export function printReciboAssinaturaGimPsique(params: {
+  emissorNome: string
+  emissorEmail: string
+  emissorCidadeUf?: string | null
+  clienteNome: string
+  clienteEmail: string
+  clienteCrp?: string | null
+  clienteClinica?: string | null
+  planoNome?: string | null
+  competencia: string
+  descricao: string
+  valor: number
+  dataVencimento: string
+  dataPagamento?: string | null
+  formaPagamento?: string | null
+  numeroRecibo?: string | null
+  observacoes?: string | null
+}) {
+  const win = window.open('', '_blank', 'width=860,height=980')
+  if (!win) {
+    window.alert('Permita pop-ups no navegador para visualizar e imprimir o recibo em PDF.')
+    return
+  }
+
+  const [ano, mes] = params.competencia.split('-')
+  const competenciaLabel = mes && ano ? `${mes}/${ano}` : params.competencia
+  const formaLabel = params.formaPagamento
+    ? (formaPagamentoLabels[params.formaPagamento] ?? params.formaPagamento)
+    : 'Não informada'
+  const dataPagLabel = params.dataPagamento
+    ? formatShortDatePtBr(params.dataPagamento)
+    : formatShortDatePtBr(new Date().toISOString())
+  const dataVencLabel = formatShortDatePtBr(params.dataVencimento)
+  const reciboNum = params.numeroRecibo || `GIMP-${competenciaLabel.replace('/', '')}`
+  const cidadeUf = escapeHtml(params.emissorCidadeUf || 'Brasil')
+  const logoIconUrl = `${window.location.origin}/brand/logo-icon.png`
+
+  const todayFormatted = new Intl.DateTimeFormat('pt-BR', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date())
+
+  const html = `<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>Recibo ${escapeHtml(reciboNum)} — GimPsique</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 36px; font-family: 'Segoe UI', Inter, Arial, sans-serif; color: #0f172a; background: #f8fafc; }
+    .actions { max-width: 760px; margin: 0 auto 16px; display: flex; justify-content: flex-end; gap: 10px; }
+    .btn { background: #1d4ed8; color: #fff; border: none; border-radius: 10px; padding: 10px 18px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .btn:hover { background: #1e40af; }
+    .sheet { max-width: 760px; margin: 0 auto; background: #fff; border: 1px solid #dbeafe; border-radius: 16px; overflow: hidden; box-shadow: 0 12px 32px rgba(30, 58, 138, 0.08); }
+    .top-bar { height: 8px; background: linear-gradient(90deg, #1e3a8a, #1d4ed8, #2563eb); }
+    .header { padding: 26px 36px 20px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark { width: 46px; height: 46px; border-radius: 12px; overflow: hidden; flex-shrink: 0; }
+    .brand-mark img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .clinic-name { font-size: 17px; font-weight: 800; color: #1e3a8a; margin: 0; }
+    .prof-meta { font-size: 12px; color: #475569; margin: 4px 0 0; }
+    .doc-tag { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; font-size: 11px; font-weight: 700; padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
+    .content { padding: 30px 36px; line-height: 1.7; font-size: 14px; }
+    h1 { margin: 0 0 20px; font-size: 20px; color: #0f172a; text-align: center; }
+    .amount-box { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 14px; padding: 18px 22px; margin: 0 0 22px; display: flex; justify-content: space-between; align-items: center; }
+    .amount { font-size: 26px; font-weight: 800; color: #1d4ed8; margin: 2px 0 0; }
+    .paid-pill { background: #dcfce7; color: #166534; border: 1px solid #86efac; font-size: 12px; font-weight: 700; padding: 5px 12px; border-radius: 999px; }
+    .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px 20px; margin: 18px 0; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 24px; }
+    .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; margin: 0 0 2px; }
+    .value { font-size: 14px; font-weight: 600; color: #0f172a; margin: 0; }
+    .signature-block { margin-top: 48px; text-align: center; }
+    .date-line { font-size: 13px; color: #475569; margin-bottom: 40px; }
+    .sig-line { width: 280px; margin: 0 auto 8px; border-top: 1px solid #94a3b8; }
+    .sig-name { font-weight: 700; font-size: 14px; color: #0f172a; margin: 0; }
+    .sig-sub { font-size: 12px; color: #475569; margin: 2px 0 0; }
+    .footer-note { padding: 14px 36px; background: #f8fafc; border-top: 1px solid #e2e8f0; font-size: 11px; color: #64748b; display: flex; justify-content: space-between; }
+    @media print { body { padding: 0; background: #fff; } .actions { display: none; } .sheet { box-shadow: none; border: none; border-radius: 0; max-width: none; } }
+  </style>
+</head>
+<body>
+  <div class="actions">
+    <button class="btn" onclick="window.print()">Imprimir / Salvar em PDF</button>
+  </div>
+  <div class="sheet">
+    <div class="top-bar"></div>
+    <div class="header">
+      <div class="brand">
+        <div class="brand-mark"><img src="${logoIconUrl}" alt="GimPsique" /></div>
+        <div>
+          <p class="clinic-name">GimPsique — Plataforma de Gestão Clínica</p>
+          <p class="prof-meta">Administração: ${escapeHtml(params.emissorNome)} • ${escapeHtml(params.emissorEmail)}</p>
+        </div>
+      </div>
+      <span class="doc-tag">Recibo Nº ${escapeHtml(reciboNum)}</span>
+    </div>
+    <div class="content">
+      <h1>RECIBO DE ASSINATURA DE SOFTWARE</h1>
+      <div class="amount-box">
+        <div>
+          <p class="label">Valor Recebido</p>
+          <p class="amount">${escapeHtml(formatCurrency(params.valor))}</p>
+        </div>
+        <span class="paid-pill">PAGO • ${escapeHtml(dataPagLabel)}</span>
+      </div>
+      <p>
+        Recebemos de <strong>${escapeHtml(params.clienteNome)}</strong>${
+          params.clienteCrp ? ` (CRP ${escapeHtml(params.clienteCrp)})` : ''
+        }, e-mail <strong>${escapeHtml(params.clienteEmail)}</strong>, a importância de
+        <strong>${escapeHtml(formatCurrency(params.valor))}</strong>, referente a
+        <strong>${escapeHtml(params.descricao)}</strong> — competência <strong>${escapeHtml(competenciaLabel)}</strong>.
+      </p>
+      <div class="box">
+        <div class="grid">
+          <div>
+            <p class="label">Contratante / Psicólogo(a)</p>
+            <p class="value">${escapeHtml(params.clienteNome)}</p>
+          </div>
+          <div>
+            <p class="label">Plano Contratado</p>
+            <p class="value">${escapeHtml(params.planoNome || 'Profissional')}</p>
+          </div>
+          <div>
+            <p class="label">Clínica / Consultório</p>
+            <p class="value">${escapeHtml(params.clienteClinica || 'Consultório Particular')}</p>
+          </div>
+          <div>
+            <p class="label">Competência / Vencimento</p>
+            <p class="value">${escapeHtml(competenciaLabel)} • Venc. ${escapeHtml(dataVencLabel)}</p>
+          </div>
+          <div>
+            <p class="label">Forma de Pagamento</p>
+            <p class="value">${escapeHtml(formaLabel)}</p>
+          </div>
+          <div>
+            <p class="label">Data do Pagamento</p>
+            <p class="value">${escapeHtml(dataPagLabel)}</p>
+          </div>
+        </div>
+      </div>
+      ${params.observacoes ? `<p style="font-size:12px;color:#475569;"><strong>Observações:</strong> ${escapeHtml(params.observacoes)}</p>` : ''}
+      <div class="signature-block">
+        <p class="date-line">${cidadeUf}, ${todayFormatted}.</p>
+        <div class="sig-line"></div>
+        <p class="sig-name">${escapeHtml(params.emissorNome)}</p>
+        <p class="sig-sub">GimPsique — Administração & Licenciamento de Software</p>
+      </div>
+    </div>
+    <div class="footer-note">
+      <span>Recibo oficial emitido pelo sistema GimPsique</span>
+      <span>Nº ${escapeHtml(reciboNum)}</span>
+    </div>
+  </div>
+</body>
+</html>`
+
+  win.document.open()
+  win.document.write(html)
+  win.document.close()
+}

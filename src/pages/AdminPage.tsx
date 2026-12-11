@@ -19,8 +19,10 @@ import {
   UserPlus,
   Users,
   UserX,
+  Wallet,
   X,
 } from 'lucide-react'
+import { FinanceiroSaasSection } from '@/components/admin/FinanceiroSaasSection'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -43,6 +45,7 @@ import {
   resetarSenhaUsuario,
   type AdminActorInfo,
   type AdminAuditLogRow,
+  type AdminCobrancaAssinaturaRow,
   type AdminColaboradorRow,
   type AdminPsicologoRow,
 } from '@/lib/adminApi'
@@ -53,7 +56,7 @@ import {
   type StatusConta,
 } from '@/types/database'
 
-type AdminTab = 'psicologos' | 'colaboradores' | 'auditoria'
+type AdminTab = 'psicologos' | 'financeiro_saas' | 'colaboradores' | 'auditoria'
 type StatusFilter = 'todos' | StatusConta
 
 const statusLabels: Record<
@@ -75,6 +78,11 @@ const auditActionLabels: Record<string, string> = {
   criar_colaborador: 'Cadastrou colaborador',
   atualizar_colaborador: 'Atualizou colaborador',
   remover_colaborador: 'Removeu colaborador',
+  configurar_assinatura_psicologo: 'Configurou plano/assinatura',
+  gerar_cobrancas_mes: 'Gerou mensalidades do mês',
+  criar_cobranca_assinatura: 'Criou cobrança SaaS',
+  atualizar_cobranca_assinatura: 'Atualizou cobrança / recibo SaaS',
+  excluir_cobranca_assinatura: 'Excluiu cobrança SaaS',
 }
 
 export function AdminPage() {
@@ -86,6 +94,7 @@ export function AdminPage() {
   const [actor, setActor] = useState<AdminActorInfo | null>(null)
   const [psicologos, setPsicologos] = useState<AdminPsicologoRow[]>([])
   const [colaboradores, setColaboradores] = useState<AdminColaboradorRow[]>([])
+  const [cobrancasAssinatura, setCobrancasAssinatura] = useState<AdminCobrancaAssinaturaRow[]>([])
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogRow[]>([])
 
   const [activeTab, setActiveTab] = useState<AdminTab>('psicologos')
@@ -136,6 +145,7 @@ export function AdminPage() {
       setActor(data.actor)
       setPsicologos(data.psicologos)
       setColaboradores(data.colaboradores)
+      setCobrancasAssinatura(data.cobrancasAssinatura ?? [])
       setAuditLogs(data.auditLogs)
     } catch (err) {
       setError(
@@ -555,6 +565,20 @@ export function AdminPage() {
           <>
             <button
               type="button"
+              onClick={() => setActiveTab('financeiro_saas')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+                activeTab === 'financeiro_saas'
+                  ? 'bg-blue-700 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-800',
+              )}
+            >
+              <Wallet className="h-4 w-4" />
+              Financeiro SaaS & Recibos
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('colaboradores')}
               className={cn(
                 'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
@@ -583,6 +607,15 @@ export function AdminPage() {
           </>
         )}
       </div>
+
+      {/* ABA EXCLUSIVA SUPER ADMIN: FINANCEIRO SAAS & RECIBOS */}
+      {activeTab === 'financeiro_saas' && isSuperAdmin && (
+        <FinanceiroSaasSection
+          psicologos={psicologos}
+          cobrancas={cobrancasAssinatura}
+          onUpdated={loadPainel}
+        />
+      )}
 
       {/* ABA 1: PSICÓLOGOS */}
       {activeTab === 'psicologos' && (
