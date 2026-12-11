@@ -14,7 +14,7 @@ import { enviarMensagemThami, type ThamiMessage } from '@/lib/suporteThami'
 import { cn } from '@/lib/utils'
 
 const STORAGE_KEY = 'gimpsique:thami-chat-v1'
-const THAMI_AVATAR_URL = '/brand/thami-avatar.jpg'
+const THAMI_AVATAR_URL = '/brand/thami-avatar.png'
 
 interface ThamiSupportChatProps {
   pageTitle: string
@@ -140,14 +140,26 @@ function FormattedMessageText({ text, isUser }: { text: string; isUser: boolean 
   )
 }
 
-function ThamiAvatar({ size = 'md', className }: { size?: 'sm' | 'md' | 'lg'; className?: string }) {
+function ThamiAvatar({
+  size = 'md',
+  className,
+}: {
+  size?: 'sm' | 'md' | 'lg' | 'xl'
+  className?: string
+}) {
   const sizeClass =
-    size === 'sm' ? 'h-7 w-7' : size === 'lg' ? 'h-11 w-11' : 'h-9 w-9'
+    size === 'sm'
+      ? 'h-9 w-9'
+      : size === 'lg'
+        ? 'h-12 w-12'
+        : size === 'xl'
+          ? 'h-14 w-14'
+          : 'h-10 w-10'
 
   return (
     <div
       className={cn(
-        'relative shrink-0 overflow-hidden rounded-full bg-sky-100 ring-2 ring-white shadow-xs',
+        'relative shrink-0 overflow-hidden rounded-full bg-sky-100 ring-2 ring-white shadow-sm',
         sizeClass,
         className,
       )}
@@ -155,7 +167,10 @@ function ThamiAvatar({ size = 'md', className }: { size?: 'sm' | 'md' | 'lg'; cl
       <img
         src={THAMI_AVATAR_URL}
         alt="Thami — Suporte GimPsique"
-        className="h-full w-full object-cover object-center scale-110"
+        width={512}
+        height={512}
+        decoding="async"
+        className="h-full w-full object-cover object-center"
       />
     </div>
   )
@@ -475,17 +490,17 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
         aria-expanded={isOpen}
         aria-label={isOpen ? 'Fechar suporte com a Thami' : 'Abrir suporte com a Thami'}
         className={cn(
-          'group flex items-center gap-2.5 rounded-full border p-1.5 sm:pr-4 shadow-lg transition-all duration-200 cursor-pointer',
+          'group flex items-center gap-3 rounded-full border p-1.5 sm:pr-5 shadow-lg transition-all duration-200 cursor-pointer',
           isOpen
             ? 'border-blue-300 bg-blue-900 text-white shadow-blue-900/25'
             : 'border-blue-200/90 bg-white text-slate-800 shadow-blue-900/15 hover:border-blue-400 hover:shadow-xl hover:-translate-y-0.5',
         )}
       >
         <div className="relative">
-          <ThamiAvatar size="lg" className={cn(isOpen ? 'ring-white/80' : 'ring-blue-100')} />
-          <span className="absolute bottom-0 right-0 flex h-3 w-3">
+          <ThamiAvatar size="xl" className={cn(isOpen ? 'ring-white/90' : 'ring-blue-100')} />
+          <span className="absolute bottom-0.5 right-0.5 flex h-3.5 w-3.5">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-            <span className="relative inline-flex h-3 w-3 rounded-full border-2 border-white bg-emerald-500" />
+            <span className="relative inline-flex h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-500" />
           </span>
         </div>
         <div className="hidden sm:block text-left pr-0.5">
