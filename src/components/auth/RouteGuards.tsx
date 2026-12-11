@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Navigate, Outlet } from 'react-router-dom'
 import { Clock, Loader2, LogOut, RefreshCw, ShieldAlert } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
@@ -101,6 +101,33 @@ function AccountStatusGate({
 }
 
 const SUPER_ADMIN_EMAIL = 'gimeneskevin@gmail.com'
+
+export function RootHomeGate({ publicElement }: { publicElement: ReactNode }) {
+  const { user, psicologo, loading, refreshProfile, signOut } = useAuth()
+
+  if (loading) return <FullPageLoader />
+  if (!user) return <>{publicElement}</>
+
+  const normalizedEmail = (psicologo?.email || user.email || '').trim().toLowerCase()
+  const isOwner = normalizedEmail === SUPER_ADMIN_EMAIL || psicologo?.role === 'super_admin'
+
+  if (
+    !isOwner &&
+    psicologo &&
+    (psicologo.status_conta === 'pendente' || psicologo.status_conta === 'bloqueado')
+  ) {
+    return (
+      <AccountStatusGate
+        status={psicologo.status_conta}
+        email={psicologo.email || user.email}
+        onRefresh={refreshProfile}
+        onSignOut={signOut}
+      />
+    )
+  }
+
+  return <Outlet />
+}
 
 export function PrivateRoute() {
   const { user, psicologo, loading, refreshProfile, signOut } = useAuth()

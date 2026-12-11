@@ -59,3 +59,119 @@
 .privacy-blur:hover {
   filter: blur(2px);
 }
+
+
+/* ============================================================================
+   Landing Page — Lightweight Motion (respects prefers-reduced-motion)
+   ============================================================================ */
+@keyframes gpGradientShift {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+@keyframes gpFloatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes gpOrbDrift {
+  0%, 100% {
+    transform: translate(0px, 0px) scale(1);
+  }
+  50% {
+    transform: translate(18px, -14px) scale(1.06);
+  }
+}
+
+@keyframes gpFadeUpIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes gpWordSwap {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.gp-hero-animated {
+  background: linear-gradient(125deg, #0f1f4b 0%, #172554 35%, #1e3a8a 70%, #1d4ed8 100%);
+  background-size: 220% 220%;
+  animation: gpGradientShift 16s ease-in-out infinite;
+}
+
+.gp-orb-1 {
+  animation: gpOrbDrift 18s ease-in-out infinite;
+}
+
+.gp-orb-2 {
+  animation: gpOrbDrift 22s ease-in-out infinite reverse;
+}
+
+.gp-float {
+  animation: gpFloatSlow 5.2s ease-in-out infinite;
+}
+
+.gp-float-delayed {
+  animation: gpFloatSlow 6s ease-in-out 1.4s infinite;
+}
+
+.gp-fade-up {
+  animation: gpFadeUpIn 550ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gp-word-swap {
+  display: inline-block;
+  animation: gpWordSwap 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gp-reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 550ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 550ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gp-reveal-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .gp-hero-animated,
+  .gp-orb-1,
+  .gp-orb-2,
+  .gp-float,
+  .gp-float-delayed,
+  .gp-fade-up,
+  .gp-word-swap {
+    animation: none !important;
+  }
+  .gp-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}

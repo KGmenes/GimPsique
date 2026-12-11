@@ -1,0 +1,31 @@
+/**
+ * Configurações comerciais e de contato da página inicial do GimPsique.
+ * Altere preço, período de teste ou WhatsApp em um único lugar.
+ */
+export const SITE_CONFIG = {
+  brandName: 'GimPsique',
+  planName: 'Plano único',
+  planPriceBrl: 49,
+  trialDays: 14,
+  supportWhatsAppNumber: '5511917115620',
+  supportWhatsAppDisplay: '(11) 91711-5620',
+  supportWhatsAppMessage: 'Olá! Quero saber mais sobre o GimPsique.',
+  // Controle de selos "Em breve" para funcionalidades ainda em desenvolvimento
+  featuresStatus: {
+    receitaSaudeReady: false,
+    agendamentoOnlineReady: false,
+  },
+} as const
+
+export function formatPlanPriceBrl(value: number): string {
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+    minimumFractionDigits: 2,
+  }).format(value)
+}
+
+export function getSupportWhatsAppUrl(customMessage?: string): string {
+  const msg = customMessage ?? SITE_CONFIG.supportWhatsAppMessage
+  return `https://wa.me/${SITE_CONFIG.supportWhatsAppNumber}?text=${encodeURIComponent(msg)}`
+}
