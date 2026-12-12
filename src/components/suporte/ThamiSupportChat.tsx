@@ -317,12 +317,12 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
   }
 
   return (
-    <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end">
+    <div className="fixed bottom-3 right-3 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end">
       {/* Janela do Chat da Thami */}
       {isOpen && (
         <section
           aria-label="Chat de suporte com a Thami"
-          className="mb-3 flex h-[min(580px,calc(100vh-6.5rem))] w-[min(390px,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border border-blue-200/80 bg-white shadow-2xl shadow-blue-950/20"
+          className="mb-2.5 flex h-[min(560px,calc(100dvh-5.5rem))] w-[min(390px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-3xl border border-blue-200/80 bg-white shadow-2xl shadow-blue-950/20"
         >
           {/* Cabeçalho */}
           <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-blue-950 via-blue-800 to-blue-700 px-4 py-3.5 text-white">
@@ -490,17 +490,23 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
         aria-expanded={isOpen}
         aria-label={isOpen ? 'Fechar suporte com a Thami' : 'Abrir suporte com a Thami'}
         className={cn(
-          'group flex items-center gap-3 rounded-full border p-1.5 sm:pr-5 shadow-lg transition-all duration-200 cursor-pointer',
+          'group flex items-center gap-2.5 sm:gap-3 rounded-full border p-1 sm:p-1.5 sm:pr-5 shadow-lg transition-all duration-200 cursor-pointer',
           isOpen
             ? 'border-blue-300 bg-blue-900 text-white shadow-blue-900/25'
             : 'border-blue-200/90 bg-white text-slate-800 shadow-blue-900/15 hover:border-blue-400 hover:shadow-xl hover:-translate-y-0.5',
         )}
       >
         <div className="relative">
-          <ThamiAvatar size="xl" className={cn(isOpen ? 'ring-white/90' : 'ring-blue-100')} />
-          <span className="absolute bottom-0.5 right-0.5 flex h-3.5 w-3.5">
+          <ThamiAvatar
+            size="lg"
+            className={cn(
+              'h-11 w-11 sm:h-14 sm:w-14',
+              isOpen ? 'ring-white/90' : 'ring-blue-100',
+            )}
+          />
+          <span className="absolute bottom-0 right-0 flex h-3 w-3 sm:h-3.5 sm:w-3.5">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-            <span className="relative inline-flex h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-500" />
+            <span className="relative inline-flex h-3 w-3 sm:h-3.5 sm:w-3.5 rounded-full border-2 border-white bg-emerald-500" />
           </span>
         </div>
         <div className="hidden sm:block text-left pr-0.5">

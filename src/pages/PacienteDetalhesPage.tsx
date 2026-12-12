@@ -70,6 +70,12 @@ export function PacienteDetalhesPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editingSessao, setEditingSessao] = useState<Sessao | null>(null)
 
+  // Modal de confirmação ao inativar paciente com sessões futuras
+  const [pendingInactivation, setPendingInactivation] = useState<{
+    payload: PacienteFormPayload
+    futureSessions: Sessao[]
+  } | null>(null)
+
   const loadAll = useCallback(async () => {
     if (!id) return
     setLoading(true)
@@ -110,7 +116,10 @@ export function PacienteDetalhesPage() {
     void loadAll()
   }, [loadAll])
 
-  async function handleUpdatePaciente(payload: PacienteFormPayload) {
+  async function applyPacienteUpdate(
+    payload: PacienteFormPayload,
+    cancelFutureSessionIds: string[] = [],
+  ) {
     if (!paciente) return
     setSaving(true)
     setError(null)
@@ -128,13 +137,55 @@ export function PacienteDetalhesPage() {
         throw new Error(updateError?.message || 'Não foi possível atualizar o cadastro.')
       }
 
+      if (cancelFutureSessionIds.length > 0) {
+        const { error: cancelErr } = await neon
+          .from('sessoes')
+          .update({ status: 'cancelada', cobrar_falta: false })
+          .in('id', cancelFutureSessionIds)
+
+        if (cancelErr) {
+          throw new Error(
+            `Paciente inativado, mas houve erro ao cancelar as sessões futuras: ${cancelErr.message}`,
+          )
+        }
+      }
+
       setPaciente(data as Paciente)
-      setSuccessMessage('Alterações salvas com sucesso!')
+      setPendingInactivation(null)
+      if (cancelFutureSessionIds.length > 0) {
+        const count = cancelFutureSessionIds.length
+        setSuccessMessage(
+          `Paciente inativado e ${count} ${
+            count === 1 ? 'sessão futura cancelada' : 'sessões futuras canceladas'
+          } (valores a receber removidos). O histórico anterior foi preservado.`,
+        )
+        await loadAll()
+      } else {
+        setSuccessMessage('Alterações salvas com sucesso!')
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao atualizar dados do paciente.')
     } finally {
       setSaving(false)
     }
+  }
+
+  async function handleUpdatePaciente(payload: PacienteFormPayload) {
+    if (!paciente) return
+
+    // Ao inativar um paciente que possui sessões futuras agendadas, pergunta o que fazer
+    if (paciente.status !== 'inativo' && payload.status === 'inativo') {
+      const nowMs = Date.now()
+      const futureSessions = sessoes.filter(
+        (s) => s.status === 'agendada' && new Date(s.data_hora).getTime() >= nowMs,
+      )
+      if (futureSessions.length > 0) {
+        setPendingInactivation({ payload, futureSessions })
+        return
+      }
+    }
+
+    await applyPacienteUpdate(payload)
   }
 
   async function handleMarcarPago(sessao: Sessao) {
@@ -276,7 +327,9 @@ export function PacienteDetalhesPage() {
                   <Badge tone={statusInfo.tone}>{statusInfo.label}</Badge>
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-slate-500">
-                  {!privacyMode && age !== null && <span>{age} anos</span>}
+                  {!privacyMode && age !== null && (
+                    <span className="whitespace-nowrap">{`${age} ${age === 1 ? 'ano' : 'anos'}`}</span>
+                  )}
                   {paciente.profissao && (
                     <span className={cn(privacyMode && 'text-slate-400 italic select-none')}>
                       {maskClinicalText(privacyMode, paciente.profissao, 'Profissão oculta')}
@@ -415,6 +468,73 @@ export function PacienteDetalhesPage() {
           sessoes={sessoes}
           onMarcarPago={handleMarcarPago}
         />
+      )}
+
+      {/* Modal de confirmação: Inativar paciente com sessões futuras */}
+      {pendingInactivation && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-lg overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+            <div className="border-b border-amber-100 bg-amber-50/80 px-6 py-4 flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-display text-base font-bold text-slate-900">
+                  Inativar paciente com sessões futuras
+                </h3>
+                <p className="text-xs text-slate-600">
+                  Escolha o que fazer com a Agenda e os valores a receber
+                </p>
+              </div>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-sm leading-relaxed text-slate-700">
+                Este paciente tem{' '}
+                <strong>
+                  {pendingInactivation.futureSessions.length}{' '}
+                  {pendingInactivation.futureSessions.length === 1
+                    ? 'sessão futura agendada'
+                    : 'sessões futuras agendadas'}
+                </strong>
+                . Cancelar essas sessões e remover os valores a receber do Financeiro?
+              </p>
+              <p className="text-xs text-slate-500">
+                Sessões passadas, evoluções de prontuário e pagamentos já realizados permanecem
+                guardados no histórico.
+              </p>
+              <div className="flex flex-col gap-2 pt-2">
+                <Button
+                  type="button"
+                  disabled={saving}
+                  onClick={() =>
+                    void applyPacienteUpdate(
+                      pendingInactivation.payload,
+                      pendingInactivation.futureSessions.map((s) => s.id),
+                    )
+                  }
+                >
+                  Cancelar sessões futuras e inativar
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={saving}
+                  onClick={() => void applyPacienteUpdate(pendingInactivation.payload, [])}
+                >
+                  Apenas inativar (manter sessões futuras)
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={saving}
+                  onClick={() => setPendingInactivation(null)}
+                >
+                  Voltar sem alterar
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Modal de Nova / Editar Sessão */}

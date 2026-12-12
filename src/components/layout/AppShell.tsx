@@ -280,12 +280,12 @@ export function AppShell() {
 
       {/* Main content area */}
       <div className="lg:pl-64 flex min-h-screen flex-col">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/90 px-4 sm:px-6 lg:px-8 backdrop-blur-md">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 sm:gap-4 border-b border-slate-200/80 bg-white/90 px-3 sm:px-6 lg:px-8 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 lg:hidden cursor-pointer"
+              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 lg:hidden cursor-pointer shrink-0"
               aria-label="Abrir menu"
             >
               <Menu className="h-5 w-5" />
@@ -294,14 +294,14 @@ export function AppShell() {
               <GimPsiqueLogo variant="icon" size="sm" />
             </Link>
             <div className="min-w-0">
-              <h1 className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">
+              <h1 className="font-display text-sm sm:text-lg font-bold tracking-tight text-slate-900 truncate">
                 {pageMeta.title}
               </h1>
               <p className="hidden sm:block text-xs text-slate-500 truncate">{pageMeta.subtitle}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <Button
               variant={privacyMode ? 'secondary' : 'outline'}
               size="sm"
@@ -333,7 +333,7 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-8">
+        <main className="flex-1 px-3 py-5 pb-28 sm:px-6 sm:py-6 sm:pb-24 lg:px-8">
           <div className="mx-auto max-w-7xl">
             <Outlet />
           </div>

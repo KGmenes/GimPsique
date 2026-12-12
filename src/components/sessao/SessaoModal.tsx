@@ -32,11 +32,16 @@ import {
   formatDateBrInput,
   formatDateTimeBrInput,
   formatShortDatePtBr,
+  formatTimeBrInput,
   formatTimePtBr,
+  formatTimeShortcut,
   isoDateTimeToBr,
   isoDateToBr,
+  MAX_SESSION_VALUE,
   parseDateBrToIso,
   parseDateTimeBrToDate,
+  parseTimeBr,
+  validateMonetaryValue,
 } from '@/lib/utils'
 import {
   EMOCOES_OPTIONS,
@@ -70,6 +75,35 @@ function addDays(date: Date, days: number): Date {
   return next
 }
 
+function buildLocalDateFromParts(dataText: string, horaText: string): Date | null {
+  const isoDate = parseDateBrToIso(dataText)
+  const time = parseTimeBr(horaText)
+  if (!isoDate || !time) return null
+  const [y, m, d] = isoDate.split('-').map((v) => Number.parseInt(v, 10))
+  const parsed = new Date(y, m - 1, d, time.hour, time.minute, 0, 0)
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== y ||
+    parsed.getMonth() !== m - 1 ||
+    parsed.getDate() !== d ||
+    parsed.getHours() !== time.hour ||
+    parsed.getMinutes() !== time.minute
+  ) {
+    return null
+  }
+  return parsed
+}
+
+function formatDatePartFromDate(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`
+}
+
+function formatTimePartFromDate(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 interface ConflictDetail {
   dateLabel: string
   timeLabel: string
@@ -94,7 +128,8 @@ export function SessaoModal({
   const isEditing = Boolean(sessaoInicial)
 
   const [pacienteId, setPacienteId] = useState('')
-  const [dataHora, setDataHora] = useState('')
+  const [dataText, setDataText] = useState('')
+  const [horaText, setHoraText] = useState('')
   const [duracaoMinutos, setDuracaoMinutos] = useState('50')
   const [modalidade, setModalidade] = useState<ModalidadeSessao>('online')
   const [linkTeleconsulta, setLinkTeleconsulta] = useState('')
@@ -128,6 +163,11 @@ export function SessaoModal({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [conflictDetails, setConflictDetails] = useState<ConflictDetail[] | null>(null)
+  const [extremeDateWarning, setExtremeDateWarning] = useState<{
+    kind: 'past' | 'far_future'
+    dateLabel: string
+  } | null>(null)
+  const [zeroValueWarningOpen, setZeroValueWarningOpen] = useState(false)
   const [aiStructuring, setAiStructuring] = useState(false)
   const [aiNotice, setAiNotice] = useState<string | null>(null)
   const [aiError, setAiError] = useState<string | null>(null)
@@ -137,6 +177,11 @@ export function SessaoModal({
   const initKey = open
     ? `${sessaoInicial?.id ?? 'new'}|${pacienteFixo?.id ?? ''}|${defaultDateIso ?? ''}|${allowRecurrence ? '1' : '0'}`
     : null
+
+  const selectablePacientes = useMemo(() => {
+    if (isEditing) return pacientes
+    return pacientes.filter((p) => p.status !== 'inativo')
+  }, [isEditing, pacientes])
 
   useEffect(() => {
     if (!open || !initKey) {
@@ -150,13 +195,17 @@ export function SessaoModal({
 
     setError(null)
     setConflictDetails(null)
+    setExtremeDateWarning(null)
+    setZeroValueWarningOpen(false)
     setConfirmDeleteOpen(false)
     setAiNotice(null)
     setAiError(null)
 
     if (sessaoInicial) {
+      const existingDate = new Date(sessaoInicial.data_hora)
       setPacienteId(sessaoInicial.paciente_id)
-      setDataHora(isoDateTimeToBr(sessaoInicial.data_hora))
+      setDataText(Number.isNaN(existingDate.getTime()) ? '' : formatDatePartFromDate(existingDate))
+      setHoraText(Number.isNaN(existingDate.getTime()) ? '' : formatTimePartFromDate(existingDate))
       setDuracaoMinutos(String(sessaoInicial.duracao_minutos ?? 50))
       setModalidade(sessaoInicial.modalidade)
       setLinkTeleconsulta(sessaoInicial.link_teleconsulta ?? '')
@@ -180,10 +229,12 @@ export function SessaoModal({
       return
     }
 
-    const selectedPatient = pacienteFixo ?? pacientes[0]
+    const activeFirst = pacientes.find((p) => p.status !== 'inativo') ?? pacientes[0]
+    const selectedPatient = pacienteFixo ?? activeFirst
     const initialDate = defaultDateIso ? new Date(defaultDateIso) : new Date()
     setPacienteId(selectedPatient?.id ?? '')
-    setDataHora(isoDateTimeToBr(initialDate))
+    setDataText(formatDatePartFromDate(initialDate))
+    setHoraText(formatTimePartFromDate(initialDate))
     setDuracaoMinutos(String(psicologo?.duracao_sessao_padrao ?? 50))
     setModalidade(
       selectedPatient?.modalidade_preferida === 'presencial' ? 'presencial' : 'online',
@@ -212,10 +263,15 @@ export function SessaoModal({
     setDataPagamento('')
   }, [open, initKey, sessaoInicial, pacienteFixo, pacientes, defaultDateIso, psicologo, allowRecurrence])
 
-  // Limpa aviso de conflito sempre que o horário/duração/recorrência mudar
+  // Limpa avisos de confirmação sempre que os campos correspondentes mudarem
   useEffect(() => {
     setConflictDetails(null)
-  }, [dataHora, duracaoMinutos, recorrente, recorrenciaModo, quantidadeSessoes, repetirAte, status])
+    setExtremeDateWarning(null)
+  }, [dataText, horaText, duracaoMinutos, recorrente, recorrenciaModo, quantidadeSessoes, repetirAte, status])
+
+  useEffect(() => {
+    setZeroValueWarningOpen(false)
+  }, [valor, statusPagamento, status])
 
   const selectedPatientForDisplay = useMemo(() => {
     if (pacienteFixo) return pacienteFixo
@@ -223,8 +279,8 @@ export function SessaoModal({
   }, [pacienteFixo, pacientes, pacienteId])
 
   const recurrenceDates = useMemo(() => {
-    if (!allowRecurrence || isEditing || !recorrente || !dataHora) return [] as Date[]
-    const base = parseDateTimeBrToDate(dataHora)
+    if (!allowRecurrence || isEditing || !recorrente) return [] as Date[]
+    const base = buildLocalDateFromParts(dataText, horaText)
     if (!base) return [] as Date[]
 
     if (recorrenciaModo === 'quantidade') {
@@ -246,7 +302,7 @@ export function SessaoModal({
       dates.push(candidate)
     }
     return dates
-  }, [allowRecurrence, isEditing, recorrente, dataHora, recorrenciaModo, quantidadeSessoes, repetirAte])
+  }, [allowRecurrence, isEditing, recorrente, dataText, horaText, recorrenciaModo, quantidadeSessoes, repetirAte])
 
   if (!open) return null
 
@@ -335,7 +391,16 @@ export function SessaoModal({
     }
   }
 
-  async function saveSession(allowConflictOverride: boolean) {
+  async function saveSession(options: {
+    allowConflictOverride?: boolean
+    allowExtremeDate?: boolean
+    confirmZeroAsIsento?: boolean
+  } = {}) {
+    const {
+      allowConflictOverride = false,
+      allowExtremeDate = false,
+      confirmZeroAsIsento = false,
+    } = options
     setError(null)
 
     const targetPacienteId = pacienteFixo?.id || pacienteId
@@ -343,16 +408,38 @@ export function SessaoModal({
       setError('Selecione um paciente para registrar a sessão.')
       return
     }
-    if (!dataHora.trim()) {
+    if (!dataText.trim() || !horaText.trim()) {
       setError('Informe a data e o horário da sessão.')
       return
     }
 
-    const baseDate = parseDateTimeBrToDate(dataHora)
+    const baseDate = buildLocalDateFromParts(dataText, horaText)
     if (!baseDate) {
-      setError('Data ou horário inválido. Use o formato dd/mm/aaaa hh:mm (ex.: 14/12/2026 10:00).')
+      setError(
+        'Data ou horário inválido. Use o formato dd/mm/aaaa na data e hh:mm no horário (ex.: 14/12/2026 e 09:00).',
+      )
       return
     }
+
+    // Validação clara de duração em português (evita mensagem genérica do navegador)
+    const parsedDuracaoRaw = Number.parseInt(duracaoMinutos, 10)
+    if (!Number.isFinite(parsedDuracaoRaw) || parsedDuracaoRaw < 15) {
+      setError('A duração mínima da sessão é 15 minutos.')
+      return
+    }
+    if (parsedDuracaoRaw > 240) {
+      setError('A duração máxima da sessão é 240 minutos (4 horas).')
+      return
+    }
+    const parsedDuracao = parsedDuracaoRaw
+
+    // Validação de valor monetário (evita "numeric field overflow")
+    const valorCheck = validateMonetaryValue(valor, MAX_SESSION_VALUE)
+    if (valorCheck.error) {
+      setError(valorCheck.error)
+      return
+    }
+    const parsedValor = valorCheck.value
 
     let parsedProximaIso: string | null = null
     if (proximaSessao.trim() !== '') {
@@ -376,10 +463,6 @@ export function SessaoModal({
       parsedDataPagIso = parsedPayDate
     }
 
-    const parsedDuracao = Math.min(480, Math.max(10, Number.parseInt(duracaoMinutos, 10) || 50))
-    const parsedValor =
-      valor.trim() === '' ? null : Number.parseFloat(valor.replace(',', '.'))
-
     if (!isEditing && allowRecurrence && recorrente) {
       if (recurrenceDates.length < 2) {
         setError(
@@ -389,12 +472,58 @@ export function SessaoModal({
       }
     }
 
+    // 1. Confirmação para data no passado ou mais de 1 ano no futuro
+    if (!allowExtremeDate) {
+      const now = new Date()
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0)
+      const oneYearAhead = new Date(now)
+      oneYearAhead.setFullYear(oneYearAhead.getFullYear() + 1)
+
+      const isDateChangedWhenEditing =
+        !isEditing ||
+        !sessaoInicial ||
+        Math.abs(baseDate.getTime() - new Date(sessaoInicial.data_hora).getTime()) > 60_000
+
+      if (isDateChangedWhenEditing && baseDate < startOfToday) {
+        setExtremeDateWarning({
+          kind: 'past',
+          dateLabel: formatShortDatePtBr(baseDate.toISOString()),
+        })
+        bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+        return
+      }
+      if (isDateChangedWhenEditing && baseDate > oneYearAhead) {
+        setExtremeDateWarning({
+          kind: 'far_future',
+          dateLabel: formatShortDatePtBr(baseDate.toISOString()),
+        })
+        bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+        return
+      }
+    }
+
+    // 2. Confirmação para valor R$ 0,00 (sessão gratuita/isenta)
+    let effectiveStatusPagamento: StatusPagamentoSessao = statusPagamento
+    if (confirmZeroAsIsento) {
+      effectiveStatusPagamento = 'isento'
+      setStatusPagamento('isento')
+    } else if (
+      parsedValor === 0 &&
+      statusPagamento !== 'isento' &&
+      statusPagamento !== 'pacote' &&
+      !isNonBillableStatus(status)
+    ) {
+      setZeroValueWarningOpen(true)
+      bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
+
     const candidateDates =
       !isEditing && allowRecurrence && recorrente ? recurrenceDates : [baseDate]
 
     setSubmitting(true)
     try {
-      // Verifica conflitos com outras sessões ativas antes de salvar
+      // 3. Verifica conflitos com outras sessões ativas antes de salvar
       if (!allowConflictOverride && !isNonBillableStatus(status)) {
         const { data: existingRaw, error: checkErr } = await neon
           .from('sessoes')
@@ -493,10 +622,10 @@ export function SessaoModal({
         plano_acao_casa: planoAcaoCasa.trim() || null,
         proxima_sessao: parsedProximaIso,
         valor: parsedValor !== null && Number.isFinite(parsedValor) ? parsedValor : null,
-        status_pagamento: statusPagamento,
+        status_pagamento: effectiveStatusPagamento,
         forma_pagamento: formaPagamento || null,
         data_pagamento:
-          statusPagamento === 'pago'
+          effectiveStatusPagamento === 'pago'
             ? parsedDataPagIso || new Date().toISOString().slice(0, 10)
             : parsedDataPagIso,
       }
@@ -518,7 +647,12 @@ export function SessaoModal({
           emocoes: idx === 0 ? emocoes : [],
           evolucao_prontuario: idx === 0 ? baseRecord.evolucao_prontuario : null,
           anotacoes_privadas: idx === 0 ? baseRecord.anotacoes_privadas : null,
-          status_pagamento: idx === 0 ? statusPagamento : 'pendente',
+          status_pagamento:
+            idx === 0
+              ? effectiveStatusPagamento
+              : effectiveStatusPagamento === 'isento'
+                ? 'isento'
+                : 'pendente',
           data_pagamento: idx === 0 ? baseRecord.data_pagamento : null,
         }))
         const { error: batchErr } = await neon.from('sessoes').insert(rows)
@@ -529,6 +663,8 @@ export function SessaoModal({
       }
 
       setConflictDetails(null)
+      setExtremeDateWarning(null)
+      setZeroValueWarningOpen(false)
       onSaved()
       onClose()
     } catch (err) {
@@ -540,7 +676,7 @@ export function SessaoModal({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    await saveSession(false)
+    await saveSession()
   }
 
   async function handleDeleteConfirmed() {
@@ -591,12 +727,111 @@ export function SessaoModal({
         </div>
 
         {/* Body */}
-        <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
+        <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden" noValidate>
           <div ref={bodyScrollRef} className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
             {error && (
               <Alert tone="error" title="Não foi possível salvar">
                 {error}
               </Alert>
+            )}
+
+            {extremeDateWarning && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 space-y-3 shadow-xs"
+              >
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                  <div className="space-y-1 text-sm">
+                    <p className="font-bold text-amber-950">
+                      {extremeDateWarning.kind === 'past'
+                        ? `Esta data está no passado (${extremeDateWarning.dateLabel}). É isso mesmo?`
+                        : `Esta data está muito longe no futuro (${extremeDateWarning.dateLabel} — mais de 1 ano à frente). É isso mesmo?`}
+                    </p>
+                    <p className="text-xs text-amber-900/90">
+                      Confira o ano digitado para evitar que a sessão fique em um mês distante da
+                      sua agenda atual.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setExtremeDateWarning(null)
+                      document.getElementById('ses-data')?.focus()
+                    }}
+                    disabled={submitting}
+                    className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+                  >
+                    Voltar e corrigir data
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setExtremeDateWarning(null)
+                      void saveSession({ allowExtremeDate: true })
+                    }}
+                    disabled={submitting}
+                    className="bg-amber-600 text-white hover:bg-amber-700"
+                  >
+                    Sim, salvar nesta data
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {zeroValueWarningOpen && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 space-y-3 shadow-xs"
+              >
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                  <div className="space-y-1 text-sm">
+                    <p className="font-bold text-amber-950">
+                      Valor R$ 0,00 — esta sessão é gratuita/isenta?
+                    </p>
+                    <p className="text-xs text-amber-900/90">
+                      Se confirmar, a sessão será marcada como <strong>Isento / Social</strong> (não
+                      entra como pendente no Financeiro e não gera botão de recibo).
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setZeroValueWarningOpen(false)
+                      document.getElementById('ses-valor')?.focus()
+                    }}
+                    disabled={submitting}
+                    className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+                  >
+                    Voltar e corrigir valor
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setZeroValueWarningOpen(false)
+                      void saveSession({
+                        allowExtremeDate: true,
+                        confirmZeroAsIsento: true,
+                      })
+                    }}
+                    disabled={submitting}
+                    className="bg-amber-600 text-white hover:bg-amber-700"
+                  >
+                    Sim, marcar como Isento / Social
+                  </Button>
+                </div>
+              </div>
             )}
 
             {conflictDetails && conflictDetails.length > 0 && (
@@ -639,7 +874,13 @@ export function SessaoModal({
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => void saveSession(true)}
+                    onClick={() =>
+                      void saveSession({
+                        allowConflictOverride: true,
+                        allowExtremeDate: true,
+                        confirmZeroAsIsento: statusPagamento === 'isento',
+                      })
+                    }
                     disabled={submitting}
                     className="bg-amber-600 text-white hover:bg-amber-700"
                   >
@@ -669,7 +910,7 @@ export function SessaoModal({
                     disabled={submitting}
                   >
                     <option value="">Selecione o paciente...</option>
-                    {pacientes.map((p) => (
+                    {selectablePacientes.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.nome}
                       </option>
@@ -678,23 +919,69 @@ export function SessaoModal({
                 </div>
               )}
 
-              <div>
-                <Label htmlFor="ses-data">Data e hora *</Label>
-                <Input
-                  id="ses-data"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={16}
-                  placeholder="dd/mm/aaaa hh:mm"
-                  value={dataHora}
-                  onChange={(e) => setDataHora(formatDateTimeBrInput(e.target.value))}
-                  onPaste={(e) => {
-                    e.preventDefault()
-                    setDataHora(formatDateTimeBrInput(e.clipboardData.getData('text')))
-                  }}
-                  required
-                  disabled={submitting}
-                />
+              <div className="grid grid-cols-5 gap-2">
+                <div className="col-span-3">
+                  <Label htmlFor="ses-data">Data *</Label>
+                  <Input
+                    id="ses-data"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="dd/mm/aaaa"
+                    value={dataText}
+                    onChange={(e) => setDataText(formatDateBrInput(e.target.value))}
+                    onPaste={(e) => {
+                      e.preventDefault()
+                      const pasted = e.clipboardData.getData('text').trim()
+                      const fullParsed = parseDateTimeBrToDate(pasted)
+                      if (fullParsed) {
+                        setDataText(formatDatePartFromDate(fullParsed))
+                        setHoraText(formatTimePartFromDate(fullParsed))
+                        return
+                      }
+                      setDataText(formatDateBrInput(pasted))
+                    }}
+                    required
+                    disabled={submitting}
+                  />
+                </div>
+                <div className="col-span-2">
+                  <Label htmlFor="ses-hora">Horário *</Label>
+                  <Input
+                    id="ses-hora"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={5}
+                    placeholder="hh:mm"
+                    value={horaText}
+                    onChange={(e) => setHoraText(formatTimeBrInput(e.target.value))}
+                    onBlur={() => {
+                      if (horaText.trim()) {
+                        const parsed = parseTimeBr(horaText)
+                        if (parsed) {
+                          setHoraText(
+                            `${String(parsed.hour).padStart(2, '0')}:${String(parsed.minute).padStart(2, '0')}`,
+                          )
+                        } else {
+                          setHoraText(formatTimeShortcut(horaText))
+                        }
+                      }
+                    }}
+                    onPaste={(e) => {
+                      e.preventDefault()
+                      const pasted = e.clipboardData.getData('text').trim()
+                      const fullParsed = parseDateTimeBrToDate(pasted)
+                      if (fullParsed) {
+                        setDataText(formatDatePartFromDate(fullParsed))
+                        setHoraText(formatTimePartFromDate(fullParsed))
+                        return
+                      }
+                      setHoraText(formatTimeBrInput(pasted))
+                    }}
+                    required
+                    disabled={submitting}
+                  />
+                </div>
               </div>
 
               <div>
@@ -796,8 +1083,8 @@ export function SessaoModal({
                     onChange={(e) => {
                       const checked = e.target.checked
                       setRecorrente(checked)
-                      if (checked && !repetirAte && dataHora) {
-                        const base = parseDateTimeBrToDate(dataHora)
+                      if (checked && !repetirAte) {
+                        const base = buildLocalDateFromParts(dataText, horaText)
                         if (base) {
                           setRepetirAte(isoDateToBr(addDays(base, 21).toISOString().slice(0, 10)))
                         }
@@ -832,8 +1119,8 @@ export function SessaoModal({
                           type="button"
                           onClick={() => {
                             setRecorrenciaModo('ate_data')
-                            if (!repetirAte && dataHora) {
-                              const base = parseDateTimeBrToDate(dataHora)
+                            if (!repetirAte) {
+                              const base = buildLocalDateFromParts(dataText, horaText)
                               if (base) {
                                 const qtd = Math.max(2, Number.parseInt(quantidadeSessoes, 10) || 4)
                                 setRepetirAte(

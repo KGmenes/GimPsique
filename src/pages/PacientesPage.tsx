@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
 import { maskClinicalText, maskInitials, maskPatientName } from '@/lib/privacy'
-import { calculateAge, cn, formatShortDatePtBr } from '@/lib/utils'
+import { calculateAge, cn, formatShortDatePtBr, normalizeSearchText } from '@/lib/utils'
 import type { ModalidadePreferida, Paciente, PacienteStatus, Sessao } from '@/types/database'
 
 type StatusFilter = 'todos' | PacienteStatus
@@ -107,21 +107,21 @@ export function PacientesPage() {
   }, [pacientes])
 
   const filteredPacientes = useMemo(() => {
-    const query = search.trim().toLowerCase()
+    const query = normalizeSearchText(search)
     return pacientes.filter((p) => {
       if (statusFilter !== 'todos' && p.status !== statusFilter) return false
       if (!query) return true
 
-      const searchable = [
-        p.nome,
-        p.queixa_principal ?? '',
-        p.objetivo_texto ?? '',
-        ...(p.objetivos_terapeuticos ?? []),
-        p.telefone ?? '',
-        p.whatsapp ?? '',
-      ]
-        .join(' ')
-        .toLowerCase()
+      const searchable = normalizeSearchText(
+        [
+          p.nome,
+          p.queixa_principal ?? '',
+          p.objetivo_texto ?? '',
+          ...(p.objetivos_terapeuticos ?? []),
+          p.telefone ?? '',
+          p.whatsapp ?? '',
+        ].join(' '),
+      )
 
       return searchable.includes(query)
     })
@@ -310,7 +310,9 @@ export function PacientesPage() {
                           {maskPatientName(privacyMode, paciente.nome)}
                         </h3>
                         {!privacyMode && age !== null && (
-                          <span className="text-xs font-medium text-slate-400">{age} anos</span>
+                          <span className="text-xs font-medium text-slate-400 whitespace-nowrap">
+                            {`${age} ${age === 1 ? 'ano' : 'anos'}`}
+                          </span>
                         )}
                         <Badge tone={statusInfo.tone}>{statusInfo.label}</Badge>
 

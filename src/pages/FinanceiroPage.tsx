@@ -57,7 +57,9 @@ import {
   formatDateBrInput,
   formatShortDatePtBr,
   isoDateToBr,
+  MAX_TRANSACTION_VALUE,
   parseDateBrToIso,
+  validateMonetaryValue,
 } from '@/lib/utils'
 import type {
   FormaPagamentoTransacao,
@@ -403,11 +405,16 @@ export function FinanceiroPage() {
     setModalError(null)
     setSuccessMsg(null)
 
-    const parsedValor = Number.parseFloat(valor.replace(',', '.'))
-    if (!descricao.trim() || !Number.isFinite(parsedValor) || parsedValor < 0) {
+    const valorCheck = validateMonetaryValue(valor, MAX_TRANSACTION_VALUE)
+    if (valorCheck.error) {
+      setModalError(valorCheck.error)
+      return
+    }
+    if (!descricao.trim() || valorCheck.value === null) {
       setModalError('Informe uma descrição e um valor válido.')
       return
     }
+    const parsedValor = valorCheck.value
 
     const parsedDateIso = parseDateBrToIso(dataVencimentoText)
     if (!parsedDateIso) {
@@ -1008,7 +1015,7 @@ export function FinanceiroPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveTransaction} className="p-6 space-y-4">
+            <form onSubmit={handleSaveTransaction} className="p-6 space-y-4" noValidate>
               {modalError && (
                 <Alert tone="error" title="Confira os dados">
                   {modalError}

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -27,7 +27,9 @@ import {
   formatTimeShortcut,
   isoDateToBr,
   isValidCpf,
+  MAX_SESSION_VALUE,
   parseDateBrToIso,
+  validateMonetaryValue,
 } from '@/lib/utils'
 import {
   ESTADO_CIVIL_OPTIONS,
@@ -48,6 +50,7 @@ export type PacienteFormPayload = Omit<
 interface PacienteFormProps {
   initialData?: Partial<Paciente>
   defaultValorSessao?: number | null
+  draftKey?: string
   submitLabel?: string
   submitting?: boolean
   error?: string | null
@@ -76,83 +79,155 @@ const tabs: { id: FormTab; label: string; description: string; icon: typeof User
 export function PacienteForm({
   initialData,
   defaultValorSessao,
+  draftKey,
   submitLabel = 'Salvar Paciente',
   submitting = false,
   error,
   onSubmit,
   onCancel,
 }: PacienteFormProps) {
+  const savedDraft = useMemo<Record<string, unknown> | null>(() => {
+    if (!draftKey || initialData) return null
+    try {
+      const raw = window.sessionStorage.getItem(draftKey)
+      if (!raw) return null
+      const parsed = JSON.parse(raw) as unknown
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null
+    } catch {
+      return null
+    }
+  }, [draftKey, initialData])
+
+  const readDraftStr = (key: string, fallback: string) =>
+    savedDraft && typeof savedDraft[key] === 'string' ? (savedDraft[key] as string) : fallback
+
+  const readDraftBool = (key: string, fallback: boolean) =>
+    savedDraft && typeof savedDraft[key] === 'boolean' ? (savedDraft[key] as boolean) : fallback
+
+  const readDraftArr = (key: string, fallback: string[]) =>
+    savedDraft && Array.isArray(savedDraft[key]) ? (savedDraft[key] as string[]) : fallback
+
   const [activeTab, setActiveTab] = useState<FormTab>('pessoal')
   const [localError, setLocalError] = useState<string | null>(null)
+  const [draftRestored, setDraftRestored] = useState<boolean>(() => Boolean(savedDraft))
+  const [confirmOldAgeWarning, setConfirmOldAgeWarning] = useState<number | null>(null)
   const [customObjetivo, setCustomObjetivo] = useState('')
+  const isDirtyRef = useRef(false)
 
   // Aba 1 — Pessoal
-  const [nome, setNome] = useState(initialData?.nome ?? '')
-  const [status, setStatus] = useState<PacienteStatus>(initialData?.status ?? 'ativo')
+  const [nome, setNome] = useState(() => readDraftStr('nome', initialData?.nome ?? ''))
+  const [status, setStatus] = useState<PacienteStatus>(
+    () => (readDraftStr('status', initialData?.status ?? 'ativo') as PacienteStatus),
+  )
   const [dataNascimentoText, setDataNascimentoText] = useState(() =>
-    isoDateToBr(initialData?.data_nascimento),
+    readDraftStr('dataNascimentoText', isoDateToBr(initialData?.data_nascimento)),
   )
-  const [genero, setGenero] = useState(initialData?.genero ?? '')
-  const [cpf, setCpf] = useState(initialData?.cpf ?? '')
-  const [estadoCivil, setEstadoCivil] = useState(initialData?.estado_civil ?? '')
-  const [profissao, setProfissao] = useState(initialData?.profissao ?? '')
-  const [telefone, setTelefone] = useState(initialData?.telefone ?? '')
-  const [whatsapp, setWhatsapp] = useState(initialData?.whatsapp ?? '')
-  const [email, setEmail] = useState(initialData?.email ?? '')
-  const [contatoEmergenciaNome, setContatoEmergenciaNome] = useState(
-    initialData?.contato_emergencia_nome ?? '',
+  const [genero, setGenero] = useState(() => readDraftStr('genero', initialData?.genero ?? ''))
+  const [cpf, setCpf] = useState(() => readDraftStr('cpf', initialData?.cpf ?? ''))
+  const [estadoCivil, setEstadoCivil] = useState(() =>
+    readDraftStr('estadoCivil', initialData?.estado_civil ?? ''),
   )
-  const [contatoEmergenciaTelefone, setContatoEmergenciaTelefone] = useState(
-    initialData?.contato_emergencia_telefone ?? '',
+  const [profissao, setProfissao] = useState(() =>
+    readDraftStr('profissao', initialData?.profissao ?? ''),
   )
-  const [contatoEmergenciaParentesco, setContatoEmergenciaParentesco] = useState(
-    initialData?.contato_emergencia_parentesco ?? '',
+  const [telefone, setTelefone] = useState(() =>
+    readDraftStr('telefone', initialData?.telefone ?? ''),
   )
-  const [responsavelLegal, setResponsavelLegal] = useState(initialData?.responsavel_legal ?? '')
+  const [whatsapp, setWhatsapp] = useState(() =>
+    readDraftStr('whatsapp', initialData?.whatsapp ?? ''),
+  )
+  const [email, setEmail] = useState(() => readDraftStr('email', initialData?.email ?? ''))
+  const [contatoEmergenciaNome, setContatoEmergenciaNome] = useState(() =>
+    readDraftStr('contatoEmergenciaNome', initialData?.contato_emergencia_nome ?? ''),
+  )
+  const [contatoEmergenciaTelefone, setContatoEmergenciaTelefone] = useState(() =>
+    readDraftStr('contatoEmergenciaTelefone', initialData?.contato_emergencia_telefone ?? ''),
+  )
+  const [contatoEmergenciaParentesco, setContatoEmergenciaParentesco] = useState(() =>
+    readDraftStr('contatoEmergenciaParentesco', initialData?.contato_emergencia_parentesco ?? ''),
+  )
+  const [responsavelLegal, setResponsavelLegal] = useState(() =>
+    readDraftStr('responsavelLegal', initialData?.responsavel_legal ?? ''),
+  )
   const [modalidadePreferida, setModalidadePreferida] = useState<ModalidadePreferida>(
-    initialData?.modalidade_preferida ?? 'online',
+    () =>
+      readDraftStr(
+        'modalidadePreferida',
+        initialData?.modalidade_preferida ?? 'online',
+      ) as ModalidadePreferida,
   )
   const [valorSessao, setValorSessao] = useState<string>(() => {
     const val = initialData?.valor_sessao
-    return val !== null && val !== undefined ? String(val) : ''
+    const base = val !== null && val !== undefined ? String(val) : ''
+    return readDraftStr('valorSessao', base)
   })
   const [dataInicioTratamentoText, setDataInicioTratamentoText] = useState(() =>
-    isoDateToBr(initialData?.data_inicio_tratamento),
+    readDraftStr('dataInicioTratamentoText', isoDateToBr(initialData?.data_inicio_tratamento)),
   )
 
   // Aba 2 — Clínico / Anamnese
-  const [queixaPrincipal, setQueixaPrincipal] = useState(initialData?.queixa_principal ?? '')
-  const [demandaInicial, setDemandaInicial] = useState(initialData?.demanda_inicial ?? '')
-  const [objetivosTerapeuticos, setObjetivosTerapeuticos] = useState<string[]>(
-    initialData?.objetivos_terapeuticos ?? [],
+  const [queixaPrincipal, setQueixaPrincipal] = useState(() =>
+    readDraftStr('queixaPrincipal', initialData?.queixa_principal ?? ''),
   )
-  const [objetivoTexto, setObjetivoTexto] = useState(initialData?.objetivo_texto ?? '')
-  const [historicoClinico, setHistoricoClinico] = useState(initialData?.historico_clinico ?? '')
-  const [historicoFamiliar, setHistoricoFamiliar] = useState(initialData?.historico_familiar ?? '')
-  const [acompanhamentoPsiquiatrico, setAcompanhamentoPsiquiatrico] = useState<boolean>(
-    initialData?.acompanhamento_psiquiatrico ?? false,
+  const [demandaInicial, setDemandaInicial] = useState(() =>
+    readDraftStr('demandaInicial', initialData?.demanda_inicial ?? ''),
   )
-  const [psiquiatraContato, setPsiquiatraContato] = useState(initialData?.psiquiatra_contato ?? '')
-  const [medicamentos, setMedicamentos] = useState(initialData?.medicamentos ?? '')
-  const [hipoteseDiagnostica, setHipoteseDiagnostica] = useState(
-    initialData?.hipotese_diagnostica ?? '',
+  const [objetivosTerapeuticos, setObjetivosTerapeuticos] = useState<string[]>(() =>
+    readDraftArr('objetivosTerapeuticos', initialData?.objetivos_terapeuticos ?? []),
   )
-  const [nivelRisco, setNivelRisco] = useState<NivelRisco>(initialData?.nivel_risco ?? 'baixo')
-  const [alertasClinicos, setAlertasClinicos] = useState(initialData?.alertas_clinicos ?? '')
+  const [objetivoTexto, setObjetivoTexto] = useState(() =>
+    readDraftStr('objetivoTexto', initialData?.objetivo_texto ?? ''),
+  )
+  const [historicoClinico, setHistoricoClinico] = useState(() =>
+    readDraftStr('historicoClinico', initialData?.historico_clinico ?? ''),
+  )
+  const [historicoFamiliar, setHistoricoFamiliar] = useState(() =>
+    readDraftStr('historicoFamiliar', initialData?.historico_familiar ?? ''),
+  )
+  const [acompanhamentoPsiquiatrico, setAcompanhamentoPsiquiatrico] = useState<boolean>(() =>
+    readDraftBool('acompanhamentoPsiquiatrico', initialData?.acompanhamento_psiquiatrico ?? false),
+  )
+  const [psiquiatraContato, setPsiquiatraContato] = useState(() =>
+    readDraftStr('psiquiatraContato', initialData?.psiquiatra_contato ?? ''),
+  )
+  const [medicamentos, setMedicamentos] = useState(() =>
+    readDraftStr('medicamentos', initialData?.medicamentos ?? ''),
+  )
+  const [hipoteseDiagnostica, setHipoteseDiagnostica] = useState(() =>
+    readDraftStr('hipoteseDiagnostica', initialData?.hipotese_diagnostica ?? ''),
+  )
+  const [nivelRisco, setNivelRisco] = useState<NivelRisco>(
+    () => readDraftStr('nivelRisco', initialData?.nivel_risco ?? 'baixo') as NivelRisco,
+  )
+  const [alertasClinicos, setAlertasClinicos] = useState(() =>
+    readDraftStr('alertasClinicos', initialData?.alertas_clinicos ?? ''),
+  )
 
   // Aba 3 — Rotina & Contexto
-  const [qualidadeSono, setQualidadeSono] = useState(initialData?.qualidade_sono ?? '')
-  const [horarioAcorda, setHorarioAcorda] = useState(initialData?.horario_acorda ?? '')
-  const [horarioDorme, setHorarioDorme] = useState(initialData?.horario_dorme ?? '')
-  const [redeApoio, setRedeApoio] = useState(initialData?.rede_apoio ?? '')
-  const [atividadeFisica, setAtividadeFisica] = useState<boolean>(
-    initialData?.atividade_fisica ?? false,
+  const [qualidadeSono, setQualidadeSono] = useState(() =>
+    readDraftStr('qualidadeSono', initialData?.qualidade_sono ?? ''),
   )
-  const [atividadeFisicaDescricao, setAtividadeFisicaDescricao] = useState(
-    initialData?.atividade_fisica_descricao ?? '',
+  const [horarioAcorda, setHorarioAcorda] = useState(() =>
+    readDraftStr('horarioAcorda', initialData?.horario_acorda ?? ''),
   )
-  const [habitosLazer, setHabitosLazer] = useState(initialData?.habitos_lazer ?? '')
-  const [observacoes, setObservacoes] = useState(initialData?.observacoes ?? '')
+  const [horarioDorme, setHorarioDorme] = useState(() =>
+    readDraftStr('horarioDorme', initialData?.horario_dorme ?? ''),
+  )
+  const [redeApoio, setRedeApoio] = useState(() =>
+    readDraftStr('redeApoio', initialData?.rede_apoio ?? ''),
+  )
+  const [atividadeFisica, setAtividadeFisica] = useState<boolean>(() =>
+    readDraftBool('atividadeFisica', initialData?.atividade_fisica ?? false),
+  )
+  const [atividadeFisicaDescricao, setAtividadeFisicaDescricao] = useState(() =>
+    readDraftStr('atividadeFisicaDescricao', initialData?.atividade_fisica_descricao ?? ''),
+  )
+  const [habitosLazer, setHabitosLazer] = useState(() =>
+    readDraftStr('habitosLazer', initialData?.habitos_lazer ?? ''),
+  )
+  const [observacoes, setObservacoes] = useState(() =>
+    readDraftStr('observacoes', initialData?.observacoes ?? ''),
+  )
 
   const dataNascimentoIso = useMemo(
     () => parseDateBrToIso(dataNascimentoText),
@@ -162,9 +237,230 @@ export function PacienteForm({
     () => parseDateBrToIso(dataInicioTratamentoText),
     [dataInicioTratamentoText],
   )
+  const isBirthDateFuture = useMemo(() => {
+    if (!dataNascimentoIso) return false
+    const todayIso = new Date().toISOString().slice(0, 10)
+    return dataNascimentoIso > todayIso
+  }, [dataNascimentoIso])
   const cpfDigitsCount = cpf.replace(/\D/g, '').length
   const cpfInvalidInline = cpfDigitsCount === 11 && !isValidCpf(cpf)
-  const calculatedAge = useMemo(() => calculateAge(dataNascimentoIso), [dataNascimentoIso])
+  const calculatedAge = useMemo(
+    () => (isBirthDateFuture ? null : calculateAge(dataNascimentoIso)),
+    [dataNascimentoIso, isBirthDateFuture],
+  )
+
+  // Limpa confirmação de idade > 110 sempre que a data mudar
+  useEffect(() => {
+    setConfirmOldAgeWarning(null)
+  }, [dataNascimentoText])
+
+  // Detecta alterações não salvas e guarda rascunho automático (quando draftKey informado)
+  const currentSnapshot = useMemo(
+    () => ({
+      nome,
+      status,
+      dataNascimentoText,
+      genero,
+      cpf,
+      estadoCivil,
+      profissao,
+      telefone,
+      whatsapp,
+      email,
+      contatoEmergenciaNome,
+      contatoEmergenciaTelefone,
+      contatoEmergenciaParentesco,
+      responsavelLegal,
+      modalidadePreferida,
+      valorSessao,
+      dataInicioTratamentoText,
+      queixaPrincipal,
+      demandaInicial,
+      objetivosTerapeuticos,
+      objetivoTexto,
+      historicoClinico,
+      historicoFamiliar,
+      acompanhamentoPsiquiatrico,
+      psiquiatraContato,
+      medicamentos,
+      hipoteseDiagnostica,
+      nivelRisco,
+      alertasClinicos,
+      qualidadeSono,
+      horarioAcorda,
+      horarioDorme,
+      redeApoio,
+      atividadeFisica,
+      atividadeFisicaDescricao,
+      habitosLazer,
+      observacoes,
+    }),
+    [
+      nome,
+      status,
+      dataNascimentoText,
+      genero,
+      cpf,
+      estadoCivil,
+      profissao,
+      telefone,
+      whatsapp,
+      email,
+      contatoEmergenciaNome,
+      contatoEmergenciaTelefone,
+      contatoEmergenciaParentesco,
+      responsavelLegal,
+      modalidadePreferida,
+      valorSessao,
+      dataInicioTratamentoText,
+      queixaPrincipal,
+      demandaInicial,
+      objetivosTerapeuticos,
+      objetivoTexto,
+      historicoClinico,
+      historicoFamiliar,
+      acompanhamentoPsiquiatrico,
+      psiquiatraContato,
+      medicamentos,
+      hipoteseDiagnostica,
+      nivelRisco,
+      alertasClinicos,
+      qualidadeSono,
+      horarioAcorda,
+      horarioDorme,
+      redeApoio,
+      atividadeFisica,
+      atividadeFisicaDescricao,
+      habitosLazer,
+      observacoes,
+    ],
+  )
+
+  const initialSnapshotJson = useRef<string | null>(null)
+  if (initialSnapshotJson.current === null) {
+    initialSnapshotJson.current = JSON.stringify({
+      nome: initialData?.nome ?? '',
+      status: initialData?.status ?? 'ativo',
+      dataNascimentoText: isoDateToBr(initialData?.data_nascimento),
+      genero: initialData?.genero ?? '',
+      cpf: initialData?.cpf ?? '',
+      estadoCivil: initialData?.estado_civil ?? '',
+      profissao: initialData?.profissao ?? '',
+      telefone: initialData?.telefone ?? '',
+      whatsapp: initialData?.whatsapp ?? '',
+      email: initialData?.email ?? '',
+      contatoEmergenciaNome: initialData?.contato_emergencia_nome ?? '',
+      contatoEmergenciaTelefone: initialData?.contato_emergencia_telefone ?? '',
+      contatoEmergenciaParentesco: initialData?.contato_emergencia_parentesco ?? '',
+      responsavelLegal: initialData?.responsavel_legal ?? '',
+      modalidadePreferida: initialData?.modalidade_preferida ?? 'online',
+      valorSessao:
+        initialData?.valor_sessao !== null && initialData?.valor_sessao !== undefined
+          ? String(initialData.valor_sessao)
+          : '',
+      dataInicioTratamentoText: isoDateToBr(initialData?.data_inicio_tratamento),
+      queixaPrincipal: initialData?.queixa_principal ?? '',
+      demandaInicial: initialData?.demanda_inicial ?? '',
+      objetivosTerapeuticos: initialData?.objetivos_terapeuticos ?? [],
+      objetivoTexto: initialData?.objetivo_texto ?? '',
+      historicoClinico: initialData?.historico_clinico ?? '',
+      historicoFamiliar: initialData?.historico_familiar ?? '',
+      acompanhamentoPsiquiatrico: initialData?.acompanhamento_psiquiatrico ?? false,
+      psiquiatraContato: initialData?.psiquiatra_contato ?? '',
+      medicamentos: initialData?.medicamentos ?? '',
+      hipoteseDiagnostica: initialData?.hipotese_diagnostica ?? '',
+      nivelRisco: initialData?.nivel_risco ?? 'baixo',
+      alertasClinicos: initialData?.alertas_clinicos ?? '',
+      qualidadeSono: initialData?.qualidade_sono ?? '',
+      horarioAcorda: initialData?.horario_acorda ?? '',
+      horarioDorme: initialData?.horario_dorme ?? '',
+      redeApoio: initialData?.rede_apoio ?? '',
+      atividadeFisica: initialData?.atividade_fisica ?? false,
+      atividadeFisicaDescricao: initialData?.atividade_fisica_descricao ?? '',
+      habitosLazer: initialData?.habitos_lazer ?? '',
+      observacoes: initialData?.observacoes ?? '',
+    })
+  }
+
+  const hasUnsavedChanges = useMemo(
+    () => JSON.stringify(currentSnapshot) !== initialSnapshotJson.current,
+    [currentSnapshot],
+  )
+
+  useEffect(() => {
+    isDirtyRef.current = hasUnsavedChanges && !submitting
+  }, [hasUnsavedChanges, submitting])
+
+  useEffect(() => {
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      if (!isDirtyRef.current) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [])
+
+  useEffect(() => {
+    if (!draftKey || initialData) return
+    try {
+      if (hasUnsavedChanges) {
+        window.sessionStorage.setItem(draftKey, JSON.stringify(currentSnapshot))
+      } else {
+        window.sessionStorage.removeItem(draftKey)
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [draftKey, initialData, hasUnsavedChanges, currentSnapshot])
+
+  function handleClearDraft() {
+    if (draftKey) {
+      try {
+        window.sessionStorage.removeItem(draftKey)
+      } catch {
+        // ignore
+      }
+    }
+    setDraftRestored(false)
+    setNome('')
+    setStatus('ativo')
+    setDataNascimentoText('')
+    setGenero('')
+    setCpf('')
+    setEstadoCivil('')
+    setProfissao('')
+    setTelefone('')
+    setWhatsapp('')
+    setEmail('')
+    setContatoEmergenciaNome('')
+    setContatoEmergenciaTelefone('')
+    setContatoEmergenciaParentesco('')
+    setResponsavelLegal('')
+    setModalidadePreferida('online')
+    setValorSessao('')
+    setDataInicioTratamentoText('')
+    setQueixaPrincipal('')
+    setDemandaInicial('')
+    setObjetivosTerapeuticos([])
+    setObjetivoTexto('')
+    setHistoricoClinico('')
+    setHistoricoFamiliar('')
+    setAcompanhamentoPsiquiatrico(false)
+    setPsiquiatraContato('')
+    setMedicamentos('')
+    setHipoteseDiagnostica('')
+    setNivelRisco('baixo')
+    setAlertasClinicos('')
+    setQualidadeSono('')
+    setHorarioAcorda('')
+    setHorarioDorme('')
+    setRedeApoio('')
+    setAtividadeFisica(false)
+    setAtividadeFisicaDescricao('')
+    setHabitosLazer('')
+    setObservacoes('')
+  }
 
   const allObjetivosOptions = useMemo(() => {
     const base = [...OBJETIVOS_TERAPEUTICOS_OPTIONS] as string[]
@@ -243,12 +539,13 @@ export function PacienteForm({
     setCustomObjetivo('')
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function executeSubmit(allowOldBirthDate: boolean) {
     setLocalError(null)
 
-    if (!nome.trim()) {
-      setLocalError('O nome completo do paciente é obrigatório.')
+    const trimmedNome = nome.trim()
+    const letterCount = trimmedNome.replace(/[^A-Za-zÀ-ÿ]/g, '').length
+    if (!trimmedNome || letterCount < 3) {
+      setLocalError('Informe o nome completo do paciente (pelo menos 3 letras).')
       setActiveTab('pessoal')
       return
     }
@@ -257,6 +554,18 @@ export function PacienteForm({
       setLocalError(
         'Data de nascimento inválida. Informe ou cole no formato dd/mm/aaaa (ex.: 15/03/1990).',
       )
+      setActiveTab('pessoal')
+      return
+    }
+
+    if (isBirthDateFuture) {
+      setLocalError('A data de nascimento não pode estar no futuro. Confira o ano digitado.')
+      setActiveTab('pessoal')
+      return
+    }
+
+    if (calculatedAge !== null && calculatedAge > 110 && !allowOldBirthDate) {
+      setConfirmOldAgeWarning(calculatedAge)
       setActiveTab('pessoal')
       return
     }
@@ -277,13 +586,15 @@ export function PacienteForm({
       return
     }
 
-    const parsedValor =
-      valorSessao.trim() === ''
-        ? null
-        : Number.parseFloat(valorSessao.replace(',', '.'))
+    const valorCheck = validateMonetaryValue(valorSessao, MAX_SESSION_VALUE)
+    if (valorCheck.error) {
+      setLocalError(valorCheck.error)
+      setActiveTab('pessoal')
+      return
+    }
 
     const payload: PacienteFormPayload = {
-      nome: nome.trim(),
+      nome: trimmedNome,
       status,
       data_nascimento: dataNascimentoIso,
       genero: genero || null,
@@ -297,7 +608,7 @@ export function PacienteForm({
       contato_emergencia_telefone: contatoEmergenciaTelefone.trim() || null,
       contato_emergencia_parentesco: contatoEmergenciaParentesco.trim() || null,
       responsavel_legal: responsavelLegal.trim() || null,
-      valor_sessao: parsedValor !== null && Number.isFinite(parsedValor) ? parsedValor : null,
+      valor_sessao: valorCheck.value,
       modalidade_preferida: modalidadePreferida,
       data_inicio_tratamento: dataInicioTratamentoIso,
       queixa_principal: queixaPrincipal.trim() || null,
@@ -322,13 +633,74 @@ export function PacienteForm({
       observacoes: observacoes.trim() || null,
     }
 
+    setConfirmOldAgeWarning(null)
+    isDirtyRef.current = false
     await onSubmit(payload)
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    await executeSubmit(false)
   }
 
   const displayError = localError || error
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+      {draftRestored && (
+        <Alert tone="info" title="Rascunho recuperado automaticamente">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>Seus dados preenchidos antes de atualizar a página foram mantidos.</span>
+            <Button type="button" size="sm" variant="outline" onClick={handleClearDraft}>
+              Limpar rascunho
+            </Button>
+          </div>
+        </Alert>
+      )}
+
+      {confirmOldAgeWarning !== null && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 space-y-3"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+            <div className="text-sm">
+              <p className="font-bold">
+                Esta data de nascimento indica {confirmOldAgeWarning} anos (mais de 110 anos). É
+                isso mesmo?
+              </p>
+              <p className="mt-0.5 text-xs text-amber-900/90">
+                Confira se o ano digitado ({dataNascimentoText}) está correto antes de salvar.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setConfirmOldAgeWarning(null)
+                document.getElementById('pac-nasc')?.focus()
+              }}
+              className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+            >
+              Voltar e corrigir
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={submitting}
+              onClick={() => void executeSubmit(true)}
+              className="bg-amber-600 text-white hover:bg-amber-700"
+            >
+              Sim, confirmar data
+            </Button>
+          </div>
+        </div>
+      )}
+
       {displayError && (
         <Alert tone="error" title="Não foi possível salvar">
           {displayError}
@@ -436,8 +808,8 @@ export function PacienteForm({
                     <div className="flex items-center justify-between">
                       <Label htmlFor="pac-nasc">Data de nascimento</Label>
                       {calculatedAge !== null && (
-                        <Badge tone="blue" className="mb-1.5">
-                          {calculatedAge} {calculatedAge === 1 ? 'ano' : 'anos'}
+                        <Badge tone="blue" className="mb-1.5 whitespace-nowrap">
+                          {`${calculatedAge} ${calculatedAge === 1 ? 'ano' : 'anos'}`}
                         </Badge>
                       )}
                     </div>
@@ -454,9 +826,17 @@ export function PacienteForm({
                         const pasted = e.clipboardData.getData('text')
                         setDataNascimentoText(formatDateBrInput(pasted))
                       }}
+                      className={cn(
+                        isBirthDateFuture && 'border-rose-400 focus-visible:border-rose-500',
+                      )}
                       disabled={submitting}
                     />
-                    {dataNascimentoText.length === 10 && !dataNascimentoIso && (
+                    {isBirthDateFuture && (
+                      <p className="mt-1 text-[11px] font-medium text-rose-600">
+                        A data de nascimento não pode estar no futuro.
+                      </p>
+                    )}
+                    {!isBirthDateFuture && dataNascimentoText.length === 10 && !dataNascimentoIso && (
                       <p className="mt-1 text-[11px] text-rose-600">
                         Data inválida. Use dd/mm/aaaa (ex.: 15/03/1990).
                       </p>

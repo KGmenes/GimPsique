@@ -6,7 +6,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { neon } from '@/lib/neon'
-import { formatCrp, formatPhoneBr } from '@/lib/utils'
+import {
+  formatCrp,
+  formatPhoneBr,
+  MAX_SESSION_VALUE,
+  validateMonetaryValue,
+} from '@/lib/utils'
 import { ABORDAGENS_TERAPEUTICAS } from '@/types/database'
 
 export function ConfiguracoesPage() {
@@ -55,18 +60,23 @@ export function ConfiguracoesPage() {
       return
     }
 
-    const valorTrimmed = valorPadrao.trim()
-    let valorParaSalvar: number | null = null
-    if (valorTrimmed !== '') {
-      const parsed = Number.parseFloat(valorTrimmed.replace(',', '.'))
-      if (!Number.isFinite(parsed) || parsed < 0) {
-        setError('Informe um valor padrão da sessão válido (ou deixe em branco).')
-        return
-      }
-      valorParaSalvar = parsed
+    const valorCheck = validateMonetaryValue(valorPadrao, MAX_SESSION_VALUE)
+    if (valorCheck.error) {
+      setError(valorCheck.error)
+      return
     }
+    const valorParaSalvar = valorCheck.value
 
-    const parsedDuracao = Math.min(240, Math.max(15, Number.parseInt(duracaoPadrao, 10) || 50))
+    const parsedDuracaoRaw = Number.parseInt(duracaoPadrao, 10)
+    if (!Number.isFinite(parsedDuracaoRaw) || parsedDuracaoRaw < 15) {
+      setError('A duração mínima da sessão é 15 minutos.')
+      return
+    }
+    if (parsedDuracaoRaw > 240) {
+      setError('A duração máxima da sessão é 240 minutos (4 horas).')
+      return
+    }
+    const parsedDuracao = parsedDuracaoRaw
     const valorAnterior =
       psicologo.valor_sessao_padrao !== null && psicologo.valor_sessao_padrao !== undefined
         ? Number(psicologo.valor_sessao_padrao)
@@ -116,7 +126,7 @@ export function ConfiguracoesPage() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 max-w-4xl">
+    <form onSubmit={handleSubmit} className="space-y-6 max-w-4xl" noValidate>
       {success && (
         <Alert tone="success" title="Perfil atualizado">
           {success}

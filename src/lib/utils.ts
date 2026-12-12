@@ -1,6 +1,49 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 
+export const MAX_SESSION_VALUE = 100_000
+export const MAX_TRANSACTION_VALUE = 1_000_000
+
+/**
+ * Normaliza texto para buscas sem diferenciar acentos, apóstrofos ou maiúsculas/minúsculas.
+ * Exemplo: "José d'Ávila" -> "jose davila"
+ */
+export function normalizeSearchText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’`´]/g, '')
+    .toLowerCase()
+    .trim()
+}
+
+/**
+ * Valida valor monetário com mensagem em português simples, evitando erro técnico
+ * "numeric field overflow" no banco.
+ */
+export function validateMonetaryValue(
+  raw: string,
+  maxAllowed = MAX_SESSION_VALUE,
+): { value: number | null; error: string | null } {
+  const trimmed = raw.trim()
+  if (!trimmed) return { value: null, error: null }
+
+  const parsed = Number.parseFloat(trimmed.replace(',', '.'))
+  if (!Number.isFinite(parsed)) {
+    return { value: null, error: 'Informe um valor numérico válido.' }
+  }
+  if (parsed < 0) {
+    return { value: null, error: 'O valor não pode ser negativo.' }
+  }
+  if (parsed > maxAllowed) {
+    return {
+      value: null,
+      error: 'Este valor parece alto demais. Confira se digitou certo.',
+    }
+  }
+  return { value: parsed, error: null }
+}
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
@@ -105,7 +148,7 @@ export function calculateAge(birthDate: string | null | undefined): number | nul
   if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < parsed.getDate())) {
     age -= 1
   }
-  return age >= 0 && age <= 130 ? age : null
+  return age >= 0 && age <= 200 ? age : null
 }
 
 /**
@@ -163,8 +206,7 @@ export function parseDateBrToIso(raw: string | null | undefined): string | null 
     return null
   }
 
-  const currentYear = new Date().getFullYear()
-  if (year < 1900 || year > currentYear + 1 || month < 1 || month > 12 || day < 1 || day > 31) {
+  if (year < 1850 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
     return null
   }
 
@@ -218,6 +260,60 @@ export function formatDateTimeBrInput(raw: string): string {
 }
 
 /**
+ * Formata digitação/colagem de horário para máscara "hh:mm" sem bagunçar os dígitos.
+ * Exemplos: "0900" -> "09:00", "9:00" -> "9:00", "0300" -> "03:00".
+ */
+export function formatTimeBrInput(raw: string): string {
+  const cleaned = raw.trim()
+  if (!cleaned) return ''
+
+  if (cleaned.includes(':')) {
+    const parts = cleaned.split(':')
+    const h = parts[0].replace(/\D/g, '').slice(0, 2)
+    const m = (parts[1] ?? '').replace(/\D/g, '').slice(0, 2)
+    return `${h}:${m}`
+  }
+
+  const digits = cleaned.replace(/\D/g, '').slice(0, 4)
+  if (digits.length <= 2) return digits
+  return `${digits.slice(0, 2)}:${digits.slice(2)}`
+}
+
+/**
+ * Faz parse rigoroso de horário ("09:00", "9:00", "0900", "9") retornando { hour, minute } ou null.
+ */
+export function parseTimeBr(raw: string | null | undefined): { hour: number; minute: number } | null {
+  if (!raw) return null
+  const cleaned = raw.trim()
+  if (!cleaned) return null
+
+  let hour: number
+  let minute: number
+
+  const colonMatch = cleaned.match(/^(\d{1,2}):(\d{1,2})$/)
+  if (colonMatch) {
+    hour = Number.parseInt(colonMatch[1], 10)
+    minute = Number.parseInt(colonMatch[2], 10)
+  } else {
+    const digits = cleaned.replace(/\D/g, '')
+    if (!digits || digits.length > 4) return null
+    if (digits.length <= 2) {
+      hour = Number.parseInt(digits, 10)
+      minute = 0
+    } else if (digits.length === 3) {
+      hour = Number.parseInt(digits.slice(0, 1), 10)
+      minute = Number.parseInt(digits.slice(1, 3), 10)
+    } else {
+      hour = Number.parseInt(digits.slice(0, 2), 10)
+      minute = Number.parseInt(digits.slice(2, 4), 10)
+    }
+  }
+
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null
+  return { hour, minute }
+}
+
+/**
  * Faz parse de "dd/mm/aaaa hh:mm" (ou ISO "YYYY-MM-DDTHH:mm") em Date local validando calendário e hora.
  */
 export function parseDateTimeBrToDate(raw: string | null | undefined): Date | null {
@@ -231,8 +327,8 @@ export function parseDateTimeBrToDate(raw: string | null | undefined): Date | nu
   let hour: number
   let minute: number
 
-  const brMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})[\s,]+(?:às\s+)?(\d{2}):(\d{2})$/i)
-  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/)
+  const brMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})[\s,]+(?:às\s+)?(\d{1,2}):(\d{2})$/i)
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{1,2}):(\d{2})/)
 
   if (brMatch) {
     day = Number.parseInt(brMatch[1], 10)
@@ -287,13 +383,15 @@ export function formatCurrency(value: number): string {
 }
 
 export function getInitials(name: string): string {
-  const parts = name
+  const letterWords = name
     .trim()
     .split(/\s+/)
+    .map((part) => part.replace(/[^A-Za-zÀ-ÿ]/g, ''))
     .filter(Boolean)
-  if (parts.length === 0) return 'GP'
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+
+  if (letterWords.length === 0) return 'GP'
+  if (letterWords.length === 1) return letterWords[0].slice(0, 2).toUpperCase()
+  return `${letterWords[0][0]}${letterWords[letterWords.length - 1][0]}`.toUpperCase()
 }
 
 export function getGreetingByHour(date = new Date()): string {

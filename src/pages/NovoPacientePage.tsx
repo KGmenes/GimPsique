@@ -10,6 +10,8 @@ import { useAuth } from '@/contexts/AuthContext'
 import { neon } from '@/lib/neon'
 import type { Paciente } from '@/types/database'
 
+const DRAFT_KEY_NOVO_PACIENTE = 'gimpsique:draft-novo-paciente-v1'
+
 export function NovoPacientePage() {
   const navigate = useNavigate()
   const { psicologo } = useAuth()
@@ -37,6 +39,11 @@ export function NovoPacientePage() {
       }
 
       const created = data as Paciente
+      try {
+        window.sessionStorage.removeItem(DRAFT_KEY_NOVO_PACIENTE)
+      } catch {
+        // ignore storage errors
+      }
       navigate(`/pacientes/${created.id}`, {
         replace: true,
         state: { successMessage: 'Paciente cadastrado com sucesso!' },
@@ -72,6 +79,7 @@ export function NovoPacientePage() {
       </div>
 
       <PacienteForm
+        draftKey={DRAFT_KEY_NOVO_PACIENTE}
         defaultValorSessao={psicologo?.valor_sessao_padrao}
         submitLabel="Salvar Paciente"
         submitting={submitting}
