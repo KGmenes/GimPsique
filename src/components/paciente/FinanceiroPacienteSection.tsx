@@ -8,6 +8,7 @@ import { maskCurrency } from '@/lib/privacy'
 import { printReciboSessao } from '@/lib/printDocuments'
 import {
   canEmitirReciboSessao,
+  getEffectivePaymentStatus,
   isAbsenceStatus,
   shouldCountSessionAsPending,
   shouldCountSessionAsRecebido,
@@ -106,7 +107,9 @@ export function FinanceiroPacienteSection({
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {billableSessions.map((sessao) => (
+              {billableSessions.map((sessao) => {
+                const effectivePayStatus = getEffectivePaymentStatus(sessao)
+                return (
                 <div
                   key={sessao.id}
                   className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between"
@@ -140,18 +143,18 @@ export function FinanceiroPacienteSection({
 
                     <Badge
                       tone={
-                        sessao.status_pagamento === 'pago'
+                        effectivePayStatus === 'pago'
                           ? 'emerald'
-                          : sessao.status_pagamento === 'pendente'
+                          : effectivePayStatus === 'pendente'
                             ? 'amber'
                             : 'slate'
                       }
                     >
-                      {sessao.status_pagamento === 'pago'
+                      {effectivePayStatus === 'pago'
                         ? 'Pago'
-                        : sessao.status_pagamento === 'pendente'
+                        : effectivePayStatus === 'pendente'
                           ? 'Pendente'
-                          : sessao.status_pagamento === 'pacote'
+                          : effectivePayStatus === 'pacote'
                             ? 'Pacote'
                             : 'Isento'}
                     </Badge>
@@ -180,7 +183,8 @@ export function FinanceiroPacienteSection({
                     )}
                   </div>
                 </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </CardContent>

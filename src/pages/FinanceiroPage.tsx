@@ -46,6 +46,7 @@ import { maskClinicalText, maskCurrency, maskPatientName } from '@/lib/privacy'
 import { printReciboSessao } from '@/lib/printDocuments'
 import {
   canEmitirReciboSessao,
+  getEffectivePaymentStatus,
   isAbsenceStatus,
   shouldCountSessionAsPending,
   shouldCountSessionAsRecebido,
@@ -187,6 +188,7 @@ export function FinanceiroPage() {
       if (shouldCountSessionAsPending(s)) aReceber += val
 
       const isChargedAbsence = isAbsenceStatus(s.status) && Boolean(s.cobrar_falta)
+      const effectiveStatus = getEffectivePaymentStatus(s)
 
       items.push({
         id: s.id,
@@ -198,7 +200,7 @@ export function FinanceiroPage() {
         categoria: isChargedAbsence ? 'Falta cobrada' : 'Sessão',
         pacienteNome: pac?.nome ?? 'Paciente',
         valor: val,
-        status: s.status_pagamento,
+        status: effectiveStatus,
         data: s.data_hora.slice(0, 10),
         formaPagamento: s.forma_pagamento,
         sessao: s,
@@ -957,6 +959,15 @@ export function FinanceiroPage() {
                 </span>
                 )? Esta ação não pode ser desfeita.
               </p>
+              {modalError && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
+                >
+                  {modalError}
+                </p>
+              )}
+
               <div className="flex justify-end gap-2.5 pt-2">
                 <Button
                   type="button"
@@ -1114,9 +1125,9 @@ export function FinanceiroPage() {
                     onChange={(e) => setPacienteId(e.target.value)}
                   >
                     <option value="">Nenhum</option>
-                    {pacientes.map((p) => (
+                    {pacientes.map((p, idx) => (
                       <option key={p.id} value={p.id}>
-                        {p.nome}
+                        {privacyMode ? `Paciente oculto #${idx + 1}` : p.nome}
                       </option>
                     ))}
                   </Select>
@@ -1174,6 +1185,15 @@ export function FinanceiroPage() {
                   </Select>
                 </div>
               </div>
+
+              {modalError && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
+                >
+                  {modalError}
+                </p>
+              )}
 
               <div className="flex justify-end gap-2.5 pt-2">
                 <Button

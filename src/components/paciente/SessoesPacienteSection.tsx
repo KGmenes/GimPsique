@@ -38,7 +38,9 @@ import { usePrivacy } from '@/contexts/PrivacyContext'
 import { maskClinicalText, maskCurrency } from '@/lib/privacy'
 import { printDeclaracaoComparecimento, printReciboSessao } from '@/lib/printDocuments'
 import {
+  canEmitirDeclaracaoSessao,
   canEmitirReciboSessao,
+  getEffectivePaymentStatus,
   isAbsenceStatus,
   isSessaoCobravel,
   shouldCountSessionAsPending,
@@ -215,6 +217,7 @@ export function SessoesPacienteSection({
             {sessoes.map((sessao) => {
               const info = statusMeta[sessao.status]
               const privateOpen = Boolean(revealedPrivateIds[sessao.id])
+              const effectivePayStatus = getEffectivePaymentStatus(sessao)
 
               return (
                 <Card key={sessao.id} className="overflow-hidden transition-shadow hover:shadow-sm">
@@ -281,20 +284,20 @@ export function SessoesPacienteSection({
                             {sessao.valor !== null && (
                               <Badge
                                 tone={
-                                  sessao.status_pagamento === 'pago'
+                                  effectivePayStatus === 'pago'
                                     ? 'emerald'
-                                    : sessao.status_pagamento === 'pendente'
+                                    : effectivePayStatus === 'pendente'
                                       ? 'amber'
                                       : 'slate'
                                 }
                                 className={cn(privacyMode && 'select-none')}
                               >
                                 {maskCurrency(privacyMode, Number(sessao.valor))} •{' '}
-                                {sessao.status_pagamento === 'pago'
+                                {effectivePayStatus === 'pago'
                                   ? 'Pago'
-                                  : sessao.status_pagamento === 'pendente'
+                                  : effectivePayStatus === 'pendente'
                                     ? 'Pendente'
-                                    : sessao.status_pagamento === 'pacote'
+                                    : effectivePayStatus === 'pacote'
                                       ? 'Pacote'
                                       : 'Isento'}
                               </Badge>
@@ -314,22 +317,24 @@ export function SessoesPacienteSection({
                           </Button>
                         )}
 
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            printDeclaracaoComparecimento({
-                              psicologo,
-                              paciente,
-                              dataSessaoIso: sessao.data_hora,
-                              horarioInicio: formatTimePtBr(sessao.data_hora),
-                            })
-                          }
-                          title="Imprimir Declaração de Comparecimento"
-                        >
-                          <FileText className="h-3.5 w-3.5" />
-                          Declaração
-                        </Button>
+                        {canEmitirDeclaracaoSessao(sessao) && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              printDeclaracaoComparecimento({
+                                psicologo,
+                                paciente,
+                                dataSessaoIso: sessao.data_hora,
+                                horarioInicio: formatTimePtBr(sessao.data_hora),
+                              })
+                            }
+                            title="Imprimir Declaração de Comparecimento"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            Declaração
+                          </Button>
+                        )}
 
                         {canEmitirReciboSessao(sessao) && (
                           <Button

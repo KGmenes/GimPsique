@@ -418,6 +418,11 @@ export async function executarAdminAction(params: {
            SET status_conta = $1,
                aprovado_por = CASE WHEN $1 = 'ativo' THEN $2 ELSE aprovado_por END,
                aprovado_em = CASE WHEN $1 = 'ativo' THEN now() ELSE aprovado_em END,
+               trial_ate = CASE
+                 WHEN $1 = 'ativo' AND status_assinatura = 'trial' AND trial_ate IS NULL
+                   THEN (CURRENT_DATE + INTERVAL '14 days')::date
+                 ELSE trial_ate
+               END,
                observacao_admin = COALESCE($3, observacao_admin)
            WHERE id = $4`,
           [novoStatus, actor.id, motivo, target.id],

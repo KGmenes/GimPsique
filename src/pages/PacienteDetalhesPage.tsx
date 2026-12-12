@@ -33,6 +33,7 @@ import {
   maskPatientName,
 } from '@/lib/privacy'
 import { printDeclaracaoComparecimento } from '@/lib/printDocuments'
+import { canEmitirDeclaracaoSessao } from '@/lib/sessionBilling'
 import { buildWhatsAppUrl, calculateAge, cn } from '@/lib/utils'
 import type { DocumentoClinico, Paciente, PacienteStatus, Sessao } from '@/types/database'
 
@@ -361,19 +362,21 @@ export function PacienteDetalhesPage() {
                 Nova Sessão
               </Button>
 
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() =>
-                  printDeclaracaoComparecimento({
-                    psicologo,
-                    paciente,
-                  })
-                }
-              >
-                <FileText className="h-4 w-4" />
-                Declaração
-              </Button>
+              {sessoes.some((s) => canEmitirDeclaracaoSessao(s)) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    printDeclaracaoComparecimento({
+                      psicologo,
+                      paciente,
+                    })
+                  }
+                >
+                  <FileText className="h-4 w-4" />
+                  Declaração
+                </Button>
+              )}
 
               {whatsUrl && (
                 <a

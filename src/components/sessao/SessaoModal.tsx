@@ -167,6 +167,11 @@ export function SessaoModal({
     kind: 'past' | 'far_future'
     dateLabel: string
   } | null>(null)
+  const [futureStatusWarning, setFutureStatusWarning] = useState<{
+    wantsRealizada: boolean
+    wantsPago: boolean
+    dateTimeLabel: string
+  } | null>(null)
   const [zeroValueWarningOpen, setZeroValueWarningOpen] = useState(false)
   const [aiStructuring, setAiStructuring] = useState(false)
   const [aiNotice, setAiNotice] = useState<string | null>(null)
@@ -196,6 +201,7 @@ export function SessaoModal({
     setError(null)
     setConflictDetails(null)
     setExtremeDateWarning(null)
+    setFutureStatusWarning(null)
     setZeroValueWarningOpen(false)
     setConfirmDeleteOpen(false)
     setAiNotice(null)
@@ -240,7 +246,7 @@ export function SessaoModal({
       selectedPatient?.modalidade_preferida === 'presencial' ? 'presencial' : 'online',
     )
     setLinkTeleconsulta('')
-    setStatus(pacienteFixo ? 'realizada' : 'agendada')
+    setStatus('agendada')
     setRecorrente(false)
     setRecorrenciaModo('quantidade')
     setQuantidadeSessoes('4')
@@ -267,7 +273,8 @@ export function SessaoModal({
   useEffect(() => {
     setConflictDetails(null)
     setExtremeDateWarning(null)
-  }, [dataText, horaText, duracaoMinutos, recorrente, recorrenciaModo, quantidadeSessoes, repetirAte, status])
+    setFutureStatusWarning(null)
+  }, [dataText, horaText, duracaoMinutos, recorrente, recorrenciaModo, quantidadeSessoes, repetirAte, status, statusPagamento])
 
   useEffect(() => {
     setZeroValueWarningOpen(false)
@@ -391,31 +398,38 @@ export function SessaoModal({
     }
   }
 
+  function showValidationError(message: string) {
+    setError(message)
+    bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   async function saveSession(options: {
     allowConflictOverride?: boolean
     allowExtremeDate?: boolean
+    allowFutureCompleted?: boolean
     confirmZeroAsIsento?: boolean
   } = {}) {
     const {
       allowConflictOverride = false,
       allowExtremeDate = false,
+      allowFutureCompleted = false,
       confirmZeroAsIsento = false,
     } = options
     setError(null)
 
     const targetPacienteId = pacienteFixo?.id || pacienteId
     if (!targetPacienteId) {
-      setError('Selecione um paciente para registrar a sessão.')
+      showValidationError('Selecione um paciente para registrar a sessão.')
       return
     }
     if (!dataText.trim() || !horaText.trim()) {
-      setError('Informe a data e o horário da sessão.')
+      showValidationError('Informe a data e o horário da sessão.')
       return
     }
 
     const baseDate = buildLocalDateFromParts(dataText, horaText)
     if (!baseDate) {
-      setError(
+      showValidationError(
         'Data ou horário inválido. Use o formato dd/mm/aaaa na data e hh:mm no horário (ex.: 14/12/2026 e 09:00).',
       )
       return
@@ -424,11 +438,11 @@ export function SessaoModal({
     // Validação clara de duração em português (evita mensagem genérica do navegador)
     const parsedDuracaoRaw = Number.parseInt(duracaoMinutos, 10)
     if (!Number.isFinite(parsedDuracaoRaw) || parsedDuracaoRaw < 15) {
-      setError('A duração mínima da sessão é 15 minutos.')
+      showValidationError('A duração mínima da sessão é 15 minutos.')
       return
     }
     if (parsedDuracaoRaw > 240) {
-      setError('A duração máxima da sessão é 240 minutos (4 horas).')
+      showValidationError('A duração máxima da sessão é 240 minutos (4 horas).')
       return
     }
     const parsedDuracao = parsedDuracaoRaw
@@ -436,7 +450,7 @@ export function SessaoModal({
     // Validação de valor monetário (evita "numeric field overflow")
     const valorCheck = validateMonetaryValue(valor, MAX_SESSION_VALUE)
     if (valorCheck.error) {
-      setError(valorCheck.error)
+      showValidationError(valorCheck.error)
       return
     }
     const parsedValor = valorCheck.value
@@ -445,7 +459,7 @@ export function SessaoModal({
     if (proximaSessao.trim() !== '') {
       const parsedNext = parseDateTimeBrToDate(proximaSessao)
       if (!parsedNext) {
-        setError(
+        showValidationError(
           'Data da próxima sessão inválida. Use o formato dd/mm/aaaa hh:mm ou deixe em branco.',
         )
         return
@@ -457,7 +471,7 @@ export function SessaoModal({
     if (dataPagamento.trim() !== '') {
       const parsedPayDate = parseDateBrToIso(dataPagamento)
       if (!parsedPayDate) {
-        setError('Data do pagamento inválida. Use o formato dd/mm/aaaa ou deixe em branco.')
+        showValidationError('Data do pagamento inválida. Use o formato dd/mm/aaaa ou deixe em branco.')
         return
       }
       parsedDataPagIso = parsedPayDate
@@ -465,7 +479,7 @@ export function SessaoModal({
 
     if (!isEditing && allowRecurrence && recorrente) {
       if (recurrenceDates.length < 2) {
-        setError(
+        showValidationError(
           'Para repetir semanalmente, informe ao menos 2 sessões ou uma data final com pelo menos 7 dias após a primeira sessão.',
         )
         return
@@ -473,8 +487,8 @@ export function SessaoModal({
     }
 
     // 1. Confirmação para data no passado ou mais de 1 ano no futuro
+    const now = new Date()
     if (!allowExtremeDate) {
-      const now = new Date()
       const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0)
       const oneYearAhead = new Date(now)
       oneYearAhead.setFullYear(oneYearAhead.getFullYear() + 1)
@@ -516,6 +530,23 @@ export function SessaoModal({
       setZeroValueWarningOpen(true)
       bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
       return
+    }
+
+    // 3. Confirmação ao marcar sessão futura como Realizada ou Pago
+    if (!allowFutureCompleted && baseDate.getTime() > now.getTime()) {
+      const wantsRealizada = status === 'realizada'
+      const wantsPago = effectiveStatusPagamento === 'pago'
+      if (wantsRealizada || wantsPago) {
+        setFutureStatusWarning({
+          wantsRealizada,
+          wantsPago,
+          dateTimeLabel: `${formatShortDatePtBr(baseDate.toISOString())} às ${formatTimePtBr(
+            baseDate.toISOString(),
+          )}`,
+        })
+        bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+        return
+      }
     }
 
     const candidateDates =
@@ -664,11 +695,12 @@ export function SessaoModal({
 
       setConflictDetails(null)
       setExtremeDateWarning(null)
+      setFutureStatusWarning(null)
       setZeroValueWarningOpen(false)
       onSaved()
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao salvar a sessão.')
+      showValidationError(err instanceof Error ? err.message : 'Erro ao salvar a sessão.')
     } finally {
       setSubmitting(false)
     }
@@ -834,6 +866,64 @@ export function SessaoModal({
               </div>
             )}
 
+            {futureStatusWarning && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 space-y-3 shadow-xs"
+              >
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                  <div className="space-y-1 text-sm">
+                    <p className="font-bold text-amber-950">
+                      Esta sessão ainda não aconteceu ({futureStatusWarning.dateTimeLabel}). Marcar
+                      como{' '}
+                      {futureStatusWarning.wantsRealizada && futureStatusWarning.wantsPago
+                        ? 'realizada e paga'
+                        : futureStatusWarning.wantsRealizada
+                          ? 'realizada'
+                          : 'paga'}{' '}
+                      mesmo assim?
+                    </p>
+                    <p className="text-xs text-amber-900/90">
+                      Para agendamentos futuros, normalmente usa-se status{' '}
+                      <strong>Agendada</strong> e pagamento <strong>Pendente</strong>.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setFutureStatusWarning(null)
+                      document.getElementById('ses-status')?.focus()
+                    }}
+                    disabled={submitting}
+                    className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+                  >
+                    Voltar e ajustar
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setFutureStatusWarning(null)
+                      void saveSession({
+                        allowExtremeDate: true,
+                        allowFutureCompleted: true,
+                        confirmZeroAsIsento: statusPagamento === 'isento',
+                      })
+                    }}
+                    disabled={submitting}
+                    className="bg-amber-600 text-white hover:bg-amber-700"
+                  >
+                    Sim, salvar mesmo assim
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {conflictDetails && conflictDetails.length > 0 && (
               <div
                 role="alert"
@@ -878,6 +968,7 @@ export function SessaoModal({
                       void saveSession({
                         allowConflictOverride: true,
                         allowExtremeDate: true,
+                        allowFutureCompleted: true,
                         confirmZeroAsIsento: statusPagamento === 'isento',
                       })
                     }
@@ -910,9 +1001,9 @@ export function SessaoModal({
                     disabled={submitting}
                   >
                     <option value="">Selecione o paciente...</option>
-                    {selectablePacientes.map((p) => (
+                    {selectablePacientes.map((p, idx) => (
                       <option key={p.id} value={p.id}>
-                        {p.nome}
+                        {privacyMode ? `Paciente oculto #${idx + 1}` : p.nome}
                       </option>
                     ))}
                   </Select>
@@ -1643,7 +1734,43 @@ export function SessaoModal({
           </div>
 
           {/* Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-6 py-4">
+          <div className="border-t border-slate-100 bg-slate-50/70 px-6 py-4 space-y-3">
+            {(error ||
+              conflictDetails ||
+              extremeDateWarning ||
+              zeroValueWarningOpen ||
+              futureStatusWarning) && (
+              <div
+                role="status"
+                className={cn(
+                  'flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium',
+                  error
+                    ? 'border-rose-200 bg-rose-50 text-rose-800'
+                    : 'border-amber-200 bg-amber-50 text-amber-900',
+                )}
+              >
+                <span className="min-w-0">
+                  {error
+                    ? error
+                    : conflictDetails
+                      ? 'Conflito de horário detectado — confirme acima ou troque o horário.'
+                      : extremeDateWarning
+                        ? 'Data fora do período habitual — confirme acima ou corrija a data.'
+                        : zeroValueWarningOpen
+                          ? 'Valor R$ 0,00 — confirme acima se a sessão é gratuita/isenta.'
+                          : 'Sessão futura marcada como realizada/paga — confirme acima ou ajuste.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                  className="shrink-0 font-semibold underline underline-offset-2 cursor-pointer"
+                >
+                  Ver aviso
+                </button>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               {isEditing && !confirmDeleteOpen && (
                 <Button
@@ -1705,6 +1832,7 @@ export function SessaoModal({
                   </>
                 )}
               </Button>
+            </div>
             </div>
           </div>
         </form>

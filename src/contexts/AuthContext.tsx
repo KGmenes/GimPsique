@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { SITE_CONFIG } from '@/config/siteConfig'
 import { getAuthBearerToken, isNeonConfigured, neon } from '@/lib/neon'
 import { validateNewPassword } from '@/lib/passwordPolicy'
 import type { Psicologo } from '@/types/database'
@@ -117,6 +118,10 @@ async function fetchOrCreatePsicologo(
   const crp = extra?.crp?.trim() || null
   const abordagem = extra?.abordagem?.trim() || null
 
+  const trialEnd = new Date()
+  trialEnd.setDate(trialEnd.getDate() + SITE_CONFIG.trialDays)
+  const trialAteIso = trialEnd.toISOString().slice(0, 10)
+
   const { data: inserted, error: insertError } = await neon
     .from('psicologos')
     .insert({
@@ -125,6 +130,8 @@ async function fetchOrCreatePsicologo(
       email: authUser.email,
       crp,
       abordagem,
+      status_assinatura: 'trial',
+      trial_ate: trialAteIso,
     })
     .select('*')
     .single()

@@ -913,7 +913,7 @@ export function LandingPage() {
                         to="/cadastro"
                         className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-blue-700 px-6 py-3.5 text-base font-bold text-white shadow-lg shadow-blue-700/25 transition-all hover:bg-blue-800 hover:-translate-y-0.5"
                       >
-                        Começar meu teste grátis
+                        Começar meus {SITE_CONFIG.trialDays} dias grátis
                         <ArrowRight className="h-5 w-5" />
                       </Link>
                       <p className="text-center text-xs text-slate-500">
