@@ -37,6 +37,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { printDeclaracaoComparecimento, printReciboSessao } from '@/lib/printDocuments'
 import {
+  canEmitirReciboSessao,
   isAbsenceStatus,
   isSessaoCobravel,
   shouldCountSessionAsPending,
@@ -329,15 +330,17 @@ export function SessoesPacienteSection({
                           Declaração
                         </Button>
 
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => printReciboSessao({ psicologo, paciente, sessao })}
-                          title="Imprimir Recibo de Pagamento"
-                        >
-                          <Receipt className="h-3.5 w-3.5" />
-                          Recibo
-                        </Button>
+                        {canEmitirReciboSessao(sessao) && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => printReciboSessao({ psicologo, paciente, sessao })}
+                            title="Imprimir Recibo de Pagamento"
+                          >
+                            <Receipt className="h-3.5 w-3.5" />
+                            Recibo
+                          </Button>
+                        )}
 
                         <Button size="sm" variant="secondary" onClick={() => onEditarSessao(sessao)}>
                           <Edit3 className="h-3.5 w-3.5" />
@@ -352,7 +355,9 @@ export function SessoesPacienteSection({
                         <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                           Temas abordados
                         </p>
-                        <p className="mt-1 text-sm text-slate-800">{sessao.temas_abordados}</p>
+                        <p className={cn('mt-1 text-sm text-slate-800', privacyMode && 'privacy-blur')}>
+                          {sessao.temas_abordados}
+                        </p>
                       </div>
                     )}
 
@@ -363,7 +368,12 @@ export function SessoesPacienteSection({
                           <FileCheck2 className="h-3.5 w-3.5" />
                           Evolução de Prontuário (Oficial CFP)
                         </div>
-                        <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+                        <p
+                          className={cn(
+                            'mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-700',
+                            privacyMode && 'privacy-blur',
+                          )}
+                        >
                           {sessao.evolucao_prontuario}
                         </p>
                       </div>
@@ -396,7 +406,12 @@ export function SessoesPacienteSection({
                           </button>
                         </div>
                         {privateOpen && (
-                          <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-blue-950/90">
+                          <p
+                            className={cn(
+                              'mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-blue-950/90',
+                              privacyMode && 'privacy-blur',
+                            )}
+                          >
                             {sessao.anotacoes_privadas}
                           </p>
                         )}
@@ -407,7 +422,9 @@ export function SessoesPacienteSection({
                     {sessao.plano_acao_casa && (
                       <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 px-4 py-3 text-sm text-emerald-950">
                         <span className="font-semibold">Plano de ação / Casa: </span>
-                        {sessao.plano_acao_casa}
+                        <span className={cn(privacyMode && 'privacy-blur')}>
+                          {sessao.plano_acao_casa}
+                        </span>
                       </div>
                     )}
                   </CardContent>

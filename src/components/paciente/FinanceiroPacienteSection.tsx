@@ -6,6 +6,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { printReciboSessao } from '@/lib/printDocuments'
 import {
+  canEmitirReciboSessao,
   isAbsenceStatus,
   shouldCountSessionAsPending,
   shouldCountSessionAsRecebido,
@@ -166,14 +167,16 @@ export function FinanceiroPacienteSection({
                       </Button>
                     )}
 
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => printReciboSessao({ psicologo, paciente, sessao })}
-                    >
-                      <Receipt className="h-3.5 w-3.5" />
-                      Recibo (PDF)
-                    </Button>
+                    {canEmitirReciboSessao(sessao) && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => printReciboSessao({ psicologo, paciente, sessao })}
+                      >
+                        <Receipt className="h-3.5 w-3.5" />
+                        Recibo (PDF)
+                      </Button>
+                    )}
                   </div>
                 </div>
               ))}

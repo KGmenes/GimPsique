@@ -26,6 +26,7 @@ import {
   formatPhoneBr,
   formatTimeShortcut,
   isoDateToBr,
+  isValidCpf,
   parseDateBrToIso,
 } from '@/lib/utils'
 import {
@@ -115,8 +116,8 @@ export function PacienteForm({
     const val = initialData?.valor_sessao
     return val !== null && val !== undefined ? String(val) : ''
   })
-  const [dataInicioTratamento, setDataInicioTratamento] = useState(
-    initialData?.data_inicio_tratamento ?? '',
+  const [dataInicioTratamentoText, setDataInicioTratamentoText] = useState(() =>
+    isoDateToBr(initialData?.data_inicio_tratamento),
   )
 
   // Aba 2 — Clínico / Anamnese
@@ -157,6 +158,12 @@ export function PacienteForm({
     () => parseDateBrToIso(dataNascimentoText),
     [dataNascimentoText],
   )
+  const dataInicioTratamentoIso = useMemo(
+    () => parseDateBrToIso(dataInicioTratamentoText),
+    [dataInicioTratamentoText],
+  )
+  const cpfDigitsCount = cpf.replace(/\D/g, '').length
+  const cpfInvalidInline = cpfDigitsCount === 11 && !isValidCpf(cpf)
   const calculatedAge = useMemo(() => calculateAge(dataNascimentoIso), [dataNascimentoIso])
 
   const allObjetivosOptions = useMemo(() => {
@@ -254,6 +261,22 @@ export function PacienteForm({
       return
     }
 
+    if (cpf.trim() !== '' && !isValidCpf(cpf)) {
+      setLocalError(
+        'Este CPF parece inválido. Confira os números ou deixe o campo vazio.',
+      )
+      setActiveTab('pessoal')
+      return
+    }
+
+    if (dataInicioTratamentoText.trim() !== '' && !dataInicioTratamentoIso) {
+      setLocalError(
+        'Data de início do tratamento inválida. Informe ou cole no formato dd/mm/aaaa.',
+      )
+      setActiveTab('pessoal')
+      return
+    }
+
     const parsedValor =
       valorSessao.trim() === ''
         ? null
@@ -276,7 +299,7 @@ export function PacienteForm({
       responsavel_legal: responsavelLegal.trim() || null,
       valor_sessao: parsedValor !== null && Number.isFinite(parsedValor) ? parsedValor : null,
       modalidade_preferida: modalidadePreferida,
-      data_inicio_tratamento: dataInicioTratamento || null,
+      data_inicio_tratamento: dataInicioTratamentoIso,
       queixa_principal: queixaPrincipal.trim() || null,
       demanda_inicial: demandaInicial.trim() || null,
       objetivos_terapeuticos: objetivosTerapeuticos,
@@ -458,15 +481,27 @@ export function PacienteForm({
                   </div>
 
                   <div>
-                    <Label htmlFor="pac-cpf">CPF (para recibos)</Label>
+                    <Label htmlFor="pac-cpf">CPF (para recibos — opcional)</Label>
                     <Input
                       id="pac-cpf"
                       inputMode="numeric"
                       placeholder="000.000.000-00"
                       value={cpf}
                       onChange={(e) => setCpf(formatCpf(e.target.value))}
+                      onPaste={(e) => {
+                        e.preventDefault()
+                        setCpf(formatCpf(e.clipboardData.getData('text')))
+                      }}
+                      className={cn(
+                        cpfInvalidInline && 'border-rose-400 focus-visible:border-rose-500',
+                      )}
                       disabled={submitting}
                     />
+                    {cpfInvalidInline && (
+                      <p className="mt-1 text-[11px] font-medium text-rose-600">
+                        Este CPF parece inválido. Confira os números ou deixe o campo vazio.
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -649,9 +684,20 @@ export function PacienteForm({
                     <Label htmlFor="pac-inicio">Data de início do tratamento</Label>
                     <Input
                       id="pac-inicio"
-                      type="date"
-                      value={dataInicioTratamento}
-                      onChange={(e) => setDataInicioTratamento(e.target.value)}
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={10}
+                      placeholder="dd/mm/aaaa"
+                      value={dataInicioTratamentoText}
+                      onChange={(e) =>
+                        setDataInicioTratamentoText(formatDateBrInput(e.target.value))
+                      }
+                      onPaste={(e) => {
+                        e.preventDefault()
+                        setDataInicioTratamentoText(
+                          formatDateBrInput(e.clipboardData.getData('text')),
+                        )
+                      }}
                       disabled={submitting}
                     />
                   </div>

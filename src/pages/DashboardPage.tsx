@@ -232,6 +232,15 @@ export function DashboardPage() {
     const weekRealized = weekSessions.filter((s) => s.status === 'realizada').length
     const weekScheduled = weekSessions.filter((s) => s.status === 'agendada').length
 
+    // Próxima sessão agendada (mesmo que seja na semana seguinte)
+    const nextUpcomingSession =
+      sessoes
+        .filter((s) => s.status === 'agendada' && new Date(s.data_hora) >= now)
+        .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())[0] ??
+      null
+
+    const weekRangeLabel = `${formatShortDatePtBr(weekStart.toISOString()).slice(0, 5)} a ${formatShortDatePtBr(weekEnd.toISOString()).slice(0, 5)}`
+
     // Agenda de hoje (ordenada por horário crescente)
     const todaySessions = sessoes
       .filter((s) => s.status !== 'cancelada' && isSameDay(new Date(s.data_hora), now))
@@ -337,6 +346,8 @@ export function DashboardPage() {
       weekSessionsCount: weekSessions.length,
       weekRealized,
       weekScheduled,
+      weekRangeLabel,
+      nextUpcomingSession,
       receivedMonth,
       pendingMonth,
       todaySessions,
@@ -464,7 +475,7 @@ export function DashboardPage() {
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Sessões da Semana
+                  Sessões desta semana
                 </p>
                 <p className="mt-2 font-display text-3xl font-bold text-slate-900">
                   {metrics.weekSessionsCount}
@@ -474,11 +485,19 @@ export function DashboardPage() {
                 <CalendarCheck2 className="h-5 w-5" />
               </div>
             </div>
-            <p className="mt-3 text-xs text-slate-500">
+            <p className="mt-2.5 text-xs text-slate-500">
+              <span className="font-medium text-slate-600">{metrics.weekRangeLabel}</span>
+              {' · '}
               <span className="font-semibold text-emerald-700">{metrics.weekRealized} realizadas</span>
               {' · '}
               <span className="font-semibold text-blue-700">{metrics.weekScheduled} agendadas</span>
             </p>
+            {metrics.nextUpcomingSession && (
+              <p className="mt-1 text-[11px] font-medium text-blue-700">
+                Próxima agendada: {formatShortDatePtBr(metrics.nextUpcomingSession.data_hora).slice(0, 5)} às{' '}
+                {formatTimePtBr(metrics.nextUpcomingSession.data_hora)}
+              </p>
+            )}
           </CardContent>
         </Card>
 

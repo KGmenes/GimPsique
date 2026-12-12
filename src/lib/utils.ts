@@ -19,6 +19,32 @@ export function formatCpf(raw: string): string {
   return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`
 }
 
+/**
+ * Valida CPF brasileiro verificando 11 dígitos, rejeitando sequências repetidas
+ * (ex.: 000.000.000-00) e conferindo ambos os dígitos verificadores.
+ */
+export function isValidCpf(raw: string): boolean {
+  const digits = raw.replace(/\D/g, '')
+  if (digits.length !== 11) return false
+  if (/^(\d)\1{10}$/.test(digits)) return false
+
+  let sum = 0
+  for (let i = 0; i < 9; i += 1) {
+    sum += Number.parseInt(digits[i], 10) * (10 - i)
+  }
+  let remainder = (sum * 10) % 11
+  if (remainder === 10) remainder = 0
+  if (remainder !== Number.parseInt(digits[9], 10)) return false
+
+  sum = 0
+  for (let i = 0; i < 10; i += 1) {
+    sum += Number.parseInt(digits[i], 10) * (11 - i)
+  }
+  remainder = (sum * 10) % 11
+  if (remainder === 10) remainder = 0
+  return remainder === Number.parseInt(digits[10], 10)
+}
+
 export function formatPhoneBr(raw: string): string {
   const digits = raw.replace(/\D/g, '').slice(0, 11)
   if (digits.length === 0) return ''
@@ -152,6 +178,105 @@ export function parseDateBrToIso(raw: string | null | undefined): string | null 
   }
 
   return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+/**
+ * Formata ISO/Date para data e hora brasileira "dd/mm/aaaa hh:mm".
+ */
+export function isoDateTimeToBr(isoOrDate: string | Date | null | undefined): string {
+  if (!isoOrDate) return ''
+  const date = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`
+}
+
+/**
+ * Formata digitação ou texto colado (ex.: "14/12/2026 10:00", "2026-12-14T10:00", "141220261000")
+ * para máscara "dd/mm/aaaa hh:mm".
+ */
+export function formatDateTimeBrInput(raw: string): string {
+  const trimmed = raw.trim()
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/)
+  if (isoMatch) {
+    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]} ${isoMatch[4]}:${isoMatch[5]}`
+  }
+
+  const digits = trimmed.replace(/\D/g, '').slice(0, 12)
+  if (digits.length <= 2) return digits
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`
+  if (digits.length <= 8) return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
+  if (digits.length <= 10) {
+    return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4, 8)} ${digits.slice(8)}`
+  }
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4, 8)} ${digits.slice(
+    8,
+    10,
+  )}:${digits.slice(10)}`
+}
+
+/**
+ * Faz parse de "dd/mm/aaaa hh:mm" (ou ISO "YYYY-MM-DDTHH:mm") em Date local validando calendário e hora.
+ */
+export function parseDateTimeBrToDate(raw: string | null | undefined): Date | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+
+  let day: number
+  let month: number
+  let year: number
+  let hour: number
+  let minute: number
+
+  const brMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})[\s,]+(?:às\s+)?(\d{2}):(\d{2})$/i)
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/)
+
+  if (brMatch) {
+    day = Number.parseInt(brMatch[1], 10)
+    month = Number.parseInt(brMatch[2], 10)
+    year = Number.parseInt(brMatch[3], 10)
+    hour = Number.parseInt(brMatch[4], 10)
+    minute = Number.parseInt(brMatch[5], 10)
+  } else if (isoMatch) {
+    year = Number.parseInt(isoMatch[1], 10)
+    month = Number.parseInt(isoMatch[2], 10)
+    day = Number.parseInt(isoMatch[3], 10)
+    hour = Number.parseInt(isoMatch[4], 10)
+    minute = Number.parseInt(isoMatch[5], 10)
+  } else {
+    return null
+  }
+
+  if (
+    year < 1900 ||
+    year > 2100 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59
+  ) {
+    return null
+  }
+
+  const parsed = new Date(year, month - 1, day, hour, minute, 0, 0)
+  if (
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day ||
+    parsed.getHours() !== hour ||
+    parsed.getMinutes() !== minute
+  ) {
+    return null
+  }
+
+  return parsed
 }
 
 export function formatCurrency(value: number): string {

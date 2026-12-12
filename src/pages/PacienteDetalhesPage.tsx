@@ -239,7 +239,14 @@ export function PacienteDetalhesPage() {
                   : 'Alerta Clínico Registrado'}
             </p>
             {paciente.alertas_clinicos && (
-              <p className="mt-0.5 text-xs sm:text-sm opacity-90">{paciente.alertas_clinicos}</p>
+              <p
+                className={cn(
+                  'mt-0.5 text-xs sm:text-sm opacity-90',
+                  privacyMode && 'privacy-blur',
+                )}
+              >
+                {paciente.alertas_clinicos}
+              </p>
             )}
           </div>
         </div>
@@ -268,7 +275,9 @@ export function PacienteDetalhesPage() {
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-slate-500">
                   {age !== null && <span>{age} anos</span>}
-                  {paciente.profissao && <span>{paciente.profissao}</span>}
+                  {paciente.profissao && (
+                    <span className={cn(privacyMode && 'privacy-blur')}>{paciente.profissao}</span>
+                  )}
                   {paciente.valor_sessao !== null && (
                     <span className={cn('font-medium text-blue-800', privacyMode && 'privacy-blur')}>
                       Sessão: {formatCurrency(Number(paciente.valor_sessao))}

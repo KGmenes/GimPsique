@@ -54,3 +54,16 @@ export function shouldIncludeSessionInFinanceiro(
   // Preserva no histórico apenas se já foi efetivamente paga anteriormente
   return sessao.status_pagamento === 'pago'
 }
+
+/**
+ * Sessões isentas/sociais ou com valor R$ 0,00 (ou não cobráveis) não geram recibo de pagamento.
+ */
+export function canEmitirReciboSessao(
+  sessao: Pick<Sessao, 'status' | 'cobrar_falta' | 'status_pagamento' | 'valor'>,
+): boolean {
+  if (sessao.status_pagamento === 'isento') return false
+  const valor = Number(sessao.valor ?? 0)
+  if (!Number.isFinite(valor) || valor <= 0) return false
+  if (!isSessaoCobravel(sessao) && sessao.status_pagamento !== 'pago') return false
+  return true
+}

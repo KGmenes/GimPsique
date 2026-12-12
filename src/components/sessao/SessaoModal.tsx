@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
+  Activity,
+  AlertTriangle,
   Calendar,
   Check,
   FileCheck2,
@@ -8,6 +10,7 @@ import {
   Repeat,
   Save,
   ShieldCheck,
+  Smile,
   Sparkles,
   Trash2,
   Video,
@@ -19,10 +22,21 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/card'
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
+import { usePrivacy } from '@/contexts/PrivacyContext'
 import { estruturarEvolucaoIA } from '@/lib/assistenteClinico'
 import { neon } from '@/lib/neon'
 import { isAbsenceStatus, isNonBillableStatus } from '@/lib/sessionBilling'
-import { cn, formatShortDatePtBr } from '@/lib/utils'
+import {
+  cn,
+  formatDateBrInput,
+  formatDateTimeBrInput,
+  formatShortDatePtBr,
+  formatTimePtBr,
+  isoDateTimeToBr,
+  isoDateToBr,
+  parseDateBrToIso,
+  parseDateTimeBrToDate,
+} from '@/lib/utils'
 import {
   EMOCOES_OPTIONS,
   type FormaPagamentoSessao,
@@ -49,25 +63,17 @@ interface SessaoModalProps {
   allowRecurrence?: boolean
 }
 
-function toLocalDateTimeInput(isoOrDate: string | Date): string {
-  const date = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate
-  if (Number.isNaN(date.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`
-}
-
-function toLocalDateInput(date: Date): string {
-  if (Number.isNaN(date.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-}
-
 function addDays(date: Date, days: number): Date {
   const next = new Date(date)
   next.setDate(next.getDate() + days)
   return next
+}
+
+interface ConflictDetail {
+  dateLabel: string
+  timeLabel: string
+  otherPatientName: string | null
+  samePatient: boolean
 }
 
 const EMPTY_PACIENTES: Paciente[] = []
@@ -83,6 +89,7 @@ export function SessaoModal({
   allowRecurrence = false,
 }: SessaoModalProps) {
   const { psicologo } = useAuth()
+  const { privacyMode } = usePrivacy()
   const isEditing = Boolean(sessaoInicial)
 
   const [pacienteId, setPacienteId] = useState('')
@@ -117,11 +124,14 @@ export function SessaoModal({
 
   const [submitting, setSubmitting] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [conflictDetails, setConflictDetails] = useState<ConflictDetail[] | null>(null)
   const [aiStructuring, setAiStructuring] = useState(false)
   const [aiNotice, setAiNotice] = useState<string | null>(null)
   const [aiError, setAiError] = useState<string | null>(null)
   const initializedKeyRef = useRef<string | null>(null)
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null)
 
   const initKey = open
     ? `${sessaoInicial?.id ?? 'new'}|${pacienteFixo?.id ?? ''}|${defaultDateIso ?? ''}|${allowRecurrence ? '1' : '0'}`
@@ -138,12 +148,14 @@ export function SessaoModal({
     initializedKeyRef.current = initKey
 
     setError(null)
+    setConflictDetails(null)
+    setConfirmDeleteOpen(false)
     setAiNotice(null)
     setAiError(null)
 
     if (sessaoInicial) {
       setPacienteId(sessaoInicial.paciente_id)
-      setDataHora(toLocalDateTimeInput(sessaoInicial.data_hora))
+      setDataHora(isoDateTimeToBr(sessaoInicial.data_hora))
       setDuracaoMinutos(String(sessaoInicial.duracao_minutos ?? 50))
       setModalidade(sessaoInicial.modalidade)
       setLinkTeleconsulta(sessaoInicial.link_teleconsulta ?? '')
@@ -157,20 +169,20 @@ export function SessaoModal({
       setAnotacoesPrivadas(sessaoInicial.anotacoes_privadas ?? '')
       setPlanoAcaoCasa(sessaoInicial.plano_acao_casa ?? '')
       setProximaSessao(
-        sessaoInicial.proxima_sessao ? toLocalDateTimeInput(sessaoInicial.proxima_sessao) : '',
+        sessaoInicial.proxima_sessao ? isoDateTimeToBr(sessaoInicial.proxima_sessao) : '',
       )
       setValor(sessaoInicial.valor !== null && sessaoInicial.valor !== undefined ? String(sessaoInicial.valor) : '')
       setCobrarFalta(Boolean(sessaoInicial.cobrar_falta))
       setStatusPagamento(sessaoInicial.status_pagamento)
       setFormaPagamento(sessaoInicial.forma_pagamento ?? '')
-      setDataPagamento(sessaoInicial.data_pagamento ?? '')
+      setDataPagamento(isoDateToBr(sessaoInicial.data_pagamento))
       return
     }
 
     const selectedPatient = pacienteFixo ?? pacientes[0]
     const initialDate = defaultDateIso ? new Date(defaultDateIso) : new Date()
     setPacienteId(selectedPatient?.id ?? '')
-    setDataHora(toLocalDateTimeInput(initialDate))
+    setDataHora(isoDateTimeToBr(initialDate))
     setDuracaoMinutos(String(psicologo?.duracao_sessao_padrao ?? 50))
     setModalidade(
       selectedPatient?.modalidade_preferida === 'presencial' ? 'presencial' : 'online',
@@ -180,7 +192,7 @@ export function SessaoModal({
     setRecorrente(false)
     setRecorrenciaModo('quantidade')
     setQuantidadeSessoes('4')
-    setRepetirAte(toLocalDateInput(addDays(initialDate, 21)))
+    setRepetirAte(isoDateToBr(addDays(initialDate, 21).toISOString().slice(0, 10)))
     setHumorEscala(null)
     setAnsiedadeEscala(null)
     setEmocoes([])
@@ -199,6 +211,11 @@ export function SessaoModal({
     setDataPagamento('')
   }, [open, initKey, sessaoInicial, pacienteFixo, pacientes, defaultDateIso, psicologo, allowRecurrence])
 
+  // Limpa aviso de conflito sempre que o horário/duração/recorrência mudar
+  useEffect(() => {
+    setConflictDetails(null)
+  }, [dataHora, duracaoMinutos, recorrente, recorrenciaModo, quantidadeSessoes, repetirAte, status])
+
   const selectedPatientForDisplay = useMemo(() => {
     if (pacienteFixo) return pacienteFixo
     return pacientes.find((p) => p.id === pacienteId) ?? null
@@ -206,8 +223,8 @@ export function SessaoModal({
 
   const recurrenceDates = useMemo(() => {
     if (!allowRecurrence || isEditing || !recorrente || !dataHora) return [] as Date[]
-    const base = new Date(dataHora)
-    if (Number.isNaN(base.getTime())) return [] as Date[]
+    const base = parseDateTimeBrToDate(dataHora)
+    if (!base) return [] as Date[]
 
     if (recorrenciaModo === 'quantidade') {
       const parsed = Number.parseInt(quantidadeSessoes, 10)
@@ -216,8 +233,9 @@ export function SessaoModal({
       return Array.from({ length: count }, (_, idx) => addDays(base, idx * 7))
     }
 
-    if (!repetirAte) return [] as Date[]
-    const endLimit = new Date(`${repetirAte}T23:59:59`)
+    const endIso = parseDateBrToIso(repetirAte)
+    if (!endIso) return [] as Date[]
+    const endLimit = new Date(`${endIso}T23:59:59`)
     if (Number.isNaN(endLimit.getTime()) || endLimit < base) return [] as Date[]
 
     const dates: Date[] = []
@@ -316,8 +334,7 @@ export function SessaoModal({
     }
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function saveSession(allowConflictOverride: boolean) {
     setError(null)
 
     const targetPacienteId = pacienteFixo?.id || pacienteId
@@ -325,15 +342,37 @@ export function SessaoModal({
       setError('Selecione um paciente para registrar a sessão.')
       return
     }
-    if (!dataHora) {
+    if (!dataHora.trim()) {
       setError('Informe a data e o horário da sessão.')
       return
     }
 
-    const baseDate = new Date(dataHora)
-    if (Number.isNaN(baseDate.getTime())) {
-      setError('Data ou horário inválido.')
+    const baseDate = parseDateTimeBrToDate(dataHora)
+    if (!baseDate) {
+      setError('Data ou horário inválido. Use o formato dd/mm/aaaa hh:mm (ex.: 14/12/2026 10:00).')
       return
+    }
+
+    let parsedProximaIso: string | null = null
+    if (proximaSessao.trim() !== '') {
+      const parsedNext = parseDateTimeBrToDate(proximaSessao)
+      if (!parsedNext) {
+        setError(
+          'Data da próxima sessão inválida. Use o formato dd/mm/aaaa hh:mm ou deixe em branco.',
+        )
+        return
+      }
+      parsedProximaIso = parsedNext.toISOString()
+    }
+
+    let parsedDataPagIso: string | null = null
+    if (dataPagamento.trim() !== '') {
+      const parsedPayDate = parseDateBrToIso(dataPagamento)
+      if (!parsedPayDate) {
+        setError('Data do pagamento inválida. Use o formato dd/mm/aaaa ou deixe em branco.')
+        return
+      }
+      parsedDataPagIso = parsedPayDate
     }
 
     const parsedDuracao = Math.min(480, Math.max(10, Number.parseInt(duracaoMinutos, 10) || 50))
@@ -349,36 +388,118 @@ export function SessaoModal({
       }
     }
 
-    const effectiveCobrarFalta = isAbsenceStatus(status) ? cobrarFalta : false
-
-    const baseRecord = {
-      ...(psicologo?.id ? { psicologo_id: psicologo.id } : {}),
-      paciente_id: targetPacienteId,
-      data_hora: baseDate.toISOString(),
-      duracao_minutos: parsedDuracao,
-      modalidade,
-      link_teleconsulta: modalidade === 'online' ? linkTeleconsulta.trim() || null : null,
-      status,
-      cobrar_falta: effectiveCobrarFalta,
-      humor_escala: humorEscala,
-      ansiedade_escala: ansiedadeEscala,
-      emocoes,
-      temas_abordados: temasAbordados.trim() || null,
-      evolucao_prontuario: evolucaoProntuario.trim() || null,
-      anotacoes_privadas: anotacoesPrivadas.trim() || null,
-      plano_acao_casa: planoAcaoCasa.trim() || null,
-      proxima_sessao: proximaSessao ? new Date(proximaSessao).toISOString() : null,
-      valor: parsedValor !== null && Number.isFinite(parsedValor) ? parsedValor : null,
-      status_pagamento: statusPagamento,
-      forma_pagamento: formaPagamento || null,
-      data_pagamento:
-        statusPagamento === 'pago'
-          ? dataPagamento || new Date().toISOString().slice(0, 10)
-          : dataPagamento || null,
-    }
+    const candidateDates =
+      !isEditing && allowRecurrence && recorrente ? recurrenceDates : [baseDate]
 
     setSubmitting(true)
     try {
+      // Verifica conflitos com outras sessões ativas antes de salvar
+      if (!allowConflictOverride && !isNonBillableStatus(status)) {
+        const { data: existingRaw, error: checkErr } = await neon
+          .from('sessoes')
+          .select('id, paciente_id, data_hora, duracao_minutos, status')
+          .neq('status', 'cancelada')
+          .neq('status', 'remarcada')
+
+        if (!checkErr && Array.isArray(existingRaw)) {
+          const existingSessions = existingRaw as Pick<
+            Sessao,
+            'id' | 'paciente_id' | 'data_hora' | 'duracao_minutos' | 'status'
+          >[]
+
+          const patientNameMap = new Map<string, string>()
+          for (const p of pacientes) patientNameMap.set(p.id, p.nome)
+          if (pacienteFixo) patientNameMap.set(pacienteFixo.id, pacienteFixo.nome)
+
+          const foundConflicts: ConflictDetail[] = []
+          const missingNameIds = new Set<string>()
+
+          for (const candStart of candidateDates) {
+            const candStartMs = candStart.getTime()
+            const candEndMs = candStartMs + parsedDuracao * 60_000
+
+            for (const ex of existingSessions) {
+              if (isEditing && sessaoInicial && ex.id === sessaoInicial.id) continue
+              const exStartMs = new Date(ex.data_hora).getTime()
+              if (Number.isNaN(exStartMs)) continue
+              const exEndMs = exStartMs + (Number(ex.duracao_minutos) || 50) * 60_000
+
+              if (candStartMs < exEndMs && exStartMs < candEndMs) {
+                const samePatient = ex.paciente_id === targetPacienteId
+                const knownName = patientNameMap.get(ex.paciente_id) ?? null
+                if (!knownName && !samePatient) missingNameIds.add(ex.paciente_id)
+                foundConflicts.push({
+                  dateLabel: formatShortDatePtBr(ex.data_hora),
+                  timeLabel: formatTimePtBr(ex.data_hora),
+                  otherPatientName: knownName,
+                  samePatient,
+                })
+                break
+              }
+            }
+          }
+
+          if (foundConflicts.length > 0) {
+            if (!privacyMode && missingNameIds.size > 0) {
+              const { data: pacNames } = await neon
+                .from('pacientes')
+                .select('id, nome')
+                .in('id', Array.from(missingNameIds))
+              if (Array.isArray(pacNames)) {
+                for (const row of pacNames as { id: string; nome: string }[]) {
+                  patientNameMap.set(row.id, row.nome)
+                }
+                for (const c of foundConflicts) {
+                  if (!c.otherPatientName && !c.samePatient) {
+                    const matchEx = existingSessions.find(
+                      (ex) =>
+                        formatShortDatePtBr(ex.data_hora) === c.dateLabel &&
+                        formatTimePtBr(ex.data_hora) === c.timeLabel,
+                    )
+                    if (matchEx) {
+                      c.otherPatientName = patientNameMap.get(matchEx.paciente_id) ?? null
+                    }
+                  }
+                }
+              }
+            }
+
+            setConflictDetails(foundConflicts)
+            setSubmitting(false)
+            bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+            return
+          }
+        }
+      }
+
+      const effectiveCobrarFalta = isAbsenceStatus(status) ? cobrarFalta : false
+
+      const baseRecord = {
+        ...(psicologo?.id ? { psicologo_id: psicologo.id } : {}),
+        paciente_id: targetPacienteId,
+        data_hora: baseDate.toISOString(),
+        duracao_minutos: parsedDuracao,
+        modalidade,
+        link_teleconsulta: modalidade === 'online' ? linkTeleconsulta.trim() || null : null,
+        status,
+        cobrar_falta: effectiveCobrarFalta,
+        humor_escala: humorEscala,
+        ansiedade_escala: ansiedadeEscala,
+        emocoes,
+        temas_abordados: temasAbordados.trim() || null,
+        evolucao_prontuario: evolucaoProntuario.trim() || null,
+        anotacoes_privadas: anotacoesPrivadas.trim() || null,
+        plano_acao_casa: planoAcaoCasa.trim() || null,
+        proxima_sessao: parsedProximaIso,
+        valor: parsedValor !== null && Number.isFinite(parsedValor) ? parsedValor : null,
+        status_pagamento: statusPagamento,
+        forma_pagamento: formaPagamento || null,
+        data_pagamento:
+          statusPagamento === 'pago'
+            ? parsedDataPagIso || new Date().toISOString().slice(0, 10)
+            : parsedDataPagIso,
+      }
+
       if (isEditing && sessaoInicial) {
         const { error: updateErr } = await neon
           .from('sessoes')
@@ -406,6 +527,7 @@ export function SessaoModal({
         if (insertErr) throw new Error(insertErr.message)
       }
 
+      setConflictDetails(null)
       onSaved()
       onClose()
     } catch (err) {
@@ -415,16 +537,19 @@ export function SessaoModal({
     }
   }
 
-  async function handleDelete() {
-    if (!sessaoInicial) return
-    const confirmed = window.confirm('Deseja realmente excluir esta sessão do histórico?')
-    if (!confirmed) return
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    await saveSession(false)
+  }
 
+  async function handleDeleteConfirmed() {
+    if (!sessaoInicial || deleting) return
     setDeleting(true)
     setError(null)
     try {
       const { error: delErr } = await neon.from('sessoes').delete().eq('id', sessaoInicial.id)
       if (delErr) throw new Error(delErr.message)
+      setConfirmDeleteOpen(false)
       onSaved()
       onClose()
     } catch (err) {
@@ -466,11 +591,68 @@ export function SessaoModal({
 
         {/* Body */}
         <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
-          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+          <div ref={bodyScrollRef} className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
             {error && (
               <Alert tone="error" title="Não foi possível salvar">
                 {error}
               </Alert>
+            )}
+
+            {conflictDetails && conflictDetails.length > 0 && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 space-y-3 shadow-xs"
+              >
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                  <div className="space-y-1 text-sm">
+                    <p className="font-bold text-amber-950">
+                      Você já tem uma sessão neste horário com{' '}
+                      {privacyMode
+                        ? 'outro paciente'
+                        : conflictDetails[0].samePatient
+                          ? 'este mesmo paciente'
+                          : conflictDetails[0].otherPatientName || 'outro paciente'}
+                    </p>
+                    <p className="text-xs text-amber-900/90">
+                      {conflictDetails.length === 1
+                        ? `Conflito em ${conflictDetails[0].dateLabel} às ${conflictDetails[0].timeLabel}. Deseja marcar mesmo assim ou voltar e trocar o horário?`
+                        : `${conflictDetails.length} horários em conflito (ex.: ${conflictDetails[0].dateLabel} às ${conflictDetails[0].timeLabel}). Deseja marcar mesmo assim ou voltar e trocar o horário?`}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setConflictDetails(null)
+                      document.getElementById('ses-data')?.focus()
+                    }}
+                    disabled={submitting}
+                    className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+                  >
+                    Voltar e trocar horário
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void saveSession(true)}
+                    disabled={submitting}
+                    className="bg-amber-600 text-white hover:bg-amber-700"
+                  >
+                    {submitting ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Salvando...
+                      </>
+                    ) : (
+                      'Marcar mesmo assim'
+                    )}
+                  </Button>
+                </div>
+              </div>
             )}
 
             {/* Dados da Sessão */}
@@ -499,9 +681,16 @@ export function SessaoModal({
                 <Label htmlFor="ses-data">Data e hora *</Label>
                 <Input
                   id="ses-data"
-                  type="datetime-local"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={16}
+                  placeholder="dd/mm/aaaa hh:mm"
                   value={dataHora}
-                  onChange={(e) => setDataHora(e.target.value)}
+                  onChange={(e) => setDataHora(formatDateTimeBrInput(e.target.value))}
+                  onPaste={(e) => {
+                    e.preventDefault()
+                    setDataHora(formatDateTimeBrInput(e.clipboardData.getData('text')))
+                  }}
                   required
                   disabled={submitting}
                 />
@@ -607,9 +796,9 @@ export function SessaoModal({
                       const checked = e.target.checked
                       setRecorrente(checked)
                       if (checked && !repetirAte && dataHora) {
-                        const base = new Date(dataHora)
-                        if (!Number.isNaN(base.getTime())) {
-                          setRepetirAte(toLocalDateInput(addDays(base, 21)))
+                        const base = parseDateTimeBrToDate(dataHora)
+                        if (base) {
+                          setRepetirAte(isoDateToBr(addDays(base, 21).toISOString().slice(0, 10)))
                         }
                       }
                     }}
@@ -643,10 +832,12 @@ export function SessaoModal({
                           onClick={() => {
                             setRecorrenciaModo('ate_data')
                             if (!repetirAte && dataHora) {
-                              const base = new Date(dataHora)
-                              if (!Number.isNaN(base.getTime())) {
+                              const base = parseDateTimeBrToDate(dataHora)
+                              if (base) {
                                 const qtd = Math.max(2, Number.parseInt(quantidadeSessoes, 10) || 4)
-                                setRepetirAte(toLocalDateInput(addDays(base, (qtd - 1) * 7)))
+                                setRepetirAte(
+                                  isoDateToBr(addDays(base, (qtd - 1) * 7).toISOString().slice(0, 10)),
+                                )
                               }
                             }
                           }}
@@ -707,12 +898,18 @@ export function SessaoModal({
                           </label>
                           <Input
                             id="ses-recorrencia-ate"
-                            type="date"
-                            min={dataHora ? dataHora.slice(0, 10) : undefined}
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={10}
+                            placeholder="dd/mm/aaaa"
                             value={repetirAte}
-                            onChange={(e) => setRepetirAte(e.target.value)}
+                            onChange={(e) => setRepetirAte(formatDateBrInput(e.target.value))}
+                            onPaste={(e) => {
+                              e.preventDefault()
+                              setRepetirAte(formatDateBrInput(e.clipboardData.getData('text')))
+                            }}
                             disabled={submitting}
-                            className="h-9 w-40 text-xs bg-white"
+                            className="h-9 w-36 text-xs bg-white"
                           />
                         </div>
                       )}
@@ -756,37 +953,59 @@ export function SessaoModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <Label className="mb-0">
-                      Escala de Humor (1 a 10)
-                      {humorEscala !== null && (
-                        <span className="ml-1.5 font-bold text-blue-700">({humorEscala}/10)</span>
-                      )}
-                    </Label>
-                    {humorEscala !== null && (
-                      <button
-                        type="button"
-                        onClick={() => setHumorEscala(null)}
-                        className="text-[11px] font-medium text-slate-400 hover:text-slate-700 cursor-pointer"
+              {/* Escalas separadas verticalmente e diferenciadas por cor e ícone para evitar troca acidental */}
+              <div className="space-y-3.5">
+                {/* Escala de Humor — Azul */}
+                <div className="rounded-2xl border border-blue-200/90 bg-blue-50/60 p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-700 text-white">
+                        <Smile className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <p className="text-sm font-bold text-blue-950 leading-tight">
+                          Escala de Humor (1 a 10)
+                        </p>
+                        <p className="text-[11px] text-blue-800/80">
+                          1 = Muito baixo / deprimido • 10 = Excelente / estável
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={cn(
+                          'rounded-full px-3 py-1 text-xs font-bold',
+                          humorEscala !== null
+                            ? 'bg-blue-700 text-white shadow-xs'
+                            : 'bg-white text-slate-500 ring-1 ring-slate-200',
+                        )}
                       >
-                        Limpar
-                      </button>
-                    )}
+                        {humorEscala !== null ? `Humor: ${humorEscala}/10` : 'Não informado'}
+                      </span>
+                      {humorEscala !== null && (
+                        <button
+                          type="button"
+                          onClick={() => setHumorEscala(null)}
+                          className="text-xs font-medium text-blue-700 hover:text-blue-900 underline cursor-pointer"
+                        >
+                          Limpar
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-10 gap-1">
+                  <div className="grid grid-cols-10 gap-1.5" role="group" aria-label="Escala de Humor">
                     {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((val) => (
                       <button
                         key={val}
                         type="button"
+                        aria-label={`Humor ${val} de 10`}
                         aria-pressed={humorEscala === val}
                         onClick={() => setHumorEscala((prev) => (prev === val ? null : val))}
                         className={cn(
-                          'h-8 rounded-lg text-xs font-semibold transition-all cursor-pointer',
+                          'h-9 rounded-lg text-sm font-bold transition-all cursor-pointer',
                           humorEscala === val
-                            ? 'bg-blue-700 text-white shadow-xs ring-2 ring-blue-300'
-                            : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:bg-blue-50/50',
+                            ? 'bg-blue-700 text-white shadow-sm ring-2 ring-blue-300 scale-[1.03]'
+                            : 'border border-blue-200/80 bg-white text-blue-900 hover:border-blue-400 hover:bg-blue-100/60',
                         )}
                       >
                         {val}
@@ -795,38 +1014,63 @@ export function SessaoModal({
                   </div>
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <Label className="mb-0">
-                      Escala de Ansiedade (1 a 10)
-                      {ansiedadeEscala !== null && (
-                        <span className="ml-1.5 font-bold text-amber-700">
-                          ({ansiedadeEscala}/10)
-                        </span>
-                      )}
-                    </Label>
-                    {ansiedadeEscala !== null && (
-                      <button
-                        type="button"
-                        onClick={() => setAnsiedadeEscala(null)}
-                        className="text-[11px] font-medium text-slate-400 hover:text-slate-700 cursor-pointer"
+                {/* Escala de Ansiedade — Âmbar/Laranja */}
+                <div className="rounded-2xl border border-amber-200/90 bg-amber-50/70 p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-600 text-white">
+                        <Activity className="h-4 w-4" />
+                      </span>
+                      <div>
+                        <p className="text-sm font-bold text-amber-950 leading-tight">
+                          Escala de Ansiedade (1 a 10)
+                        </p>
+                        <p className="text-[11px] text-amber-900/80">
+                          1 = Calmo / ansiedade mínima • 10 = Muito intensa / crise
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={cn(
+                          'rounded-full px-3 py-1 text-xs font-bold',
+                          ansiedadeEscala !== null
+                            ? 'bg-amber-600 text-white shadow-xs'
+                            : 'bg-white text-slate-500 ring-1 ring-slate-200',
+                        )}
                       >
-                        Limpar
-                      </button>
-                    )}
+                        {ansiedadeEscala !== null
+                          ? `Ansiedade: ${ansiedadeEscala}/10`
+                          : 'Não informado'}
+                      </span>
+                      {ansiedadeEscala !== null && (
+                        <button
+                          type="button"
+                          onClick={() => setAnsiedadeEscala(null)}
+                          className="text-xs font-medium text-amber-800 hover:text-amber-950 underline cursor-pointer"
+                        >
+                          Limpar
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-10 gap-1">
+                  <div
+                    className="grid grid-cols-10 gap-1.5"
+                    role="group"
+                    aria-label="Escala de Ansiedade"
+                  >
                     {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((val) => (
                       <button
                         key={val}
                         type="button"
+                        aria-label={`Ansiedade ${val} de 10`}
                         aria-pressed={ansiedadeEscala === val}
                         onClick={() => setAnsiedadeEscala((prev) => (prev === val ? null : val))}
                         className={cn(
-                          'h-8 rounded-lg text-xs font-semibold transition-all cursor-pointer',
+                          'h-9 rounded-lg text-sm font-bold transition-all cursor-pointer',
                           ansiedadeEscala === val
-                            ? 'bg-amber-600 text-white shadow-xs ring-2 ring-amber-300'
-                            : 'border border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/50',
+                            ? 'bg-amber-600 text-white shadow-sm ring-2 ring-amber-300 scale-[1.03]'
+                            : 'border border-amber-200/80 bg-white text-amber-950 hover:border-amber-400 hover:bg-amber-100/70',
                         )}
                       >
                         {val}
@@ -834,6 +1078,18 @@ export function SessaoModal({
                     ))}
                   </div>
                 </div>
+
+                {(humorEscala !== null || ansiedadeEscala !== null) && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-700">
+                    <span className="font-semibold text-slate-500">Resumo que será salvo:</span>
+                    <Badge tone="blue">
+                      Humor: {humorEscala !== null ? `${humorEscala}/10` : '—'}
+                    </Badge>
+                    <Badge tone="amber">
+                      Ansiedade: {ansiedadeEscala !== null ? `${ansiedadeEscala}/10` : '—'}
+                    </Badge>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -973,9 +1229,16 @@ export function SessaoModal({
                   <Label htmlFor="ses-proxima">Próxima sessão (opcional)</Label>
                   <Input
                     id="ses-proxima"
-                    type="datetime-local"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={16}
+                    placeholder="dd/mm/aaaa hh:mm"
                     value={proximaSessao}
-                    onChange={(e) => setProximaSessao(e.target.value)}
+                    onChange={(e) => setProximaSessao(formatDateTimeBrInput(e.target.value))}
+                    onPaste={(e) => {
+                      e.preventDefault()
+                      setProximaSessao(formatDateTimeBrInput(e.clipboardData.getData('text')))
+                    }}
                     disabled={submitting}
                   />
                 </div>
@@ -1074,9 +1337,16 @@ export function SessaoModal({
                   <Label htmlFor="ses-data-pag">Data do pagamento</Label>
                   <Input
                     id="ses-data-pag"
-                    type="date"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="dd/mm/aaaa"
                     value={dataPagamento}
-                    onChange={(e) => setDataPagamento(e.target.value)}
+                    onChange={(e) => setDataPagamento(formatDateBrInput(e.target.value))}
+                    onPaste={(e) => {
+                      e.preventDefault()
+                      setDataPagamento(formatDateBrInput(e.clipboardData.getData('text')))
+                    }}
                     disabled={submitting}
                   />
                 </div>
@@ -1087,22 +1357,42 @@ export function SessaoModal({
           {/* Footer */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-6 py-4">
             <div>
-              {isEditing && (
+              {isEditing && !confirmDeleteOpen && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => void handleDelete()}
+                  onClick={() => setConfirmDeleteOpen(true)}
                   disabled={deleting || submitting}
                   className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                 >
-                  {deleting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Trash2 className="h-4 w-4" />
-                  )}
+                  <Trash2 className="h-4 w-4" />
                   Excluir sessão
                 </Button>
+              )}
+              {isEditing && confirmDeleteOpen && (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-rose-700">Excluir esta sessão?</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => void handleDeleteConfirmed()}
+                    disabled={deleting || submitting}
+                    className="h-8 bg-rose-600 text-white hover:bg-rose-700 text-xs"
+                  >
+                    {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Confirmar'}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setConfirmDeleteOpen(false)}
+                    disabled={deleting || submitting}
+                    className="h-8 text-xs"
+                  >
+                    Cancelar
+                  </Button>
+                </div>
               )}
             </div>
 

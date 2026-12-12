@@ -327,10 +327,17 @@ export function PacientesPage() {
                         )}
                       </div>
 
-                      <p className="mt-1.5 text-sm text-slate-600 line-clamp-1">{primaryFocus}</p>
+                      <p
+                        className={cn(
+                          'mt-1.5 text-sm text-slate-600 line-clamp-1',
+                          privacyMode && 'privacy-blur',
+                        )}
+                      >
+                        {primaryFocus}
+                      </p>
 
                       {paciente.objetivos_terapeuticos?.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
+                        <div className={cn('mt-2 flex flex-wrap gap-1.5', privacyMode && 'privacy-blur')}>
                           {paciente.objetivos_terapeuticos.slice(0, 3).map((obj) => (
                             <span
                               key={obj}

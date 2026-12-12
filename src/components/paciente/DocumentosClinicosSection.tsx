@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/card'
 import { Input, Label } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
+import { usePrivacy } from '@/contexts/PrivacyContext'
 import {
   buildContextoClinicoAnonimizado,
   createEmptyPlanoTerapeutico,
@@ -43,7 +44,7 @@ import {
   printDocumentoClinicoTexto,
   printPlanoTerapeutico,
 } from '@/lib/printDocuments'
-import { formatShortDatePtBr } from '@/lib/utils'
+import { cn, formatShortDatePtBr } from '@/lib/utils'
 import type {
   DocumentoClinico,
   Paciente,
@@ -80,6 +81,7 @@ export function DocumentosClinicosSection({
   onDocumentSaved,
 }: DocumentosClinicosSectionProps) {
   const { psicologo } = useAuth()
+  const { privacyMode } = usePrivacy()
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [showDeclaracaoBox, setShowDeclaracaoBox] = useState(false)
   const [declData, setDeclData] = useState(() => new Date().toISOString().slice(0, 10))
@@ -640,7 +642,12 @@ export function DocumentosClinicosSection({
                       >
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-semibold text-sm text-slate-900 truncate">
+                            <span
+                              className={cn(
+                                'font-semibold text-sm text-slate-900 truncate',
+                                privacyMode && 'privacy-blur',
+                              )}
+                            >
                               {doc.titulo}
                             </span>
                             <Badge tone="blue">{tipoLabels[doc.tipo] ?? doc.tipo}</Badge>
@@ -675,7 +682,12 @@ export function DocumentosClinicosSection({
                     </div>
 
                     {isExpanded && (
-                      <div className="border-t border-slate-100 bg-slate-50/60 p-4">
+                      <div
+                        className={cn(
+                          'border-t border-slate-100 bg-slate-50/60 p-4',
+                          privacyMode && 'privacy-blur',
+                        )}
+                      >
                         {renderSavedDocumentBody(doc)}
                       </div>
                     )}
