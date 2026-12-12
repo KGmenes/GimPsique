@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Calendar,
   Check,
+  EyeOff,
   FileCheck2,
   Loader2,
   Lock,
@@ -24,17 +25,25 @@ import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { estruturarEvolucaoIA } from '@/lib/assistenteClinico'
+import { registrarAuditoriaFinanceira } from '@/lib/auditoriaFinanceira'
 import { neon } from '@/lib/neon'
 import { maskPatientName } from '@/lib/privacy'
-import { isAbsenceStatus, isNonBillableStatus } from '@/lib/sessionBilling'
+import {
+  getSessionReceivedAmount,
+  isAbsenceStatus,
+  isNonBillableStatus,
+} from '@/lib/sessionBilling'
 import {
   cn,
+  formatCurrency,
   formatDateBrInput,
   formatDateTimeBrInput,
+  formatMonetaryInputBr,
   formatShortDatePtBr,
   formatTimeBrInput,
   formatTimePtBr,
   formatTimeShortcut,
+  getTodaySaoPauloIso,
   isoDateTimeToBr,
   isoDateToBr,
   MAX_SESSION_VALUE,
@@ -45,12 +54,14 @@ import {
 } from '@/lib/utils'
 import {
   EMOCOES_OPTIONS,
+  type EvolucaoHistoricoEntry,
   type FormaPagamentoSessao,
   type ModalidadeSessao,
   type Paciente,
   type Sessao,
   type SessaoStatus,
   type StatusPagamentoSessao,
+  type TratamentoCancelamento,
 } from '@/types/database'
 
 interface SessaoModalProps {
@@ -105,10 +116,22 @@ function formatTimePartFromDate(date: Date): string {
 }
 
 interface ConflictDetail {
+  id: string
   dateLabel: string
   timeLabel: string
+  endTimeLabel: string
   otherPatientName: string | null
   samePatient: boolean
+  statusLabel: string
+}
+
+const conflictStatusLabels: Record<SessaoStatus, string> = {
+  agendada: 'Agendada',
+  realizada: 'Realizada',
+  falta: 'Falta',
+  falta_justificada: 'Falta justif.',
+  remarcada: 'Remarcada',
+  cancelada: 'Cancelada',
 }
 
 const EMPTY_PACIENTES: Paciente[] = []
@@ -124,7 +147,7 @@ export function SessaoModal({
   allowRecurrence = false,
 }: SessaoModalProps) {
   const { psicologo } = useAuth()
-  const { privacyMode } = usePrivacy()
+  const { privacyMode, setPrivacyMode } = usePrivacy()
   const isEditing = Boolean(sessaoInicial)
 
   const [pacienteId, setPacienteId] = useState('')
@@ -162,7 +185,9 @@ export function SessaoModal({
   const [deleting, setDeleting] = useState(false)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [valorRoundingNotice, setValorRoundingNotice] = useState<string | null>(null)
   const [conflictDetails, setConflictDetails] = useState<ConflictDetail[] | null>(null)
+  const [conflictCheckboxAck, setConflictCheckboxAck] = useState(false)
   const [extremeDateWarning, setExtremeDateWarning] = useState<{
     kind: 'past' | 'far_future'
     dateLabel: string
@@ -173,10 +198,24 @@ export function SessaoModal({
     dateTimeLabel: string
   } | null>(null)
   const [zeroValueWarningOpen, setZeroValueWarningOpen] = useState(false)
+  const [inactivePatientWarning, setInactivePatientWarning] = useState(false)
+  const [emptyEvolutionWarning, setEmptyEvolutionWarning] = useState(false)
+  const [paidCancelWarning, setPaidCancelWarning] = useState<{
+    paidAmount: number
+    targetStatus: SessaoStatus
+  } | null>(null)
+  const [paidEditWarning, setPaidEditWarning] = useState<{
+    oldValor: number
+    newValor: number
+    oldStatus: StatusPagamentoSessao
+    newStatus: StatusPagamentoSessao
+  } | null>(null)
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false)
   const [aiStructuring, setAiStructuring] = useState(false)
   const [aiNotice, setAiNotice] = useState<string | null>(null)
   const [aiError, setAiError] = useState<string | null>(null)
   const initializedKeyRef = useRef<string | null>(null)
+  const initialSnapshotRef = useRef<string>('')
   const bodyScrollRef = useRef<HTMLDivElement | null>(null)
 
   const initKey = open
@@ -199,19 +238,36 @@ export function SessaoModal({
     initializedKeyRef.current = initKey
 
     setError(null)
+    setValorRoundingNotice(null)
     setConflictDetails(null)
+    setConflictCheckboxAck(false)
     setExtremeDateWarning(null)
     setFutureStatusWarning(null)
     setZeroValueWarningOpen(false)
+    setInactivePatientWarning(false)
+    setEmptyEvolutionWarning(false)
+    setPaidCancelWarning(null)
+    setPaidEditWarning(null)
+    setConfirmDiscardOpen(false)
     setConfirmDeleteOpen(false)
     setAiNotice(null)
     setAiError(null)
 
     if (sessaoInicial) {
       const existingDate = new Date(sessaoInicial.data_hora)
+      const initData = Number.isNaN(existingDate.getTime())
+        ? ''
+        : formatDatePartFromDate(existingDate)
+      const initHora = Number.isNaN(existingDate.getTime())
+        ? ''
+        : formatTimePartFromDate(existingDate)
+      const initValor =
+        sessaoInicial.valor !== null && sessaoInicial.valor !== undefined
+          ? formatMonetaryInputBr(Number(sessaoInicial.valor))
+          : ''
       setPacienteId(sessaoInicial.paciente_id)
-      setDataText(Number.isNaN(existingDate.getTime()) ? '' : formatDatePartFromDate(existingDate))
-      setHoraText(Number.isNaN(existingDate.getTime()) ? '' : formatTimePartFromDate(existingDate))
+      setDataText(initData)
+      setHoraText(initHora)
       setDuracaoMinutos(String(sessaoInicial.duracao_minutos ?? 50))
       setModalidade(sessaoInicial.modalidade)
       setLinkTeleconsulta(sessaoInicial.link_teleconsulta ?? '')
@@ -227,23 +283,47 @@ export function SessaoModal({
       setProximaSessao(
         sessaoInicial.proxima_sessao ? isoDateTimeToBr(sessaoInicial.proxima_sessao) : '',
       )
-      setValor(sessaoInicial.valor !== null && sessaoInicial.valor !== undefined ? String(sessaoInicial.valor) : '')
+      setValor(initValor)
       setCobrarFalta(Boolean(sessaoInicial.cobrar_falta))
       setStatusPagamento(sessaoInicial.status_pagamento)
       setFormaPagamento(sessaoInicial.forma_pagamento ?? '')
       setDataPagamento(isoDateToBr(sessaoInicial.data_pagamento))
+      initialSnapshotRef.current = JSON.stringify({
+        pacienteId: sessaoInicial.paciente_id,
+        dataText: initData,
+        horaText: initHora,
+        duracaoMinutos: String(sessaoInicial.duracao_minutos ?? 50),
+        modalidade: sessaoInicial.modalidade,
+        status: sessaoInicial.status,
+        temasAbordados: sessaoInicial.temas_abordados ?? '',
+        evolucaoProntuario: sessaoInicial.evolucao_prontuario ?? '',
+        anotacoesPrivadas: sessaoInicial.anotacoes_privadas ?? '',
+        planoAcaoCasa: sessaoInicial.plano_acao_casa ?? '',
+        valor: initValor,
+        statusPagamento: sessaoInicial.status_pagamento,
+      })
       return
     }
 
     const selectedPatient = pacienteFixo ?? null
     const initialDate = defaultDateIso ? new Date(defaultDateIso) : new Date()
+    const initData = formatDatePartFromDate(initialDate)
+    const initHora = formatTimePartFromDate(initialDate)
+    const initDur = String(psicologo?.duracao_sessao_padrao ?? 50)
+    const initMod: ModalidadeSessao =
+      selectedPatient?.modalidade_preferida === 'presencial' ? 'presencial' : 'online'
+    const defaultPrice =
+      selectedPatient?.valor_sessao ?? psicologo?.valor_sessao_padrao ?? null
+    const initValor =
+      defaultPrice !== null && defaultPrice !== undefined
+        ? formatMonetaryInputBr(Number(defaultPrice))
+        : ''
+
     setPacienteId(selectedPatient?.id ?? '')
-    setDataText(formatDatePartFromDate(initialDate))
-    setHoraText(formatTimePartFromDate(initialDate))
-    setDuracaoMinutos(String(psicologo?.duracao_sessao_padrao ?? 50))
-    setModalidade(
-      selectedPatient?.modalidade_preferida === 'presencial' ? 'presencial' : 'online',
-    )
+    setDataText(initData)
+    setHoraText(initHora)
+    setDuracaoMinutos(initDur)
+    setModalidade(initMod)
     setLinkTeleconsulta('')
     setStatus('agendada')
     setRecorrente(false)
@@ -258,26 +338,96 @@ export function SessaoModal({
     setAnotacoesPrivadas('')
     setPlanoAcaoCasa('')
     setProximaSessao('')
-
-    const defaultPrice =
-      selectedPatient?.valor_sessao ?? psicologo?.valor_sessao_padrao ?? null
-    setValor(defaultPrice !== null && defaultPrice !== undefined ? String(defaultPrice) : '')
+    setValor(initValor)
     setCobrarFalta(false)
     setStatusPagamento('pendente')
     setFormaPagamento('')
     setDataPagamento('')
+    initialSnapshotRef.current = JSON.stringify({
+      pacienteId: selectedPatient?.id ?? '',
+      dataText: initData,
+      horaText: initHora,
+      duracaoMinutos: initDur,
+      modalidade: initMod,
+      status: 'agendada',
+      temasAbordados: '',
+      evolucaoProntuario: '',
+      anotacoesPrivadas: '',
+      planoAcaoCasa: '',
+      valor: initValor,
+      statusPagamento: 'pendente',
+    })
   }, [open, initKey, sessaoInicial, pacienteFixo, pacientes, defaultDateIso, psicologo, allowRecurrence])
 
   // Limpa avisos de confirmação sempre que os campos correspondentes mudarem
   useEffect(() => {
     setConflictDetails(null)
+    setConflictCheckboxAck(false)
     setExtremeDateWarning(null)
     setFutureStatusWarning(null)
-  }, [dataText, horaText, duracaoMinutos, recorrente, recorrenciaModo, quantidadeSessoes, repetirAte, status, statusPagamento])
+    setPaidCancelWarning(null)
+    setPaidEditWarning(null)
+  }, [dataText, horaText, duracaoMinutos, recorrente, recorrenciaModo, quantidadeSessoes, repetirAte, status, statusPagamento, cobrarFalta])
 
   useEffect(() => {
     setZeroValueWarningOpen(false)
+    setPaidEditWarning(null)
   }, [valor, statusPagamento, status])
+
+  useEffect(() => {
+    setEmptyEvolutionWarning(false)
+  }, [evolucaoProntuario, status])
+
+  const isDirty = useMemo(() => {
+    if (!open || !initialSnapshotRef.current) return false
+    const current = JSON.stringify({
+      pacienteId,
+      dataText,
+      horaText,
+      duracaoMinutos,
+      modalidade,
+      status,
+      temasAbordados,
+      evolucaoProntuario,
+      anotacoesPrivadas,
+      planoAcaoCasa,
+      valor,
+      statusPagamento,
+    })
+    return current !== initialSnapshotRef.current
+  }, [
+    open,
+    pacienteId,
+    dataText,
+    horaText,
+    duracaoMinutos,
+    modalidade,
+    status,
+    temasAbordados,
+    evolucaoProntuario,
+    anotacoesPrivadas,
+    planoAcaoCasa,
+    valor,
+    statusPagamento,
+  ])
+
+  useEffect(() => {
+    if (!open || !isDirty || submitting) return
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [open, isDirty, submitting])
+
+  function handleRequestClose() {
+    if (isDirty && !submitting && !deleting) {
+      setConfirmDiscardOpen(true)
+      return
+    }
+    onClose()
+  }
 
   const selectedPatientForDisplay = useMemo(() => {
     if (pacienteFixo) return pacienteFixo
@@ -317,12 +467,12 @@ export function SessaoModal({
     const found = pacientes.find((p) => p.id === newId)
     if (found) {
       if (found.valor_sessao !== null && found.valor_sessao !== undefined) {
-        setValor(String(found.valor_sessao))
+        setValor(formatMonetaryInputBr(Number(found.valor_sessao)))
       } else if (
         psicologo?.valor_sessao_padrao !== null &&
         psicologo?.valor_sessao_padrao !== undefined
       ) {
-        setValor(String(psicologo.valor_sessao_padrao))
+        setValor(formatMonetaryInputBr(Number(psicologo.valor_sessao_padrao)))
       } else {
         setValor('')
       }
@@ -407,18 +557,33 @@ export function SessaoModal({
     allowExtremeDate?: boolean
     allowFutureCompleted?: boolean
     confirmZeroAsIsento?: boolean
+    allowInactivePatient?: boolean
+    allowEmptyEvolution?: boolean
+    paidCancelAction?: TratamentoCancelamento
+    allowPaidEdit?: boolean
   } = {}) {
     const {
       allowConflictOverride = false,
       allowExtremeDate = false,
       allowFutureCompleted = false,
       confirmZeroAsIsento = false,
+      allowInactivePatient = false,
+      allowEmptyEvolution = false,
+      paidCancelAction,
+      allowPaidEdit = false,
     } = options
     setError(null)
 
     const targetPacienteId = pacienteFixo?.id || pacienteId
     if (!targetPacienteId) {
       showValidationError('Selecione um paciente para registrar a sessão.')
+      return
+    }
+
+    const targetPatientObj = pacienteFixo ?? pacientes.find((p) => p.id === targetPacienteId) ?? null
+    if (!isEditing && targetPatientObj?.status === 'inativo' && !allowInactivePatient) {
+      setInactivePatientWarning(true)
+      bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
       return
     }
     if (!dataText.trim() || !horaText.trim()) {
@@ -548,12 +713,55 @@ export function SessaoModal({
       }
     }
 
+    // 3b. Sessão Realizada com evolução vazia exige preenchimento ou confirmação explícita
+    if (!allowEmptyEvolution && status === 'realizada' && !evolucaoProntuario.trim()) {
+      setEmptyEvolutionWarning(true)
+      bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
+
+    // 3c. Cancelar ou marcar como falta (não cobrada) uma sessão que JÁ FOI PAGA exige escolha explícita
+    const originalReceived = sessaoInicial ? getSessionReceivedAmount(sessaoInicial) : 0
+    const isCancelingPaidSession =
+      isEditing &&
+      sessaoInicial &&
+      originalReceived > 0 &&
+      (isNonBillableStatus(status) || (isAbsenceStatus(status) && !cobrarFalta))
+
+    if (isCancelingPaidSession && !paidCancelAction) {
+      setPaidCancelWarning({ paidAmount: originalReceived, targetStatus: status })
+      bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
+
+    // 3d. Editar valor ou status financeiro de uma sessão já paga exige ciência + auditoria
+    const oldValorNum = Number(sessaoInicial?.valor ?? 0)
+    const newValorNum = parsedValor !== null && Number.isFinite(parsedValor) ? parsedValor : 0
+    const isEditingPaidSessionValues =
+      isEditing &&
+      sessaoInicial &&
+      !isCancelingPaidSession &&
+      (sessaoInicial.status_pagamento === 'pago' || sessaoInicial.status_pagamento === 'parcial') &&
+      (Math.abs(oldValorNum - newValorNum) >= 0.01 ||
+        sessaoInicial.status_pagamento !== effectiveStatusPagamento)
+
+    if (isEditingPaidSessionValues && !allowPaidEdit) {
+      setPaidEditWarning({
+        oldValor: oldValorNum,
+        newValor: newValorNum,
+        oldStatus: sessaoInicial.status_pagamento,
+        newStatus: effectiveStatusPagamento,
+      })
+      bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
+
     const candidateDates =
       !isEditing && allowRecurrence && recorrente ? recurrenceDates : [baseDate]
 
     setSubmitting(true)
     try {
-      // 3. Verifica conflitos com outras sessões ativas antes de salvar
+      // 4. Verifica TODOS os conflitos com outras sessões ativas antes de salvar
       if (!allowConflictOverride && !isNonBillableStatus(status)) {
         const { data: existingRaw, error: checkErr } = await neon
           .from('sessoes')
@@ -572,7 +780,9 @@ export function SessaoModal({
           if (pacienteFixo) patientNameMap.set(pacienteFixo.id, pacienteFixo.nome)
 
           const foundConflicts: ConflictDetail[] = []
+          const seenConflictKeys = new Set<string>()
           const missingNameIds = new Set<string>()
+          const conflictSessionPatientMap = new Map<string, string>()
 
           for (const candStart of candidateDates) {
             const candStartMs = candStart.getTime()
@@ -582,19 +792,28 @@ export function SessaoModal({
               if (isEditing && sessaoInicial && ex.id === sessaoInicial.id) continue
               const exStartMs = new Date(ex.data_hora).getTime()
               if (Number.isNaN(exStartMs)) continue
-              const exEndMs = exStartMs + (Number(ex.duracao_minutos) || 50) * 60_000
+              const exDur = Number(ex.duracao_minutos) || 50
+              const exEndMs = exStartMs + exDur * 60_000
 
               if (candStartMs < exEndMs && exStartMs < candEndMs) {
+                const uniqueKey = `${ex.id}|${candStartMs}`
+                if (seenConflictKeys.has(uniqueKey)) continue
+                seenConflictKeys.add(uniqueKey)
+
                 const samePatient = ex.paciente_id === targetPacienteId
                 const knownName = patientNameMap.get(ex.paciente_id) ?? null
                 if (!knownName && !samePatient) missingNameIds.add(ex.paciente_id)
+                conflictSessionPatientMap.set(ex.id, ex.paciente_id)
+
                 foundConflicts.push({
+                  id: ex.id,
                   dateLabel: formatShortDatePtBr(ex.data_hora),
                   timeLabel: formatTimePtBr(ex.data_hora),
+                  endTimeLabel: formatTimePtBr(new Date(exEndMs).toISOString()),
                   otherPatientName: knownName,
                   samePatient,
+                  statusLabel: conflictStatusLabels[ex.status] ?? ex.status,
                 })
-                break
               }
             }
           }
@@ -611,13 +830,9 @@ export function SessaoModal({
                 }
                 for (const c of foundConflicts) {
                   if (!c.otherPatientName && !c.samePatient) {
-                    const matchEx = existingSessions.find(
-                      (ex) =>
-                        formatShortDatePtBr(ex.data_hora) === c.dateLabel &&
-                        formatTimePtBr(ex.data_hora) === c.timeLabel,
-                    )
-                    if (matchEx) {
-                      c.otherPatientName = patientNameMap.get(matchEx.paciente_id) ?? null
+                    const pid = conflictSessionPatientMap.get(c.id)
+                    if (pid) {
+                      c.otherPatientName = patientNameMap.get(pid) ?? null
                     }
                   }
                 }
@@ -625,6 +840,7 @@ export function SessaoModal({
             }
 
             setConflictDetails(foundConflicts)
+            setConflictCheckboxAck(false)
             setSubmitting(false)
             bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
             return
@@ -633,6 +849,58 @@ export function SessaoModal({
       }
 
       const effectiveCobrarFalta = isAbsenceStatus(status) ? cobrarFalta : false
+
+      // Calcula tratamento financeiro explícito para cancelamento de sessão paga + valor_recebido
+      let finalStatusPagamento: StatusPagamentoSessao = effectiveStatusPagamento
+      let finalValorRecebido: number | null =
+        effectiveStatusPagamento === 'pago'
+          ? parsedValor !== null && Number.isFinite(parsedValor)
+            ? parsedValor
+            : 0
+          : effectiveStatusPagamento === 'parcial'
+            ? Number(sessaoInicial?.valor_recebido ?? 0)
+            : 0
+      let finalTratamentoCancelamento: TratamentoCancelamento | null =
+        sessaoInicial?.tratamento_cancelamento ?? null
+
+      if (isCancelingPaidSession && paidCancelAction) {
+        finalTratamentoCancelamento = paidCancelAction
+        if (paidCancelAction === 'manter_receita') {
+          finalStatusPagamento = sessaoInicial!.status_pagamento
+          finalValorRecebido = originalReceived
+        } else {
+          finalStatusPagamento = 'isento'
+          finalValorRecebido = 0
+        }
+      } else if (!isNonBillableStatus(status)) {
+        finalTratamentoCancelamento = null
+      }
+
+      // Histórico de edição de evolução de prontuário (CFP)
+      const trimmedEvolucao = evolucaoProntuario.trim() || null
+      let evolucaoEditadaEm: string | null = sessaoInicial?.evolucao_editada_em ?? null
+      let evolucaoHistorico: EvolucaoHistoricoEntry[] = Array.isArray(
+        sessaoInicial?.evolucao_historico,
+      )
+        ? [...sessaoInicial.evolucao_historico]
+        : []
+
+      if (
+        isEditing &&
+        sessaoInicial &&
+        sessaoInicial.evolucao_prontuario &&
+        sessaoInicial.evolucao_prontuario.trim() !== (trimmedEvolucao ?? '')
+      ) {
+        const editedNowIso = new Date().toISOString()
+        evolucaoEditadaEm = editedNowIso
+        evolucaoHistorico = [
+          ...evolucaoHistorico,
+          {
+            texto: sessaoInicial.evolucao_prontuario,
+            editado_em: editedNowIso,
+          },
+        ]
+      }
 
       const baseRecord = {
         ...(psicologo?.id ? { psicologo_id: psicologo.id } : {}),
@@ -643,20 +911,24 @@ export function SessaoModal({
         link_teleconsulta: modalidade === 'online' ? linkTeleconsulta.trim() || null : null,
         status,
         cobrar_falta: effectiveCobrarFalta,
+        tratamento_cancelamento: finalTratamentoCancelamento,
         humor_escala: humorEscala,
         ansiedade_escala: ansiedadeEscala,
         emocoes,
         temas_abordados: temasAbordados.trim() || null,
-        evolucao_prontuario: evolucaoProntuario.trim() || null,
+        evolucao_prontuario: trimmedEvolucao,
+        evolucao_editada_em: evolucaoEditadaEm,
+        evolucao_historico: evolucaoHistorico,
         anotacoes_privadas: anotacoesPrivadas.trim() || null,
         plano_acao_casa: planoAcaoCasa.trim() || null,
         proxima_sessao: parsedProximaIso,
         valor: parsedValor !== null && Number.isFinite(parsedValor) ? parsedValor : null,
-        status_pagamento: effectiveStatusPagamento,
+        valor_recebido: finalValorRecebido,
+        status_pagamento: finalStatusPagamento,
         forma_pagamento: formaPagamento || null,
         data_pagamento:
-          effectiveStatusPagamento === 'pago'
-            ? parsedDataPagIso || new Date().toISOString().slice(0, 10)
+          finalStatusPagamento === 'pago'
+            ? parsedDataPagIso || getTodaySaoPauloIso()
             : parsedDataPagIso,
       }
 
@@ -672,6 +944,68 @@ export function SessaoModal({
           throw new Error('Não foi possível atualizar a sessão. Tente novamente.')
         }
         saveReason = 'updated'
+
+        // Aplica crédito ao paciente se psicólogo escolheu converter sessão paga cancelada em crédito
+        if (isCancelingPaidSession && paidCancelAction === 'credito' && originalReceived > 0) {
+          const { data: pacRow } = await neon
+            .from('pacientes')
+            .select('credito_saldo')
+            .eq('id', targetPacienteId)
+            .maybeSingle()
+          const currentCredit = Number((pacRow as { credito_saldo?: number } | null)?.credito_saldo ?? 0)
+          const nextCredit = Math.round((currentCredit + originalReceived) * 100) / 100
+          await neon
+            .from('pacientes')
+            .update({ credito_saldo: nextCredit })
+            .eq('id', targetPacienteId)
+        }
+
+        // Registra auditoria financeira quando há cancelamento de sessão paga ou edição de sessão paga
+        if (psicologo?.id && isCancelingPaidSession && paidCancelAction) {
+          await registrarAuditoriaFinanceira({
+            psicologoId: psicologo.id,
+            entidade: 'sessao',
+            entidadeId: sessaoInicial.id,
+            acao:
+              paidCancelAction === 'estorno'
+                ? 'estorno'
+                : paidCancelAction === 'credito'
+                  ? 'credito'
+                  : 'cancelamento_pago',
+            descricaoItem: `Sessão em ${formatShortDatePtBr(baseDate.toISOString())} (${
+              targetPatientObj?.nome ?? 'Paciente'
+            })`,
+            usuarioNome: psicologo.nome,
+            valorAnterior: originalReceived,
+            valorNovo: paidCancelAction === 'manter_receita' ? originalReceived : 0,
+            statusAnterior: sessaoInicial.status,
+            statusNovo: status,
+            detalhes:
+              paidCancelAction === 'manter_receita'
+                ? 'Sessão cancelada/falta com receita mantida por decisão do profissional.'
+                : paidCancelAction === 'estorno'
+                  ? `Estorno registrado no valor de ${formatCurrency(originalReceived)}.`
+                  : `Valor de ${formatCurrency(originalReceived)} convertido em crédito para o paciente.`,
+          })
+        } else if (psicologo?.id && isEditingPaidSessionValues) {
+          await registrarAuditoriaFinanceira({
+            psicologoId: psicologo.id,
+            entidade: 'sessao',
+            entidadeId: sessaoInicial.id,
+            acao: 'edicao',
+            descricaoItem: `Sessão em ${formatShortDatePtBr(baseDate.toISOString())} (${
+              targetPatientObj?.nome ?? 'Paciente'
+            })`,
+            usuarioNome: psicologo.nome,
+            valorAnterior: oldValorNum,
+            valorNovo: newValorNum,
+            statusAnterior: sessaoInicial.status_pagamento,
+            statusNovo: finalStatusPagamento,
+            detalhes: `Alteração de sessão já paga (${formatCurrency(oldValorNum)} → ${formatCurrency(
+              newValorNum,
+            )}).`,
+          })
+        }
       } else if (allowRecurrence && recorrente) {
         const rows = recurrenceDates.map((d, idx) => ({
           ...baseRecord,
@@ -767,7 +1101,7 @@ export function SessaoModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleRequestClose}
             className="rounded-xl p-1.5 text-blue-100 hover:bg-white/15 hover:text-white cursor-pointer"
             aria-label="Fechar modal"
           >
@@ -775,7 +1109,61 @@ export function SessaoModal({
           </button>
         </div>
 
-        {/* Body */}
+        {confirmDiscardOpen && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-6 py-3 text-xs text-amber-950">
+            <span className="font-semibold">
+              Você tem alterações não salvas nesta sessão. Deseja descartar e fechar?
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setConfirmDiscardOpen(false)}
+                className="bg-white"
+              >
+                Continuar editando
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setConfirmDiscardOpen(false)
+                  onClose()
+                }}
+                className="bg-rose-600 text-white hover:bg-rose-700"
+              >
+                Descartar e fechar
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {privacyMode && isEditing ? (
+          <div className="flex flex-1 flex-col items-center justify-center p-8 text-center space-y-4">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
+              <EyeOff className="h-7 w-7" />
+            </div>
+            <div className="max-w-md space-y-1.5">
+              <h3 className="font-display text-base font-bold text-slate-900">
+                Prontuário e detalhes da sessão ocultos no Modo Privacidade
+              </h3>
+              <p className="text-sm text-slate-600">
+                Para proteger o sigilo clínico, temas abordados, evolução de prontuário e anotações
+                privadas não são carregados na tela enquanto o Modo Privacidade estiver ligado.
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button type="button" variant="outline" onClick={onClose}>
+                Fechar
+              </Button>
+              <Button type="button" onClick={() => setPrivacyMode(false)}>
+                Desligar Modo Privacidade para editar sessão
+              </Button>
+            </div>
+          </div>
+        ) : (
+        /* Body */
         <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden" noValidate>
           <div ref={bodyScrollRef} className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
             {error && (
@@ -947,7 +1335,7 @@ export function SessaoModal({
               </div>
             )}
 
-            {conflictDetails && conflictDetails.length > 0 && (
+            {inactivePatientWarning && (
               <div
                 role="alert"
                 className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 space-y-3 shadow-xs"
@@ -956,17 +1344,12 @@ export function SessaoModal({
                   <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
                   <div className="space-y-1 text-sm">
                     <p className="font-bold text-amber-950">
-                      Você já tem uma sessão neste horário com{' '}
-                      {privacyMode
-                        ? 'outro paciente'
-                        : conflictDetails[0].samePatient
-                          ? 'este mesmo paciente'
-                          : conflictDetails[0].otherPatientName || 'outro paciente'}
+                      Este paciente está marcado como Inativo. Criar sessão e cobrança mesmo assim?
                     </p>
                     <p className="text-xs text-amber-900/90">
-                      {conflictDetails.length === 1
-                        ? `Conflito em ${conflictDetails[0].dateLabel} às ${conflictDetails[0].timeLabel}. Deseja marcar mesmo assim ou voltar e trocar o horário?`
-                        : `${conflictDetails.length} horários em conflito (ex.: ${conflictDetails[0].dateLabel} às ${conflictDetails[0].timeLabel}). Deseja marcar mesmo assim ou voltar e trocar o horário?`}
+                      Registrar uma nova sessão para um paciente inativo criará agendamento e
+                      lançamento financeiro. Se o atendimento foi retomado, considere reativar o
+                      cadastro do paciente.
                     </p>
                   </div>
                 </div>
@@ -978,7 +1361,291 @@ export function SessaoModal({
                     onClick={(e) => {
                       e.preventDefault()
                       e.stopPropagation()
+                      setInactivePatientWarning(false)
+                    }}
+                    disabled={submitting}
+                    className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+                  >
+                    Voltar
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setInactivePatientWarning(false)
+                      void saveSession({ allowInactivePatient: true })
+                    }}
+                    disabled={submitting}
+                    className="bg-amber-600 text-white hover:bg-amber-700"
+                  >
+                    Sim, registrar sessão mesmo assim
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {emptyEvolutionWarning && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 space-y-3 shadow-xs"
+              >
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                  <div className="space-y-1 text-sm">
+                    <p className="font-bold text-amber-950">
+                      Sessão marcada como Realizada sem texto de evolução de prontuário
+                    </p>
+                    <p className="text-xs text-amber-900/90">
+                      Conforme a Resolução CFP nº 001/2009, recomenda-se registrar a evolução de
+                      cada sessão realizada. Deseja preencher agora ou salvar mesmo assim?
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setEmptyEvolutionWarning(false)
+                      document.getElementById('ses-evolucao')?.focus()
+                    }}
+                    disabled={submitting}
+                    className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+                  >
+                    Voltar e preencher evolução
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setEmptyEvolutionWarning(false)
+                      void saveSession({
+                        allowInactivePatient: true,
+                        allowExtremeDate: true,
+                        allowFutureCompleted: true,
+                        allowEmptyEvolution: true,
+                        confirmZeroAsIsento: statusPagamento === 'isento',
+                      })
+                    }}
+                    disabled={submitting}
+                    className="bg-amber-600 text-white hover:bg-amber-700"
+                  >
+                    Salvar sem evolução
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {paidCancelWarning && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-rose-300 bg-rose-50 p-4 text-rose-950 space-y-3 shadow-xs"
+              >
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+                  <div className="space-y-1 text-sm">
+                    <p className="font-bold text-rose-950">
+                      Esta sessão já possui pagamento registrado (
+                      {formatCurrency(paidCancelWarning.paidAmount)}). O que deseja fazer com esse
+                      valor?
+                    </p>
+                    <p className="text-xs text-rose-900/90">
+                      Para nunca apagar receita silenciosamente, escolha abaixo o destino do valor
+                      já pago. A decisão será registrada no histórico financeiro.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setPaidCancelWarning(null)
+                    }}
+                    disabled={submitting}
+                    className="bg-white"
+                  >
+                    Voltar sem alterar
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setPaidCancelWarning(null)
+                      void saveSession({
+                        allowInactivePatient: true,
+                        allowExtremeDate: true,
+                        allowFutureCompleted: true,
+                        allowEmptyEvolution: true,
+                        paidCancelAction: 'manter_receita',
+                      })
+                    }}
+                    disabled={submitting}
+                    className="border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                  >
+                    Manter como receita
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setPaidCancelWarning(null)
+                      void saveSession({
+                        allowInactivePatient: true,
+                        allowExtremeDate: true,
+                        allowFutureCompleted: true,
+                        allowEmptyEvolution: true,
+                        paidCancelAction: 'credito',
+                      })
+                    }}
+                    disabled={submitting}
+                    className="border-blue-300 bg-blue-50 text-blue-900 hover:bg-blue-100"
+                  >
+                    Virar crédito do paciente
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setPaidCancelWarning(null)
+                      void saveSession({
+                        allowInactivePatient: true,
+                        allowExtremeDate: true,
+                        allowFutureCompleted: true,
+                        allowEmptyEvolution: true,
+                        paidCancelAction: 'estorno',
+                      })
+                    }}
+                    disabled={submitting}
+                    className="bg-rose-600 text-white hover:bg-rose-700"
+                  >
+                    Registrar estorno
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {paidEditWarning && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 space-y-3 shadow-xs"
+              >
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                  <div className="space-y-1 text-sm">
+                    <p className="font-bold text-amber-950">
+                      Alteração financeira em sessão já paga
+                    </p>
+                    <p className="text-xs text-amber-900/90">
+                      Você está alterando o valor/status desta sessão já quitada (
+                      {formatCurrency(paidEditWarning.oldValor)} →{' '}
+                      {formatCurrency(paidEditWarning.newValor)}). A mudança será registrada no
+                      histórico de auditoria financeira, e reemitir o recibo gerará uma nova versão
+                      marcada como retificação.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setPaidEditWarning(null)
+                    }}
+                    disabled={submitting}
+                    className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+                  >
+                    Voltar e revisar
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setPaidEditWarning(null)
+                      void saveSession({
+                        allowInactivePatient: true,
+                        allowExtremeDate: true,
+                        allowFutureCompleted: true,
+                        allowEmptyEvolution: true,
+                        allowPaidEdit: true,
+                      })
+                    }}
+                    disabled={submitting}
+                    className="bg-amber-600 text-white hover:bg-amber-700"
+                  >
+                    Confirmar alteração auditada
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {conflictDetails && conflictDetails.length > 0 && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 space-y-3 shadow-xs"
+              >
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                  <div className="space-y-2 text-sm flex-1 min-w-0">
+                    <p className="font-bold text-amber-950">
+                      {conflictDetails.length === 1
+                        ? 'Você já tem 1 sessão em conflito neste horário:'
+                        : `Você já tem ${conflictDetails.length} sessões em conflito neste horário:`}
+                    </p>
+                    <ul className="space-y-1 rounded-xl border border-amber-200/90 bg-white/80 p-2.5 text-xs text-amber-950">
+                      {conflictDetails.map((c, idx) => (
+                        <li key={`${c.id}-${idx}`} className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold">
+                            {c.dateLabel} ({c.timeLabel}–{c.endTimeLabel})
+                          </span>
+                          <span>•</span>
+                          <span>
+                            {privacyMode
+                              ? 'Paciente oculto'
+                              : c.samePatient
+                                ? 'Este mesmo paciente'
+                                : c.otherPatientName || 'Outro paciente'}
+                          </span>
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                            {c.statusLabel}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <label className="flex items-start gap-2 text-xs font-semibold text-amber-950 cursor-pointer pt-1">
+                      <input
+                        type="checkbox"
+                        checked={conflictCheckboxAck}
+                        onChange={(e) => setConflictCheckboxAck(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-amber-400 text-blue-700"
+                      />
+                      <span>
+                        Estou ciente {conflictDetails.length === 1 ? 'do conflito' : `dos ${conflictDetails.length} conflitos`} acima e desejo marcar mesmo assim
+                      </span>
+                    </label>
+                  </div>
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
                       setConflictDetails(null)
+                      setConflictCheckboxAck(false)
                       document.getElementById('ses-hora')?.focus()
                     }}
                     disabled={submitting}
@@ -994,10 +1661,13 @@ export function SessaoModal({
                         allowConflictOverride: true,
                         allowExtremeDate: true,
                         allowFutureCompleted: true,
+                        allowInactivePatient: true,
+                        allowEmptyEvolution: true,
+                        allowPaidEdit: true,
                         confirmZeroAsIsento: statusPagamento === 'isento',
                       })
                     }
-                    disabled={submitting}
+                    disabled={submitting || !conflictCheckboxAck}
                     className="bg-amber-600 text-white hover:bg-amber-700"
                   >
                     {submitting ? (
@@ -1523,6 +2193,24 @@ export function SessaoModal({
             </div>
 
             {/* Prontuário Oficial CFP vs. Anotações Privadas */}
+            {privacyMode ? (
+              <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-4 text-xs text-blue-950 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>Modo Privacidade ativo:</strong> campos de evolução clínica e anotações
+                  privadas estão ocultos. Você pode agendar normalmente ou desligar a privacidade
+                  para preencher o prontuário.
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setPrivacyMode(false)}
+                  className="bg-white"
+                >
+                  Desligar Privacidade
+                </Button>
+              </div>
+            ) : (
             <div className="space-y-4">
               <div>
                 <Label htmlFor="ses-temas">Temas abordados na sessão</Label>
@@ -1648,6 +2336,7 @@ export function SessaoModal({
                 </div>
               </div>
             </div>
+            )}
 
             {/* Financeiro da Sessão */}
             <div className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 sm:p-5 space-y-4">
@@ -1681,14 +2370,32 @@ export function SessaoModal({
                   <Label htmlFor="ses-valor">Valor (R$)</Label>
                   <Input
                     id="ses-valor"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    placeholder="Ex.: 150,00"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="Ex.: 150,00 ou 1.234,56"
                     value={valor}
-                    onChange={(e) => setValor(e.target.value)}
+                    onChange={(e) => {
+                      setValor(e.target.value)
+                      setValorRoundingNotice(null)
+                    }}
+                    onBlur={() => {
+                      const check = validateMonetaryValue(valor, MAX_SESSION_VALUE)
+                      if (!check.error && check.value !== null) {
+                        setValor(formatMonetaryInputBr(check.value))
+                        if (check.wasRounded) {
+                          setValorRoundingNotice(
+                            `Arredondado para 2 casas decimais: ${formatCurrency(check.value)}.`,
+                          )
+                        }
+                      }
+                    }}
                     disabled={submitting}
                   />
+                  {valorRoundingNotice && (
+                    <p className="mt-1 text-[11px] font-medium text-blue-700">
+                      {valorRoundingNotice}
+                    </p>
+                  )}
                   {!isEditing && (
                     <p className="mt-1 text-[11px] text-slate-500">
                       {selectedPatientForDisplay?.valor_sessao !== null &&
@@ -1712,6 +2419,7 @@ export function SessaoModal({
                   >
                     <option value="pendente">Pendente</option>
                     <option value="pago">Pago</option>
+                    {statusPagamento === 'parcial' && <option value="parcial">Parcial</option>}
                     <option value="pacote">Pacote mensal</option>
                     <option value="isento">Isento / Social</option>
                   </Select>
@@ -1764,12 +2472,16 @@ export function SessaoModal({
               conflictDetails ||
               extremeDateWarning ||
               zeroValueWarningOpen ||
-              futureStatusWarning) && (
+              futureStatusWarning ||
+              inactivePatientWarning ||
+              emptyEvolutionWarning ||
+              paidCancelWarning ||
+              paidEditWarning) && (
               <div
                 role="status"
                 className={cn(
                   'flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium',
-                  error
+                  error || paidCancelWarning
                     ? 'border-rose-200 bg-rose-50 text-rose-800'
                     : 'border-amber-200 bg-amber-50 text-amber-900',
                 )}
@@ -1777,13 +2489,21 @@ export function SessaoModal({
                 <span className="min-w-0">
                   {error
                     ? error
-                    : conflictDetails
-                      ? 'Conflito de horário detectado — confirme acima ou troque o horário.'
-                      : extremeDateWarning
-                        ? 'Data fora do período habitual — confirme acima ou corrija a data.'
-                        : zeroValueWarningOpen
-                          ? 'Valor R$ 0,00 — confirme acima se a sessão é gratuita/isenta.'
-                          : 'Sessão futura marcada como realizada/paga — confirme acima ou ajuste.'}
+                    : paidCancelWarning
+                      ? 'Sessão já paga — escolha acima o que fazer com o valor (manter, estornar ou crédito).'
+                      : paidEditWarning
+                        ? 'Alteração em sessão paga — confirme acima para registrar na auditoria.'
+                        : conflictDetails
+                          ? `Conflito com ${conflictDetails.length} sessão(ões) — confira a lista acima.`
+                          : inactivePatientWarning
+                            ? 'Paciente inativo — confirme acima antes de criar sessão/cobrança.'
+                            : emptyEvolutionWarning
+                              ? 'Sessão Realizada sem evolução — preencha ou confirme acima.'
+                              : extremeDateWarning
+                                ? 'Data fora do período habitual — confirme acima ou corrija a data.'
+                                : zeroValueWarningOpen
+                                  ? 'Valor R$ 0,00 — confirme acima se a sessão é gratuita/isenta.'
+                                  : 'Sessão futura marcada como realizada/paga — confirme acima ou ajuste.'}
                 </span>
                 <button
                   type="button"
@@ -1837,7 +2557,12 @@ export function SessaoModal({
             </div>
 
             <div className="flex items-center gap-2.5">
-              <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleRequestClose}
+                disabled={submitting}
+              >
                 Cancelar
               </Button>
               <Button type="submit" disabled={submitting}>
@@ -1861,6 +2586,7 @@ export function SessaoModal({
             </div>
           </div>
         </form>
+        )}
       </div>
     </div>
   )

@@ -14,9 +14,10 @@ export function isNonBillableStatus(status: SessaoStatus): boolean {
  * igual às novas sessões gratuitas.
  */
 export function getEffectivePaymentStatus(
-  sessao: Pick<Sessao, 'status_pagamento' | 'valor'>,
+  sessao: Pick<Sessao, 'status_pagamento' | 'valor' | 'valor_recebido'>,
 ): StatusPagamentoSessao {
   if (sessao.status_pagamento === 'isento') return 'isento'
+  if (sessao.status_pagamento === 'parcial') return 'parcial'
   if (
     sessao.status_pagamento === 'pendente' &&
     sessao.valor !== null &&
@@ -29,64 +30,158 @@ export function getEffectivePaymentStatus(
 }
 
 /**
+ * Valor efetivamente recebido na sessão (suporta pagamento integral e parcial).
+ */
+export function getSessionReceivedAmount(
+  sessao: Pick<
+    Sessao,
+    'status' | 'status_pagamento' | 'valor' | 'valor_recebido' | 'tratamento_cancelamento'
+  >,
+): number {
+  if (sessao.tratamento_cancelamento === 'estorno' || sessao.tratamento_cancelamento === 'credito') {
+    return 0
+  }
+  const effective = getEffectivePaymentStatus(sessao)
+  const total = Math.max(0, Number(sessao.valor ?? 0))
+  if (effective === 'pago') {
+    const rec = sessao.valor_recebido
+    if (rec !== null && rec !== undefined && Number.isFinite(Number(rec))) {
+      return Math.max(0, Number(rec))
+    }
+    return total
+  }
+  if (effective === 'parcial') {
+    const rec = Number(sessao.valor_recebido ?? 0)
+    return Number.isFinite(rec) ? Math.max(0, Math.min(rec, total || rec)) : 0
+  }
+  return 0
+}
+
+/**
+ * Saldo ainda pendente (A Receber) na sessão.
+ */
+export function getSessionPendingAmount(
+  sessao: Pick<
+    Sessao,
+    'status' | 'cobrar_falta' | 'status_pagamento' | 'valor' | 'valor_recebido' | 'tratamento_cancelamento'
+  >,
+): number {
+  if (!isSessaoCobravel(sessao)) return 0
+  const effective = getEffectivePaymentStatus(sessao)
+  const total = Math.max(0, Number(sessao.valor ?? 0))
+  if (effective === 'pendente') return total
+  if (effective === 'parcial') {
+    return Math.max(0, Math.round((total - getSessionReceivedAmount(sessao)) * 100) / 100)
+  }
+  return 0
+}
+
+/**
  * Determina se uma sessão gera cobrança financeira.
- * - Sessões canceladas ou remarcadas nunca geram cobrança.
+ * - Sessões canceladas ou remarcadas nunca geram nova cobrança.
  * - Sessões com falta (justificada ou não) só geram cobrança se o psicólogo
  *   marcar explicitamente `cobrar_falta = true` (desligado por padrão).
  * - Sessões agendadas ou realizadas seguem o fluxo financeiro normal.
  */
-export function isSessaoCobravel(
-  sessao: Pick<Sessao, 'status' | 'cobrar_falta'>,
-): boolean {
+export function isSessaoCobravel(sessao: Pick<Sessao, 'status' | 'cobrar_falta'>): boolean {
   if (isNonBillableStatus(sessao.status)) return false
   if (isAbsenceStatus(sessao.status)) return Boolean(sessao.cobrar_falta)
   return true
 }
 
 /**
- * Retorna true apenas se o valor pendente da sessão deve entrar no total "A receber".
+ * Retorna true se a sessão possui saldo pendente (integral ou restante de pagamento parcial).
  */
 export function shouldCountSessionAsPending(
-  sessao: Pick<Sessao, 'status' | 'cobrar_falta' | 'status_pagamento' | 'valor'>,
+  sessao: Pick<
+    Sessao,
+    'status' | 'cobrar_falta' | 'status_pagamento' | 'valor' | 'valor_recebido' | 'tratamento_cancelamento'
+  >,
 ): boolean {
-  return getEffectivePaymentStatus(sessao) === 'pendente' && isSessaoCobravel(sessao)
+  return getSessionPendingAmount(sessao) > 0
 }
 
 /**
- * Retorna true se o valor pago da sessão deve entrar no total "Recebido".
+ * Retorna true se o valor pago/parcial da sessão deve entrar no total "Recebido".
+ * Preserva receitas mantidas explicitamente após cancelamento (`tratamento_cancelamento === 'manter_receita'`).
  */
 export function shouldCountSessionAsRecebido(
-  sessao: Pick<Sessao, 'status' | 'cobrar_falta' | 'status_pagamento'>,
+  sessao: Pick<
+    Sessao,
+    'status' | 'cobrar_falta' | 'status_pagamento' | 'valor' | 'valor_recebido' | 'tratamento_cancelamento'
+  >,
 ): boolean {
-  if (sessao.status_pagamento !== 'pago') return false
-  if (sessao.status === 'cancelada') return false
-  return true
+  if (sessao.tratamento_cancelamento === 'estorno' || sessao.tratamento_cancelamento === 'credito') {
+    return false
+  }
+  const effective = getEffectivePaymentStatus(sessao)
+  if (effective !== 'pago' && effective !== 'parcial') return false
+  if (sessao.status === 'cancelada' && sessao.tratamento_cancelamento !== 'manter_receita') {
+    return false
+  }
+  return getSessionReceivedAmount(sessao) > 0
 }
 
 /**
  * Retorna true se a sessão deve constar no extrato financeiro do consultório/paciente.
  */
 export function shouldIncludeSessionInFinanceiro(
-  sessao: Pick<Sessao, 'status' | 'cobrar_falta' | 'status_pagamento'>,
+  sessao: Pick<
+    Sessao,
+    'status' | 'cobrar_falta' | 'status_pagamento' | 'valor' | 'valor_recebido' | 'tratamento_cancelamento'
+  >,
 ): boolean {
+  if (sessao.tratamento_cancelamento === 'manter_receita') return true
+  if (sessao.tratamento_cancelamento === 'estorno' || sessao.tratamento_cancelamento === 'credito') {
+    return true
+  }
   if (sessao.status === 'cancelada') return false
   if (isSessaoCobravel(sessao)) return true
-  // Preserva no histórico apenas se já foi efetivamente paga anteriormente
-  return sessao.status_pagamento === 'pago'
+  return shouldCountSessionAsRecebido(sessao)
 }
 
 /**
- * Recibo de pagamento só pode ser emitido para sessões efetivamente PAGAS
- * e com valor maior que R$ 0,00 (nunca para pendente, isento, cancelada ou R$ 0,00).
+ * Recibo de pagamento só pode ser emitido para sessões efetivamente PAGAS (ou com pagamento parcial recebido > 0),
+ * nunca para pendente, isento, estornada ou R$ 0,00.
  */
 export function canEmitirReciboSessao(
-  sessao: Pick<Sessao, 'status' | 'cobrar_falta' | 'status_pagamento' | 'valor'>,
+  sessao: Pick<
+    Sessao,
+    'status' | 'cobrar_falta' | 'status_pagamento' | 'valor' | 'valor_recebido' | 'tratamento_cancelamento'
+  >,
 ): boolean {
-  if (sessao.status === 'cancelada') return false
-  if (getEffectivePaymentStatus(sessao) !== 'pago') return false
-  const valor = Number(sessao.valor ?? 0)
-  if (!Number.isFinite(valor) || valor <= 0) return false
-  return true
+  if (sessao.tratamento_cancelamento === 'estorno' || sessao.tratamento_cancelamento === 'credito') {
+    return false
+  }
+  if (sessao.status === 'cancelada' && sessao.tratamento_cancelamento !== 'manter_receita') {
+    return false
+  }
+  const effective = getEffectivePaymentStatus(sessao)
+  if (effective !== 'pago' && effective !== 'parcial') return false
+  return getSessionReceivedAmount(sessao) > 0
+}
+
+/**
+ * Texto fiel ao fato para descrição do recibo:
+ * - falta cobrada
+ * - pagamento antecipado (sessão futura ainda não realizada)
+ * - sessão realizada
+ * - pagamento mantido após cancelamento
+ */
+export function getReciboMotivoSessao(
+  sessao: Pick<Sessao, 'status' | 'data_hora' | 'status_pagamento' | 'tratamento_cancelamento'>,
+): 'sessao_realizada' | 'falta_cobrada' | 'pagamento_antecipado' | 'cancelamento_mantido' {
+  if (sessao.status === 'cancelada' && sessao.tratamento_cancelamento === 'manter_receita') {
+    return 'cancelamento_mantido'
+  }
+  if (isAbsenceStatus(sessao.status)) {
+    return 'falta_cobrada'
+  }
+  const sessionMs = new Date(sessao.data_hora).getTime()
+  if (sessao.status !== 'realizada' && Number.isFinite(sessionMs) && sessionMs > Date.now()) {
+    return 'pagamento_antecipado'
+  }
+  return 'sessao_realizada'
 }
 
 /**

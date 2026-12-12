@@ -28,6 +28,7 @@ import {
 } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { SystemPreviewCarousel } from '@/components/landing/SystemPreviewCarousel'
+import { LegalDocumentModal } from '@/components/legal/LegalDocumentModal'
 import {
   SITE_CONFIG,
   formatPlanPriceBrl,
@@ -1091,72 +1092,8 @@ export function LandingPage() {
         <span className="hidden sm:inline">Falar no WhatsApp</span>
       </a>
 
-      {/* Modal simples para Termos de Uso e Privacidade */}
-      {legalModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={legalModal === 'termos' ? 'Termos de Uso' : 'Política de Privacidade'}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-[2px]"
-        >
-          <div className="max-h-[85vh] w-full max-w-xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl flex flex-col">
-            <div className="flex items-center justify-between border-b border-slate-100 bg-blue-950 px-6 py-4 text-white">
-              <h3 className="font-display text-base font-bold">
-                {legalModal === 'termos'
-                  ? 'Termos de Uso — GimPsique'
-                  : 'Privacidade e Sigilo — GimPsique'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setLegalModal(null)}
-                aria-label="Fechar"
-                className="rounded-lg p-1 text-blue-100 hover:bg-white/15 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="overflow-y-auto p-6 space-y-3 text-sm leading-relaxed text-slate-600">
-              {legalModal === 'termos' ? (
-                <>
-                  <p>
-                    O <strong>GimPsique</strong> é um sistema de apoio à organização de consultórios
-                    de psicologia. A responsabilidade ética, clínica e técnica sobre prontuários,
-                    atendimentos e documentos emitidos permanece integralmente com cada profissional
-                    responsável.
-                  </p>
-                  <p>
-                    Você pode testar gratuitamente por {SITE_CONFIG.trialDays} dias sem informar
-                    cartão de crédito. Caso decida assinar, o cancelamento pode ser solicitado a
-                    qualquer momento sem multa ou taxa, com possibilidade de exportar seus dados.
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p>
-                    Levamos o sigilo do seu consultório a sério. Cada profissional acessa
-                    exclusivamente os próprios registros e pacientes, com isolamento de conta.
-                  </p>
-                  <p>
-                    Suas anotações privadas ficam separadas do prontuário oficial, ocultas por padrão
-                    na tela e nunca são incluídas em recibos, declarações ou sugestões geradas pelo
-                    assistente de inteligência artificial — que também não recebe nome completo,
-                    CPF, telefone ou e-mail do paciente.
-                  </p>
-                </>
-              )}
-            </div>
-            <div className="border-t border-slate-100 bg-slate-50 px-6 py-3.5 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setLegalModal(null)}
-                className="rounded-xl bg-blue-700 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 cursor-pointer"
-              >
-                Entendi
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Modal completo para Termos de Uso e Política de Privacidade (LGPD & CFP) */}
+      <LegalDocumentModal doc={legalModal} onClose={() => setLegalModal(null)} />
     </div>
   )
 }

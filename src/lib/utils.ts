@@ -18,19 +18,100 @@ export function normalizeSearchText(text: string): string {
 }
 
 /**
- * Valida valor monetário com mensagem em português simples, evitando erro técnico
- * "numeric field overflow" no banco.
+ * Faz o parse de valores monetários no formato brasileiro (ponto = milhar, vírgula = decimal)
+ * ou decimal simples com ponto.
+ * Exemplos:
+ *  - "1.234,56" -> 1234.56
+ *  - "1.200" -> 1200
+ *  - "250,50" -> 250.5
+ *  - "250.50" -> 250.5
+ *  - "R$ 2.500,00" -> 2500
+ */
+export function parseBrazilianCurrency(raw: string): number | null {
+  const cleaned = raw
+    .replace(/R\$/gi, '')
+    .replace(/\s+/g, '')
+    .trim()
+  if (!cleaned) return null
+
+  // Permite apenas dígitos, ponto, vírgula e sinal inicial opcional
+  if (!/^-?[\d.,]+$/.test(cleaned)) return null
+
+  const isNegative = cleaned.startsWith('-')
+  const unsigned = isNegative ? cleaned.slice(1) : cleaned
+  if (!unsigned) return null
+
+  const hasComma = unsigned.includes(',')
+  const hasDot = unsigned.includes('.')
+
+  let normalized: string
+  if (hasComma && hasDot) {
+    const lastComma = unsigned.lastIndexOf(',')
+    const lastDot = unsigned.lastIndexOf('.')
+    if (lastComma > lastDot) {
+      // Formato brasileiro: 1.234,56
+      normalized = unsigned.replace(/\./g, '').replace(',', '.')
+    } else {
+      // Formato US: 1,234.56
+      normalized = unsigned.replace(/,/g, '')
+    }
+  } else if (hasComma) {
+    // Apenas vírgula: se múltiplas vírgulas com grupos de 3 dígitos (ex.: 1,234,567), milhar; senão decimal
+    const parts = unsigned.split(',')
+    if (parts.length > 2) {
+      normalized = parts.join('')
+    } else {
+      normalized = `${parts[0]}.${parts[1]}`
+    }
+  } else if (hasDot) {
+    // Apenas ponto: padrão brasileiro de milhar (ex.: 1.200 ou 1.234.567) vs decimal (ex.: 150.50, 0.001)
+    if (/^\d{1,3}(\.\d{3})+$/.test(unsigned)) {
+      normalized = unsigned.replace(/\./g, '')
+    } else {
+      const parts = unsigned.split('.')
+      if (parts.length > 2) {
+        normalized = parts.join('')
+      } else {
+        normalized = unsigned
+      }
+    }
+  } else {
+    normalized = unsigned
+  }
+
+  const parsed = Number.parseFloat(isNegative ? `-${normalized}` : normalized)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+/**
+ * Formata número para exibição editável em padrão brasileiro (ex.: 1234.56 -> "1.234,56").
+ */
+export function formatMonetaryInputBr(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return ''
+  return new Intl.NumberFormat('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value)
+}
+
+/**
+ * Valida valor monetário em formato brasileiro (1.234,56) com arredondamento explícito
+ * para 2 casas decimais e mensagem clara em português.
  */
 export function validateMonetaryValue(
   raw: string,
   maxAllowed = MAX_SESSION_VALUE,
-): { value: number | null; error: string | null } {
+  options?: { disallowZero?: boolean },
+): { value: number | null; wasRounded?: boolean; error: string | null } {
   const trimmed = raw.trim()
   if (!trimmed) return { value: null, error: null }
 
-  const parsed = Number.parseFloat(trimmed.replace(',', '.'))
-  if (!Number.isFinite(parsed)) {
-    return { value: null, error: 'Informe um valor numérico válido.' }
+  const parsed = parseBrazilianCurrency(trimmed)
+  if (parsed === null) {
+    return {
+      value: null,
+      error: 'Informe um valor numérico válido (ex.: 180,00 ou 1.234,56).',
+    }
   }
   if (parsed < 0) {
     return { value: null, error: 'O valor não pode ser negativo.' }
@@ -41,7 +122,98 @@ export function validateMonetaryValue(
       error: 'Este valor parece alto demais. Confira se digitou certo.',
     }
   }
-  return { value: parsed, error: null }
+
+  const rounded = Math.round(parsed * 100) / 100
+  const wasRounded = Math.abs(parsed - rounded) > 1e-9
+
+  if (options?.disallowZero) {
+    if (parsed <= 0 || rounded < 0.01) {
+      return {
+        value: null,
+        error: 'Informe um valor de pelo menos R$ 0,01.',
+      }
+    }
+  } else if (parsed > 0 && rounded < 0.01) {
+    return {
+      value: null,
+      error: 'Valor menor que R$ 0,01. Informe R$ 0,00 (gratuito) ou pelo menos R$ 0,01.',
+    }
+  }
+
+  return { value: rounded, wasRounded, error: null }
+}
+
+/**
+ * Valida formato básico de e-mail.
+ */
+export function isValidEmail(raw: string): boolean {
+  const trimmed = raw.trim()
+  if (!trimmed) return false
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed)
+}
+
+/**
+ * Valida telefone/WhatsApp brasileiro: DDD (11 a 99) + 8 ou 9 dígitos (10 ou 11 dígitos no total).
+ */
+export function isValidPhoneBr(raw: string): boolean {
+  const digits = raw.replace(/\D/g, '')
+  if (digits.length !== 10 && digits.length !== 11) return false
+  const ddd = Number.parseInt(digits.slice(0, 2), 10)
+  if (ddd < 11 || ddd > 99) return false
+  if (/^(\d)\1+$/.test(digits)) return false
+  return true
+}
+
+export const CLINIC_TIMEZONE = 'America/Sao_Paulo'
+
+/**
+ * Retorna YYYY-MM-DD no fuso oficial do consultório (America/Sao_Paulo),
+ * evitando que sessões às 23:59 caiam no dia/mês seguinte em UTC.
+ */
+export function toSaoPauloDateIso(isoOrDate: string | Date): string {
+  if (typeof isoOrDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(isoOrDate.trim())) {
+    return isoOrDate.trim()
+  }
+  const dt = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate
+  if (Number.isNaN(dt.getTime())) return ''
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: CLINIC_TIMEZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(dt)
+    const y = parts.find((p) => p.type === 'year')?.value
+    const m = parts.find((p) => p.type === 'month')?.value
+    const d = parts.find((p) => p.type === 'day')?.value
+    if (y && m && d) return `${y}-${m}-${d}`
+  } catch {
+    // fallback local calendar date
+  }
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`
+}
+
+export function getTodaySaoPauloIso(): string {
+  return toSaoPauloDateIso(new Date())
+}
+
+/**
+ * Retorna { year, month (0-11), day } da data no fuso America/Sao_Paulo.
+ */
+export function getSaoPauloDateParts(isoOrDate: string | Date): {
+  year: number
+  month: number
+  day: number
+} | null {
+  const iso = toSaoPauloDateIso(isoOrDate)
+  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return null
+  return {
+    year: Number.parseInt(match[1], 10),
+    month: Number.parseInt(match[2], 10) - 1,
+    day: Number.parseInt(match[3], 10),
+  }
 }
 
 export function cn(...inputs: ClassValue[]) {
@@ -413,18 +585,23 @@ export function formatFullDatePtBr(date = new Date()): string {
 
 export function formatTimePtBr(isoString: string): string {
   return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: CLINIC_TIMEZONE,
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(isoString))
 }
 
 export function formatShortDatePtBr(isoOrDate: string): string {
-  const date = isoOrDate.length === 10 ? new Date(`${isoOrDate}T12:00:00`) : new Date(isoOrDate)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoOrDate)) {
+    const [y, m, d] = isoOrDate.split('-')
+    return `${d}/${m}/${y}`
+  }
   return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: CLINIC_TIMEZONE,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
-  }).format(date)
+  }).format(new Date(isoOrDate))
 }
 
 export function buildWhatsAppUrl(phone: string | null | undefined, message: string): string | null {

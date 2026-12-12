@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
   CheckCircle2,
@@ -9,6 +10,7 @@ import {
   Clock,
   Edit3,
   ExternalLink,
+  History,
   Loader2,
   Plus,
   Receipt,
@@ -28,6 +30,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { ConfirmPaymentModal } from '@/components/financeiro/ConfirmPaymentModal'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -41,12 +44,18 @@ import {
 import { Input, Label, Select } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
+import {
+  listarAuditoriaFinanceira,
+  registrarAuditoriaFinanceira,
+} from '@/lib/auditoriaFinanceira'
 import { neon } from '@/lib/neon'
 import { maskClinicalText, maskCurrency, maskPatientName } from '@/lib/privacy'
-import { printReciboSessao } from '@/lib/printDocuments'
+import { emitirReciboSessaoComRegistro } from '@/lib/recibos'
 import {
   canEmitirReciboSessao,
   getEffectivePaymentStatus,
+  getSessionPendingAmount,
+  getSessionReceivedAmount,
   isAbsenceStatus,
   shouldCountSessionAsPending,
   shouldCountSessionAsRecebido,
@@ -56,15 +65,22 @@ import {
   cn,
   formatCurrency,
   formatDateBrInput,
+  formatMonetaryInputBr,
   formatShortDatePtBr,
+  formatTimePtBr,
+  getSaoPauloDateParts,
+  getTodaySaoPauloIso,
   isoDateToBr,
   MAX_TRANSACTION_VALUE,
   parseDateBrToIso,
+  toSaoPauloDateIso,
   validateMonetaryValue,
 } from '@/lib/utils'
 import type {
+  AuditoriaFinanceira,
   FormaPagamentoTransacao,
   Paciente,
+  ReciboEmitido,
   Sessao,
   StatusTransacao,
   TipoTransacao,
@@ -81,7 +97,9 @@ interface LedgerItem {
   categoria: string
   pacienteNome?: string
   valor: number
-  status: 'pago' | 'pendente' | 'atrasado' | 'pacote' | 'isento'
+  valorRecebido?: number
+  saldoRestante?: number
+  status: 'pago' | 'parcial' | 'pendente' | 'atrasado' | 'pacote' | 'isento'
   data: string
   formaPagamento: string | null
   sessao?: Sessao
@@ -104,25 +122,35 @@ export function FinanceiroPage() {
   const [pacientes, setPacientes] = useState<Paciente[]>([])
   const [sessoes, setSessoes] = useState<Sessao[]>([])
   const [transacoes, setTransacoes] = useState<TransacaoFinanceira[]>([])
+  const [recibos, setRecibos] = useState<ReciboEmitido[]>([])
+  const [auditoria, setAuditoria] = useState<AuditoriaFinanceira[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
 
   // Modal Novo / Editar Lançamento
   const [modalOpen, setModalOpen] = useState(false)
-  const [editingTxId, setEditingTxId] = useState<string | null>(null)
+  const [editingTx, setEditingTx] = useState<TransacaoFinanceira | null>(null)
+  const [confirmPaidEdit, setConfirmPaidEdit] = useState(false)
   const [tipo, setTipo] = useState<TipoTransacao>('despesa')
   const [categoria, setCategoria] = useState(CATEGORIAS_DESPESA[0])
   const [descricao, setDescricao] = useState('')
   const [valor, setValor] = useState('')
+  const [valorRoundingNotice, setValorRoundingNotice] = useState<string | null>(null)
   const [status, setStatus] = useState<StatusTransacao>('pendente')
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamentoTransacao | ''>('pix')
   const [dataVencimentoText, setDataVencimentoText] = useState(() =>
-    isoDateToBr(new Date().toISOString().slice(0, 10)),
+    isoDateToBr(getTodaySaoPauloIso()),
   )
   const [pacienteId, setPacienteId] = useState('')
   const [modalError, setModalError] = useState<string | null>(null)
   const [savingTx, setSavingTx] = useState(false)
+
+  // Modal Pagamento Parcial / Integral de Sessão
+  const [paymentModalSessao, setPaymentModalSessao] = useState<{
+    sessao: Sessao
+    paciente?: Paciente
+  } | null>(null)
 
   // Modal Confirmação de Exclusão
   const [pendingDeleteItem, setPendingDeleteItem] = useState<LedgerItem | null>(null)
@@ -132,13 +160,15 @@ export function FinanceiroPage() {
     setLoading(true)
     setError(null)
     try {
-      const [pacRes, sesRes, txRes] = await Promise.all([
+      const [pacRes, sesRes, txRes, recRes, auditRows] = await Promise.all([
         neon.from('pacientes').select('*').order('nome', { ascending: true }),
         neon.from('sessoes').select('*').order('data_hora', { ascending: false }),
         neon
           .from('transacoes_financeiras')
           .select('*')
           .order('data_vencimento', { ascending: false }),
+        neon.from('recibos_emitidos').select('*').order('emitido_em', { ascending: false }),
+        listarAuditoriaFinanceira(30),
       ])
 
       if (pacRes.error) throw new Error(pacRes.error.message)
@@ -148,6 +178,8 @@ export function FinanceiroPage() {
       setPacientes((pacRes.data as Paciente[] | null) ?? [])
       setSessoes((sesRes.data as Sessao[] | null) ?? [])
       setTransacoes((txRes.data as TransacaoFinanceira[] | null) ?? [])
+      setRecibos((recRes.data as ReciboEmitido[] | null) ?? [])
+      setAuditoria(auditRows)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar dados financeiros.')
     } finally {
@@ -170,6 +202,16 @@ export function FinanceiroPage() {
     [transacoes],
   )
 
+  const recibosBySessao = useMemo(() => {
+    const map = new Map<string, ReciboEmitido[]>()
+    for (const r of recibos) {
+      const list = map.get(r.sessao_id) ?? []
+      list.push(r)
+      map.set(r.sessao_id, list)
+    }
+    return map
+  }, [recibos])
+
   const monthData = useMemo(() => {
     const items: LedgerItem[] = []
     let recebido = 0
@@ -179,29 +221,42 @@ export function FinanceiroPage() {
 
     for (const s of sessoes) {
       if (linkedSessionIds.has(s.id) || !shouldIncludeSessionInFinanceiro(s)) continue
-      const dt = new Date(s.data_hora)
-      if (dt.getMonth() !== selectedMonth || dt.getFullYear() !== selectedYear) continue
+      const spParts = getSaoPauloDateParts(s.data_hora)
+      if (!spParts || spParts.month !== selectedMonth || spParts.year !== selectedYear) continue
 
       const val = Number(s.valor ?? 0)
+      const receivedVal = getSessionReceivedAmount(s)
+      const pendingVal = getSessionPendingAmount(s)
       const pac = pacientesById.get(s.paciente_id)
-      if (shouldCountSessionAsRecebido(s)) recebido += val
-      if (shouldCountSessionAsPending(s)) aReceber += val
+      if (shouldCountSessionAsRecebido(s)) recebido += receivedVal
+      if (shouldCountSessionAsPending(s)) aReceber += pendingVal
 
       const isChargedAbsence = isAbsenceStatus(s.status) && Boolean(s.cobrar_falta)
       const effectiveStatus = getEffectivePaymentStatus(s)
+
+      let descLabel = 'Sessão de psicoterapia'
+      if (s.tratamento_cancelamento === 'manter_receita') {
+        descLabel = 'Sessão cancelada (receita mantida)'
+      } else if (s.tratamento_cancelamento === 'estorno') {
+        descLabel = 'Sessão cancelada (estornada)'
+      } else if (s.tratamento_cancelamento === 'credito') {
+        descLabel = 'Sessão cancelada (convertida em crédito)'
+      } else if (isChargedAbsence) {
+        descLabel = 'Sessão de psicoterapia (Falta cobrada)'
+      }
 
       items.push({
         id: s.id,
         source: 'sessao',
         tipo: 'receita',
-        descricao: isChargedAbsence
-          ? 'Sessão de psicoterapia (Falta cobrada)'
-          : 'Sessão de psicoterapia',
+        descricao: descLabel,
         categoria: isChargedAbsence ? 'Falta cobrada' : 'Sessão',
         pacienteNome: pac?.nome ?? 'Paciente',
         valor: val,
+        valorRecebido: receivedVal,
+        saldoRestante: pendingVal,
         status: effectiveStatus,
-        data: s.data_hora.slice(0, 10),
+        data: toSaoPauloDateIso(s.data_hora),
         formaPagamento: s.forma_pagamento,
         sessao: s,
         paciente: pac,
@@ -259,7 +314,9 @@ export function FinanceiroPage() {
     return monthData.items.filter((item) => {
       if (filter === 'receitas') return item.tipo === 'receita'
       if (filter === 'despesas') return item.tipo === 'despesa'
-      if (filter === 'pendentes') return item.status === 'pendente' || item.status === 'atrasado'
+      if (filter === 'pendentes') {
+        return item.status === 'pendente' || item.status === 'atrasado' || item.status === 'parcial'
+      }
       return true
     })
   }, [monthData.items, filter])
@@ -282,8 +339,10 @@ export function FinanceiroPage() {
         if (linkedSessionIds.has(s.id) || !shouldCountSessionAsRecebido(s)) {
           continue
         }
-        const dt = new Date(s.data_hora)
-        if (dt.getMonth() === m && dt.getFullYear() === y) rec += Number(s.valor ?? 0)
+        const spParts = getSaoPauloDateParts(s.data_hora)
+        if (spParts && spParts.month === m && spParts.year === y) {
+          rec += getSessionReceivedAmount(s)
+        }
       }
 
       for (const t of transacoes) {
@@ -316,26 +375,20 @@ export function FinanceiroPage() {
   async function handleConfirmPayment(item: LedgerItem) {
     setError(null)
     setSuccessMsg(null)
-    const today = new Date().toISOString().slice(0, 10)
 
-    if (item.source === 'sessao') {
-      const { error: err } = await neon
-        .from('sessoes')
-        .update({ status_pagamento: 'pago', data_pagamento: today })
-        .eq('id', item.id)
-      if (err) {
-        setError(err.message)
-        return
-      }
-    } else {
-      const { error: err } = await neon
-        .from('transacoes_financeiras')
-        .update({ status: 'pago', data_pagamento: today })
-        .eq('id', item.id)
-      if (err) {
-        setError(err.message)
-        return
-      }
+    if (item.source === 'sessao' && item.sessao) {
+      setPaymentModalSessao({ sessao: item.sessao, paciente: item.paciente })
+      return
+    }
+
+    const today = getTodaySaoPauloIso()
+    const { error: err } = await neon
+      .from('transacoes_financeiras')
+      .update({ status: 'pago', data_pagamento: today })
+      .eq('id', item.id)
+    if (err) {
+      setError(err.message)
+      return
     }
 
     setSuccessMsg('Pagamento confirmado!')
@@ -343,31 +396,49 @@ export function FinanceiroPage() {
   }
 
   function openNewTransactionModal() {
-    setEditingTxId(null)
+    setEditingTx(null)
+    setConfirmPaidEdit(false)
     setTipo('despesa')
     setCategoria(CATEGORIAS_DESPESA[0])
     setDescricao('')
     setValor('')
+    setValorRoundingNotice(null)
     setStatus('pendente')
     setFormaPagamento('pix')
-    setDataVencimentoText(isoDateToBr(new Date().toISOString().slice(0, 10)))
+    setDataVencimentoText(isoDateToBr(getTodaySaoPauloIso()))
     setPacienteId('')
     setModalError(null)
     setModalOpen(true)
   }
 
   function openEditTransactionModal(tx: TransacaoFinanceira) {
-    setEditingTxId(tx.id)
+    setEditingTx(tx)
+    setConfirmPaidEdit(false)
     setTipo(tx.tipo)
     setCategoria(tx.categoria)
     setDescricao(tx.descricao)
-    setValor(String(tx.valor))
+    setValor(formatMonetaryInputBr(Number(tx.valor)))
+    setValorRoundingNotice(null)
     setStatus(tx.status === 'cancelado' ? 'pendente' : tx.status)
     setFormaPagamento(tx.forma_pagamento ?? 'pix')
     setDataVencimentoText(isoDateToBr(tx.data_vencimento))
     setPacienteId(tx.paciente_id ?? '')
     setModalError(null)
     setModalOpen(true)
+  }
+
+  function handleBlurTxValor() {
+    const check = validateMonetaryValue(valor, MAX_TRANSACTION_VALUE, { disallowZero: true })
+    if (!check.error && check.value !== null) {
+      setValor(formatMonetaryInputBr(check.value))
+      if (check.wasRounded) {
+        setValorRoundingNotice(
+          `Valor arredondado para 2 casas decimais: ${formatCurrency(check.value)}.`,
+        )
+      } else {
+        setValorRoundingNotice(null)
+      }
+    }
   }
 
   async function confirmDeleteTransaction() {
@@ -377,6 +448,7 @@ export function FinanceiroPage() {
     setSuccessMsg(null)
 
     try {
+      const wasPaid = pendingDeleteItem.status === 'pago'
       const { data, error: err } = await neon
         .from('transacoes_financeiras')
         .delete()
@@ -388,10 +460,30 @@ export function FinanceiroPage() {
         throw new Error('Não foi possível excluir este lançamento. Tente atualizar a página.')
       }
 
+      if (psicologo?.id && wasPaid) {
+        await registrarAuditoriaFinanceira({
+          psicologoId: psicologo.id,
+          entidade: 'transacao',
+          entidadeId: pendingDeleteItem.id,
+          acao: 'exclusao',
+          descricaoItem: pendingDeleteItem.descricao,
+          usuarioNome: psicologo.nome,
+          valorAnterior: pendingDeleteItem.valor,
+          valorNovo: null,
+          statusAnterior: pendingDeleteItem.status,
+          statusNovo: 'excluido',
+          detalhes: `Lançamento confirmado (${pendingDeleteItem.tipo}) excluído pelo profissional.`,
+        })
+      }
+
       const deletedId = pendingDeleteItem.id
       setPendingDeleteItem(null)
       setTransacoes((prev) => prev.filter((t) => t.id !== deletedId))
-      setSuccessMsg('Lançamento excluído com sucesso!')
+      setSuccessMsg(
+        wasPaid
+          ? 'Lançamento confirmado excluído e alteração registrada no histórico financeiro.'
+          : 'Lançamento excluído com sucesso!',
+      )
       await loadFinanceiro()
     } catch (err) {
       setPendingDeleteItem(null)
@@ -407,20 +499,29 @@ export function FinanceiroPage() {
     setModalError(null)
     setSuccessMsg(null)
 
-    const valorCheck = validateMonetaryValue(valor, MAX_TRANSACTION_VALUE)
+    const valorCheck = validateMonetaryValue(valor, MAX_TRANSACTION_VALUE, { disallowZero: true })
     if (valorCheck.error) {
       setModalError(valorCheck.error)
       return
     }
     if (!descricao.trim() || valorCheck.value === null) {
-      setModalError('Informe uma descrição e um valor válido.')
+      setModalError('Informe uma descrição e um valor de pelo menos R$ 0,01.')
       return
     }
     const parsedValor = valorCheck.value
+    setValor(formatMonetaryInputBr(parsedValor))
 
     const parsedDateIso = parseDateBrToIso(dataVencimentoText)
     if (!parsedDateIso) {
       setModalError('Data inválida. Informe ou cole no formato dd/mm/aaaa (ex.: 15/12/2026).')
+      return
+    }
+
+    // Se estiver editando um lançamento já confirmado como pago, exige ciência explícita
+    if (editingTx && editingTx.status === 'pago' && !confirmPaidEdit) {
+      setModalError(
+        'Este lançamento já foi confirmado como pago. Marque a confirmação abaixo para registrar a edição no histórico financeiro.',
+      )
       return
     }
 
@@ -438,17 +539,41 @@ export function FinanceiroPage() {
 
     setSavingTx(true)
     try {
-      if (editingTxId) {
+      if (editingTx) {
         const { error: updateErr } = await neon
           .from('transacoes_financeiras')
           .update(record)
-          .eq('id', editingTxId)
+          .eq('id', editingTx.id)
 
         if (updateErr) throw new Error(updateErr.message)
 
+        if (psicologo?.id && editingTx.status === 'pago') {
+          await registrarAuditoriaFinanceira({
+            psicologoId: psicologo.id,
+            entidade: 'transacao',
+            entidadeId: editingTx.id,
+            acao: 'edicao',
+            descricaoItem: record.descricao,
+            usuarioNome: psicologo.nome,
+            valorAnterior: Number(editingTx.valor),
+            valorNovo: parsedValor,
+            statusAnterior: editingTx.status,
+            statusNovo: record.status,
+            detalhes: `Edição de lançamento já confirmado (${formatCurrency(
+              Number(editingTx.valor),
+            )} → ${formatCurrency(parsedValor)}).`,
+          })
+        }
+
+        const wasPaidEdit = editingTx.status === 'pago'
         setModalOpen(false)
-        setEditingTxId(null)
-        setSuccessMsg('Lançamento atualizado com sucesso!')
+        setEditingTx(null)
+        setConfirmPaidEdit(false)
+        setSuccessMsg(
+          wasPaidEdit
+            ? 'Lançamento confirmado atualizado e alteração registrada no histórico financeiro.'
+            : 'Lançamento atualizado com sucesso!',
+        )
       } else {
         const { error: insertErr } = await neon.from('transacoes_financeiras').insert({
           ...(psicologo?.id ? { psicologo_id: psicologo.id } : {}),
@@ -818,8 +943,38 @@ export function FinanceiroPage() {
                     <p className="mt-0.5 text-xs text-slate-500">
                       {formatShortDatePtBr(item.data)}
                       {item.formaPagamento ? ` • ${item.formaPagamento.toUpperCase()}` : ''}
+                      {item.status === 'parcial' &&
+                        item.valorRecebido !== undefined &&
+                        item.saldoRestante !== undefined && (
+                          <span className="font-semibold text-amber-700">
+                            {' '}
+                            • Recebido {maskCurrency(privacyMode, item.valorRecebido)} • Resta{' '}
+                            {maskCurrency(privacyMode, item.saldoRestante)}
+                          </span>
+                        )}
                       {item.source === 'sessao' && ' • Editável na sessão'}
                     </p>
+                    {item.source === 'sessao' &&
+                      (recibosBySessao.get(item.id)?.length ?? 0) > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {(recibosBySessao.get(item.id) ?? []).map((r) => (
+                            <span
+                              key={r.id}
+                              className={cn(
+                                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1',
+                                r.eh_retificacao
+                                  ? 'bg-amber-50 text-amber-800 ring-amber-200'
+                                  : 'bg-slate-50 text-slate-600 ring-slate-200',
+                              )}
+                            >
+                              <Receipt className="h-2.5 w-2.5" />
+                              {r.numero_recibo}
+                              {r.eh_retificacao ? ` (Retif. v${r.versao})` : ''} •{' '}
+                              {formatShortDatePtBr(r.emitido_em)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -846,23 +1001,29 @@ export function FinanceiroPage() {
                       tone={
                         item.status === 'pago'
                           ? 'emerald'
-                          : item.status === 'pendente' || item.status === 'atrasado'
-                            ? 'amber'
-                            : 'slate'
+                          : item.status === 'parcial'
+                            ? 'blue'
+                            : item.status === 'pendente' || item.status === 'atrasado'
+                              ? 'amber'
+                              : 'slate'
                       }
                     >
                       {item.status === 'pago'
                         ? 'Pago'
-                        : item.status === 'pendente'
-                          ? 'Pendente'
-                          : item.status === 'atrasado'
-                            ? 'Atrasado'
-                            : item.status === 'pacote'
-                              ? 'Pacote'
-                              : 'Isento'}
+                        : item.status === 'parcial'
+                          ? 'Parcial'
+                          : item.status === 'pendente'
+                            ? 'Pendente'
+                            : item.status === 'atrasado'
+                              ? 'Atrasado'
+                              : item.status === 'pacote'
+                                ? 'Pacote'
+                                : 'Isento'}
                     </Badge>
 
-                    {(item.status === 'pendente' || item.status === 'atrasado') && (
+                    {(item.status === 'pendente' ||
+                      item.status === 'atrasado' ||
+                      item.status === 'parcial') && (
                       <Button
                         size="sm"
                         variant="outline"
@@ -870,7 +1031,7 @@ export function FinanceiroPage() {
                         className="border-emerald-200 text-emerald-700 hover:bg-emerald-50"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        Confirmar
+                        {item.status === 'parcial' ? 'Completar' : 'Confirmar'}
                       </Button>
                     )}
 
@@ -882,15 +1043,20 @@ export function FinanceiroPage() {
                           size="sm"
                           variant="outline"
                           onClick={() =>
-                            printReciboSessao({
+                            void emitirReciboSessaoComRegistro({
                               psicologo,
                               paciente: item.paciente!,
                               sessao: item.sessao!,
+                              privacyMode,
+                            }).then((res) => {
+                              if (!res.cancelled) void loadFinanceiro()
                             })
                           }
                         >
                           <Receipt className="h-3.5 w-3.5" />
-                          Recibo
+                          {(recibosBySessao.get(item.id)?.length ?? 0) > 0
+                            ? 'Reemitir Recibo'
+                            : 'Recibo'}
                         </Button>
                       )}
 
@@ -936,6 +1102,77 @@ export function FinanceiroPage() {
         </CardContent>
       </Card>
 
+      {/* Histórico de Alterações Financeiras (Auditoria) */}
+      <Card>
+        <CardHeader className="border-b border-slate-100 pb-4">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <History className="h-5 w-5 text-blue-700" />
+            Histórico de Alterações Financeiras ({auditoria.length})
+          </CardTitle>
+          <CardDescription>
+            Registro automático de edições/exclusões de lançamentos pagos, pagamentos parciais,
+            estornos e créditos
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="pt-4">
+          {auditoria.length === 0 ? (
+            <p className="py-6 text-center text-xs text-slate-500">
+              Nenhuma alteração em lançamentos confirmados registrada até o momento.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {auditoria.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex flex-col gap-1 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="font-semibold text-slate-900">
+                      {privacyMode
+                        ? 'Registro financeiro auditado (Modo Privacidade ativo)'
+                        : entry.descricao_item}
+                      <span className="ml-2 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600">
+                        {entry.acao.replace('_', ' ')}
+                      </span>
+                    </p>
+                    <p className="text-slate-500">
+                      Por <strong>{entry.usuario_nome}</strong> em{' '}
+                      {formatShortDatePtBr(entry.created_at)} às {formatTimePtBr(entry.created_at)}
+                      {!privacyMode && entry.detalhes ? ` • ${entry.detalhes}` : ''}
+                    </p>
+                  </div>
+                  <div className="shrink-0 font-semibold text-slate-700">
+                    {entry.valor_anterior !== null && (
+                      <span>{maskCurrency(privacyMode, Number(entry.valor_anterior))}</span>
+                    )}
+                    {entry.valor_anterior !== null && entry.valor_novo !== null && ' → '}
+                    {entry.valor_novo !== null ? (
+                      <span className="text-blue-800">
+                        {maskCurrency(privacyMode, Number(entry.valor_novo))}
+                      </span>
+                    ) : (
+                      <span className="text-rose-700"> → Excluído</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Modal Pagamento Parcial / Integral de Sessão */}
+      <ConfirmPaymentModal
+        open={Boolean(paymentModalSessao)}
+        sessao={paymentModalSessao?.sessao ?? null}
+        paciente={paymentModalSessao?.paciente ?? null}
+        onClose={() => setPaymentModalSessao(null)}
+        onSaved={(msg) => {
+          setSuccessMsg(msg)
+          void loadFinanceiro()
+        }}
+      />
+
       {/* Modal Confirmação de Exclusão */}
       {pendingDeleteItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]">
@@ -946,6 +1183,12 @@ export function FinanceiroPage() {
               </h3>
             </div>
             <div className="p-6 space-y-4">
+              {pendingDeleteItem.status === 'pago' && (
+                <Alert tone="warning" title="Lançamento já confirmado como pago">
+                  Este lançamento já estava quitado. A exclusão alterará os totais realizados do mês
+                  e ficará registrada permanentemente no histórico de auditoria financeira.
+                </Alert>
+              )}
               <p className="text-sm text-slate-600">
                 Tem certeza que deseja excluir{' '}
                 <strong className="text-slate-900">
@@ -1008,9 +1251,9 @@ export function FinanceiroPage() {
             <div className="flex items-center justify-between bg-gradient-to-r from-blue-950 to-blue-700 px-6 py-4 text-white">
               <div>
                 <h3 className="font-display text-lg font-bold">
-                  {editingTxId ? 'Editar Lançamento Financeiro' : 'Novo Lançamento Financeiro'}
+                  {editingTx ? 'Editar Lançamento Financeiro' : 'Novo Lançamento Financeiro'}
                 </h3>
-                {!editingTxId && (
+                {!editingTx && (
                   <p className="text-[11px] text-blue-100">
                     Valores padrão iniciais: Pendente • PIX (altere conforme necessário)
                   </p>
@@ -1090,14 +1333,22 @@ export function FinanceiroPage() {
                   <Label htmlFor="tx-val">Valor (R$) *</Label>
                   <Input
                     id="tx-val"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    placeholder="250.00"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="Ex.: 250,00 ou 1.234,56"
                     value={valor}
-                    onChange={(e) => setValor(e.target.value)}
+                    onChange={(e) => {
+                      setValor(e.target.value)
+                      setValorRoundingNotice(null)
+                    }}
+                    onBlur={handleBlurTxValor}
                     required
                   />
+                  {valorRoundingNotice && (
+                    <p className="mt-1 text-[11px] font-medium text-blue-700">
+                      {valorRoundingNotice}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1186,6 +1437,28 @@ export function FinanceiroPage() {
                 </div>
               </div>
 
+              {editingTx && editingTx.status === 'pago' && (
+                <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    <p>
+                      <strong>Atenção:</strong> este lançamento já estava confirmado como{' '}
+                      <strong>Pago</strong> ({formatCurrency(Number(editingTx.valor))}). Qualquer
+                      alteração será registrada no histórico de auditoria financeira.
+                    </p>
+                  </div>
+                  <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={confirmPaidEdit}
+                      onChange={(e) => setConfirmPaidEdit(e.target.checked)}
+                      className="h-4 w-4 rounded border-amber-400 text-blue-700"
+                    />
+                    <span>Confirmo que desejo alterar este lançamento já pago</span>
+                  </label>
+                </div>
+              )}
+
               {modalError && (
                 <p
                   role="alert"
@@ -1210,7 +1483,7 @@ export function FinanceiroPage() {
                       <Loader2 className="h-4 w-4 animate-spin" />
                       Salvando...
                     </>
-                  ) : editingTxId ? (
+                  ) : editingTx ? (
                     'Salvar alterações'
                   ) : (
                     'Salvar Lançamento'

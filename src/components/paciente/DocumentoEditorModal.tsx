@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckCircle2,
   ClipboardList,
+  EyeOff,
   FileText,
   Layers,
   Loader2,
@@ -18,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/card'
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
+import { usePrivacy } from '@/contexts/PrivacyContext'
 import {
   createEmptyAtividadeTerapeutica,
   createEmptyPlanoTerapeutico,
@@ -28,6 +30,7 @@ import {
   printDocumentoClinicoTexto,
   printPlanoTerapeutico,
 } from '@/lib/printDocuments'
+import { maskPatientName } from '@/lib/privacy'
 import { cn } from '@/lib/utils'
 import type {
   AtividadeTerapeuticaConteudo,
@@ -82,6 +85,7 @@ export function DocumentoEditorModal({
   onSaved,
 }: DocumentoEditorModalProps) {
   const { psicologo } = useAuth()
+  const { privacyMode, setPrivacyMode } = usePrivacy()
 
   const [mode, setMode] = useState<'plano_terapeutico' | 'atividade_terapeutica' | 'manual_texto'>(
     'plano_terapeutico',
@@ -104,24 +108,60 @@ export function DocumentoEditorModal({
 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false)
+  const initialSnapshotRef = useRef<string>('')
 
   useEffect(() => {
     if (!open || !initialDraft) return
     setError(null)
+    setConfirmDiscardOpen(false)
     setPlanoTab('visao_geral')
     setMode(initialDraft.mode)
     setGeradoPorIa(initialDraft.geradoPorIa)
 
     if (initialDraft.mode === 'plano_terapeutico') {
       setPlano(initialDraft.plano)
+      initialSnapshotRef.current = JSON.stringify({
+        mode: initialDraft.mode,
+        plano: initialDraft.plano,
+      })
     } else if (initialDraft.mode === 'atividade_terapeutica') {
       setAtividade(initialDraft.atividade)
+      initialSnapshotRef.current = JSON.stringify({
+        mode: initialDraft.mode,
+        atividade: initialDraft.atividade,
+      })
     } else {
       setManualTipo(initialDraft.tipo)
       setManualTitulo(initialDraft.titulo)
       setManualTexto(initialDraft.texto)
+      initialSnapshotRef.current = JSON.stringify({
+        mode: initialDraft.mode,
+        manualTipo: initialDraft.tipo,
+        manualTitulo: initialDraft.titulo,
+        manualTexto: initialDraft.texto,
+      })
     }
   }, [open, initialDraft])
+
+  const isDirty = useMemo(() => {
+    if (!open || !initialSnapshotRef.current) return false
+    const current =
+      mode === 'plano_terapeutico'
+        ? JSON.stringify({ mode, plano })
+        : mode === 'atividade_terapeutica'
+          ? JSON.stringify({ mode, atividade })
+          : JSON.stringify({ mode, manualTipo, manualTitulo, manualTexto })
+    return current !== initialSnapshotRef.current
+  }, [open, mode, plano, atividade, manualTipo, manualTitulo, manualTexto])
+
+  function handleRequestClose() {
+    if (isDirty && !saving) {
+      setConfirmDiscardOpen(true)
+      return
+    }
+    onClose()
+  }
 
   if (!open || !initialDraft) return null
 
@@ -161,11 +201,11 @@ export function DocumentoEditorModal({
 
   function handlePrintPreview() {
     if (mode === 'plano_terapeutico') {
-      printPlanoTerapeutico({ psicologo, paciente, plano })
+      printPlanoTerapeutico({ psicologo, paciente, plano, privacyMode })
       return
     }
     if (mode === 'atividade_terapeutica') {
-      printAtividadeTerapeutica({ psicologo, paciente, atividade })
+      printAtividadeTerapeutica({ psicologo, paciente, atividade, privacyMode })
       return
     }
     printDocumentoClinicoTexto({
@@ -174,6 +214,7 @@ export function DocumentoEditorModal({
       tipoLabel: manualTipoLabels[manualTipo],
       titulo: manualTitulo || manualTipoLabels[manualTipo],
       texto: manualTexto,
+      privacyMode,
     })
   }
 
@@ -294,19 +335,76 @@ export function DocumentoEditorModal({
                 )}
               </div>
               <p className="text-xs text-blue-100 truncate">
-                Revise, edite livremente e salve no histórico de {paciente.nome}
+                Revise, edite livremente e salve no histórico de{' '}
+                {maskPatientName(privacyMode, paciente.nome)}
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleRequestClose}
             className="rounded-xl p-1.5 text-blue-100 hover:bg-white/15 hover:text-white cursor-pointer"
             aria-label="Fechar editor"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {confirmDiscardOpen && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-6 py-3 text-xs text-amber-950">
+            <span className="font-semibold">
+              Você tem alterações não salvas neste documento. Descartar e fechar?
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setConfirmDiscardOpen(false)}
+                className="bg-white"
+              >
+                Continuar editando
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setConfirmDiscardOpen(false)
+                  onClose()
+                }}
+                className="bg-rose-600 text-white hover:bg-rose-700"
+              >
+                Descartar e fechar
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {privacyMode ? (
+          <div className="flex flex-1 flex-col items-center justify-center p-8 text-center space-y-4">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
+              <EyeOff className="h-7 w-7" />
+            </div>
+            <div className="max-w-md space-y-1.5">
+              <h3 className="font-display text-base font-bold text-slate-900">
+                Editor de documento protegido pelo Modo Privacidade
+              </h3>
+              <p className="text-sm text-slate-600">
+                Para evitar exposição acidental de dados clínicos na tela, o conteúdo do documento
+                não é renderizado enquanto o Modo Privacidade estiver ligado.
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button type="button" variant="outline" onClick={handleRequestClose}>
+                Fechar
+              </Button>
+              <Button type="button" onClick={() => setPrivacyMode(false)}>
+                Desligar Modo Privacidade para editar
+              </Button>
+            </div>
+          </div>
+        ) : (
+        <>
 
         {/* Seletor de tipo quando criado manualmente */}
         {!geradoPorIa && (
@@ -994,7 +1092,7 @@ export function DocumentoEditorModal({
           </Button>
 
           <div className="flex items-center gap-2.5">
-            <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>
+            <Button type="button" variant="ghost" onClick={handleRequestClose} disabled={saving}>
               Cancelar
             </Button>
             <Button type="button" onClick={() => void handleSave()} disabled={saving}>
@@ -1012,6 +1110,8 @@ export function DocumentoEditorModal({
             </Button>
           </div>
         </div>
+        </>
+        )}
       </div>
     </div>
   )

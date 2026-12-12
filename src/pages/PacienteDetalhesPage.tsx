@@ -14,6 +14,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
+import { ConfirmPaymentModal } from '@/components/financeiro/ConfirmPaymentModal'
 import { DocumentosClinicosSection } from '@/components/paciente/DocumentosClinicosSection'
 import { FinanceiroPacienteSection } from '@/components/paciente/FinanceiroPacienteSection'
 import {
@@ -79,6 +80,7 @@ export function PacienteDetalhesPage() {
   // Modal de sessão
   const [modalOpen, setModalOpen] = useState(false)
   const [editingSessao, setEditingSessao] = useState<Sessao | null>(null)
+  const [paymentModalSessao, setPaymentModalSessao] = useState<Sessao | null>(null)
 
   // Modal de Declaração de Comparecimento (escolher sessão realizada)
   const [declaracaoModalOpen, setDeclaracaoModalOpen] = useState(false)
@@ -119,6 +121,7 @@ export function PacienteDetalhesPage() {
       horarioInicio: formatTimePtBr(start.toISOString()),
       horarioFim: formatTimePtBr(end.toISOString()),
       finalidade: declaracaoFinalidade,
+      privacyMode,
     })
     setDeclaracaoModalOpen(false)
   }
@@ -235,24 +238,10 @@ export function PacienteDetalhesPage() {
     await applyPacienteUpdate(payload)
   }
 
-  async function handleMarcarPago(sessao: Sessao) {
+  function handleMarcarPago(sessao: Sessao) {
     setError(null)
-    const today = new Date().toISOString().slice(0, 10)
-    const { error: updateErr } = await neon
-      .from('sessoes')
-      .update({
-        status_pagamento: 'pago',
-        data_pagamento: today,
-      })
-      .eq('id', sessao.id)
-
-    if (updateErr) {
-      setError(updateErr.message)
-      return
-    }
-
-    setSuccessMessage('Pagamento confirmado com sucesso!')
-    await loadAll()
+    setSuccessMessage(null)
+    setPaymentModalSessao(sessao)
   }
 
   if (loading) {
@@ -706,6 +695,18 @@ export function PacienteDetalhesPage() {
           </div>
         </div>
       )}
+
+      {/* Modal de Pagamento Integral / Parcial */}
+      <ConfirmPaymentModal
+        open={Boolean(paymentModalSessao)}
+        sessao={paymentModalSessao}
+        paciente={paciente}
+        onClose={() => setPaymentModalSessao(null)}
+        onSaved={(msg) => {
+          setSuccessMessage(msg)
+          void loadAll()
+        }}
+      />
 
       {/* Modal de Nova / Editar Sessão */}
       <SessaoModal

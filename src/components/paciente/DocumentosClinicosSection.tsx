@@ -145,6 +145,7 @@ export function DocumentosClinicosSection({
       horarioInicio: formatTimePtBr(start.toISOString()),
       horarioFim: formatTimePtBr(end.toISOString()),
       finalidade: declFinalidade,
+      privacyMode,
     })
   }
 
@@ -206,14 +207,14 @@ export function DocumentosClinicosSection({
     if (doc.tipo === 'plano_terapeutico') {
       const plano = parsePlanoTerapeutico(doc.conteudo)
       if (plano) {
-        printPlanoTerapeutico({ psicologo, paciente, plano })
+        printPlanoTerapeutico({ psicologo, paciente, plano, privacyMode })
         return
       }
     }
     if (doc.tipo === 'atividade_terapeutica') {
       const atividade = parseAtividadeTerapeutica(doc.conteudo)
       if (atividade) {
-        printAtividadeTerapeutica({ psicologo, paciente, atividade })
+        printAtividadeTerapeutica({ psicologo, paciente, atividade, privacyMode })
         return
       }
     }
@@ -228,10 +229,18 @@ export function DocumentosClinicosSection({
       tipoLabel: tipoLabels[doc.tipo] ?? doc.tipo,
       titulo: doc.titulo,
       texto,
+      privacyMode,
     })
   }
 
   function renderSavedDocumentBody(doc: DocumentoClinico) {
+    if (privacyMode) {
+      return (
+        <p className="text-xs italic text-slate-500 select-none">
+          Conteúdo clínico oculto enquanto o Modo Privacidade estiver ligado.
+        </p>
+      )
+    }
     if (doc.tipo === 'plano_terapeutico') {
       const plano = parsePlanoTerapeutico(doc.conteudo)
       if (plano) {

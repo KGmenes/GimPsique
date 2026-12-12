@@ -42,6 +42,8 @@ import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
 import { maskCurrency, maskInitials, maskPatientName } from '@/lib/privacy'
 import {
+  getSessionPendingAmount,
+  getSessionReceivedAmount,
   shouldCountSessionAsPending,
   shouldCountSessionAsRecebido,
 } from '@/lib/sessionBilling'
@@ -53,6 +55,7 @@ import {
   formatShortDatePtBr,
   formatTimePtBr,
   getGreetingByHour,
+  getSaoPauloDateParts,
 } from '@/lib/utils'
 import type { Paciente, Sessao, SessaoStatus, TransacaoFinanceira } from '@/types/database'
 
@@ -256,11 +259,10 @@ export function DashboardPage() {
 
     for (const s of sessoes) {
       if (linkedSessionIds.has(s.id)) continue
-      const dt = new Date(s.data_hora)
-      if (dt.getMonth() !== currentMonth || dt.getFullYear() !== currentYear) continue
-      const amount = Number(s.valor ?? 0)
-      if (shouldCountSessionAsRecebido(s)) receivedMonth += amount
-      if (shouldCountSessionAsPending(s)) pendingMonth += amount
+      const sp = getSaoPauloDateParts(s.data_hora)
+      if (!sp || sp.month !== currentMonth || sp.year !== currentYear) continue
+      if (shouldCountSessionAsRecebido(s)) receivedMonth += getSessionReceivedAmount(s)
+      if (shouldCountSessionAsPending(s)) pendingMonth += getSessionPendingAmount(s)
     }
 
     for (const t of transacoes) {
@@ -318,11 +320,11 @@ export function DashboardPage() {
       let monthRevenue = 0
 
       for (const s of sessoes) {
-        const dt = new Date(s.data_hora)
-        if (dt.getMonth() !== targetMonth || dt.getFullYear() !== targetYear) continue
+        const sp = getSaoPauloDateParts(s.data_hora)
+        if (!sp || sp.month !== targetMonth || sp.year !== targetYear) continue
         if (s.status === 'realizada') monthSessionsCount += 1
         if (!linkedSessionIds.has(s.id) && shouldCountSessionAsRecebido(s)) {
-          monthRevenue += Number(s.valor ?? 0)
+          monthRevenue += getSessionReceivedAmount(s)
         }
       }
 

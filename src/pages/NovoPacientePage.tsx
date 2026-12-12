@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import {
@@ -10,14 +10,29 @@ import { useAuth } from '@/contexts/AuthContext'
 import { neon } from '@/lib/neon'
 import type { Paciente } from '@/types/database'
 
-const DRAFT_KEY_NOVO_PACIENTE = 'gimpsique:draft-novo-paciente-v1'
+const LEGACY_DRAFT_KEY = 'gimpsique:draft-novo-paciente-v1'
 
 export function NovoPacientePage() {
   const navigate = useNavigate()
-  const { psicologo } = useAuth()
+  const { user, psicologo } = useAuth()
 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const draftKey = useMemo(() => {
+    const ownerId = user?.id || psicologo?.id
+    return ownerId ? `gimpsique:draft-novo-paciente-v2:${ownerId}` : undefined
+  }, [user?.id, psicologo?.id])
+
+  // Remove chave antiga sem vínculo de conta para garantir isolamento entre contas
+  useEffect(() => {
+    try {
+      window.sessionStorage.removeItem(LEGACY_DRAFT_KEY)
+      window.localStorage.removeItem(LEGACY_DRAFT_KEY)
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
 
   async function handleCreatePaciente(payload: PacienteFormPayload) {
     setSubmitting(true)
@@ -39,10 +54,12 @@ export function NovoPacientePage() {
       }
 
       const created = data as Paciente
-      try {
-        window.sessionStorage.removeItem(DRAFT_KEY_NOVO_PACIENTE)
-      } catch {
-        // ignore storage errors
+      if (draftKey) {
+        try {
+          window.sessionStorage.removeItem(draftKey)
+        } catch {
+          // ignore storage errors
+        }
       }
       navigate(`/pacientes/${created.id}`, {
         replace: true,
@@ -79,7 +96,8 @@ export function NovoPacientePage() {
       </div>
 
       <PacienteForm
-        draftKey={DRAFT_KEY_NOVO_PACIENTE}
+        key={draftKey ?? 'no-draft'}
+        draftKey={draftKey}
         defaultValorSessao={psicologo?.valor_sessao_padrao}
         submitLabel="Salvar Paciente"
         submitting={submitting}

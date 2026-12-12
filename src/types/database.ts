@@ -11,7 +11,13 @@ export type SessaoStatus =
   | 'remarcada'
   | 'cancelada'
 
-export type StatusPagamentoSessao = 'pago' | 'pendente' | 'isento' | 'pacote'
+export type StatusPagamentoSessao = 'pago' | 'parcial' | 'pendente' | 'isento' | 'pacote'
+export type TratamentoCancelamento = 'manter_receita' | 'estorno' | 'credito'
+
+export interface EvolucaoHistoricoEntry {
+  texto: string
+  editado_em: string
+}
 
 export type FormaPagamentoSessao =
   | 'pix'
@@ -82,6 +88,7 @@ export interface Paciente {
   contato_emergencia_parentesco: string | null
   responsavel_legal: string | null
   valor_sessao: number | null
+  credito_saldo?: number | null
   modalidade_preferida: ModalidadePreferida | null
   data_inicio_tratamento: string | null
   queixa_principal: string | null
@@ -122,11 +129,15 @@ export interface Sessao {
   emocoes: string[]
   temas_abordados: string | null
   evolucao_prontuario: string | null
+  evolucao_editada_em?: string | null
+  evolucao_historico?: EvolucaoHistoricoEntry[] | null
   anotacoes_privadas: string | null
   plano_acao_casa: string | null
   proxima_sessao: string | null
   valor: number | null
+  valor_recebido?: number | null
   cobrar_falta?: boolean
+  tratamento_cancelamento?: TratamentoCancelamento | null
   status_pagamento: StatusPagamentoSessao
   forma_pagamento: FormaPagamentoSessao | null
   data_pagamento: string | null
@@ -162,6 +173,44 @@ export interface TransacaoFinanceira {
   observacoes: string | null
   created_at: string
   updated_at: string
+}
+
+export interface ReciboEmitido {
+  id: string
+  psicologo_id: string
+  paciente_id: string
+  sessao_id: string
+  numero_recibo: string
+  versao: number
+  eh_retificacao: boolean
+  recibo_anterior_id: string | null
+  valor: number
+  motivo_referencia: string
+  emitido_em: string
+}
+
+export type AcaoAuditoriaFinanceira =
+  | 'edicao'
+  | 'exclusao'
+  | 'cancelamento_pago'
+  | 'estorno'
+  | 'credito'
+  | 'pagamento_parcial'
+
+export interface AuditoriaFinanceira {
+  id: string
+  psicologo_id: string
+  entidade: 'transacao' | 'sessao'
+  entidade_id: string
+  acao: AcaoAuditoriaFinanceira
+  descricao_item: string
+  usuario_nome: string
+  valor_anterior: number | null
+  valor_novo: number | null
+  status_anterior: string | null
+  status_novo: string | null
+  detalhes: string | null
+  created_at: string
 }
 
 export const ABORDAGENS_TERAPEUTICAS = [

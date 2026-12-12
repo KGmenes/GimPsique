@@ -7,6 +7,7 @@ import {
   Brain,
   Check,
   Copy,
+  EyeOff,
   Loader2,
   Plus,
   Save,
@@ -18,16 +19,23 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Badge, Card, CardContent } from '@/components/ui/card'
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
+import { usePrivacy } from '@/contexts/PrivacyContext'
+import { neon } from '@/lib/neon'
 import {
   calculateAge,
   cn,
   formatCpf,
   formatDateBrInput,
+  formatMonetaryInputBr,
   formatPhoneBr,
   formatTimeShortcut,
+  getTodaySaoPauloIso,
   isoDateToBr,
   isValidCpf,
+  isValidEmail,
+  isValidPhoneBr,
   MAX_SESSION_VALUE,
+  normalizeSearchText,
   parseDateBrToIso,
   validateMonetaryValue,
 } from '@/lib/utils'
@@ -107,10 +115,14 @@ export function PacienteForm({
   const readDraftArr = (key: string, fallback: string[]) =>
     savedDraft && Array.isArray(savedDraft[key]) ? (savedDraft[key] as string[]) : fallback
 
+  const { privacyMode, setPrivacyMode } = usePrivacy()
+
   const [activeTab, setActiveTab] = useState<FormTab>('pessoal')
   const [localError, setLocalError] = useState<string | null>(null)
   const [draftRestored, setDraftRestored] = useState<boolean>(() => Boolean(savedDraft))
   const [confirmOldAgeWarning, setConfirmOldAgeWarning] = useState<number | null>(null)
+  const [duplicateWarnings, setDuplicateWarnings] = useState<string[]>([])
+  const [checkingDuplicates, setCheckingDuplicates] = useState(false)
   const [customObjetivo, setCustomObjetivo] = useState('')
   const isDirtyRef = useRef(false)
 
@@ -158,7 +170,8 @@ export function PacienteForm({
   )
   const [valorSessao, setValorSessao] = useState<string>(() => {
     const val = initialData?.valor_sessao
-    const base = val !== null && val !== undefined ? String(val) : ''
+    const base =
+      val !== null && val !== undefined ? formatMonetaryInputBr(Number(val)) : ''
     return readDraftStr('valorSessao', base)
   })
   const [dataInicioTratamentoText, setDataInicioTratamentoText] = useState(() =>
@@ -239,7 +252,7 @@ export function PacienteForm({
   )
   const isBirthDateFuture = useMemo(() => {
     if (!dataNascimentoIso) return false
-    const todayIso = new Date().toISOString().slice(0, 10)
+    const todayIso = getTodaySaoPauloIso()
     return dataNascimentoIso > todayIso
   }, [dataNascimentoIso])
   const cpfDigitsCount = cpf.replace(/\D/g, '').length
@@ -249,10 +262,14 @@ export function PacienteForm({
     [dataNascimentoIso, isBirthDateFuture],
   )
 
-  // Limpa confirmação de idade > 110 sempre que a data mudar
+  // Limpa confirmações sempre que os campos relevantes mudarem
   useEffect(() => {
     setConfirmOldAgeWarning(null)
   }, [dataNascimentoText])
+
+  useEffect(() => {
+    setDuplicateWarnings([])
+  }, [nome, cpf, dataNascimentoText])
 
   // Detecta alterações não salvas e guarda rascunho automático (quando draftKey informado)
   const currentSnapshot = useMemo(
@@ -356,7 +373,7 @@ export function PacienteForm({
       modalidadePreferida: initialData?.modalidade_preferida ?? 'online',
       valorSessao:
         initialData?.valor_sessao !== null && initialData?.valor_sessao !== undefined
-          ? String(initialData.valor_sessao)
+          ? formatMonetaryInputBr(Number(initialData.valor_sessao))
           : '',
       dataInicioTratamentoText: isoDateToBr(initialData?.data_inicio_tratamento),
       queixaPrincipal: initialData?.queixa_principal ?? '',
@@ -539,7 +556,12 @@ export function PacienteForm({
     setCustomObjetivo('')
   }
 
-  async function executeSubmit(allowOldBirthDate: boolean) {
+  async function executeSubmit(options?: {
+    allowOldBirthDate?: boolean
+    allowDuplicates?: boolean
+  }) {
+    const allowOldBirthDate = Boolean(options?.allowOldBirthDate)
+    const allowDuplicates = Boolean(options?.allowDuplicates)
     setLocalError(null)
 
     const trimmedNome = nome.trim()
@@ -578,6 +600,38 @@ export function PacienteForm({
       return
     }
 
+    if (email.trim() !== '' && !isValidEmail(email)) {
+      setLocalError(
+        'Este e-mail parece inválido. Informe um endereço válido (ex.: nome@dominio.com) ou deixe vazio.',
+      )
+      setActiveTab('pessoal')
+      return
+    }
+
+    if (telefone.trim() !== '' && !isValidPhoneBr(telefone)) {
+      setLocalError(
+        'Telefone inválido. Informe com DDD e 8 ou 9 dígitos (ex.: (11) 99999-9999) ou deixe vazio.',
+      )
+      setActiveTab('pessoal')
+      return
+    }
+
+    if (whatsapp.trim() !== '' && !isValidPhoneBr(whatsapp)) {
+      setLocalError(
+        'WhatsApp inválido. Informe com DDD e 8 ou 9 dígitos (ex.: (11) 99999-9999) ou deixe vazio.',
+      )
+      setActiveTab('pessoal')
+      return
+    }
+
+    if (contatoEmergenciaTelefone.trim() !== '' && !isValidPhoneBr(contatoEmergenciaTelefone)) {
+      setLocalError(
+        'Telefone de emergência inválido. Informe com DDD e 8 ou 9 dígitos ou deixe vazio.',
+      )
+      setActiveTab('pessoal')
+      return
+    }
+
     if (dataInicioTratamentoText.trim() !== '' && !dataInicioTratamentoIso) {
       setLocalError(
         'Data de início do tratamento inválida. Informe ou cole no formato dd/mm/aaaa.',
@@ -591,6 +645,66 @@ export function PacienteForm({
       setLocalError(valorCheck.error)
       setActiveTab('pessoal')
       return
+    }
+
+    // Verifica CPF duplicado e possível paciente duplicado (mesmo nome + nascimento)
+    if (!allowDuplicates) {
+      setCheckingDuplicates(true)
+      try {
+        const { data: existingList } = await neon
+          .from('pacientes')
+          .select('id, nome, cpf, data_nascimento')
+        if (Array.isArray(existingList)) {
+          const warnings: string[] = []
+          const myCpfDigits = cpf.replace(/\D/g, '')
+          const myNormName = normalizeSearchText(trimmedNome)
+
+          for (const row of existingList as Pick<
+            Paciente,
+            'id' | 'nome' | 'cpf' | 'data_nascimento'
+          >[]) {
+            if (initialData?.id && row.id === initialData.id) continue
+
+            const rowCpfDigits = (row.cpf ?? '').replace(/\D/g, '')
+            if (myCpfDigits.length === 11 && rowCpfDigits === myCpfDigits) {
+              warnings.push(
+                privacyMode
+                  ? 'Este CPF já está cadastrado em outro paciente da sua conta.'
+                  : `Este CPF já está cadastrado para o paciente "${row.nome}".`,
+              )
+            }
+
+            if (normalizeSearchText(row.nome) === myNormName) {
+              const sameBirth =
+                dataNascimentoIso && row.data_nascimento
+                  ? row.data_nascimento.slice(0, 10) === dataNascimentoIso
+                  : !dataNascimentoIso && !row.data_nascimento
+              if (sameBirth) {
+                warnings.push(
+                  privacyMode
+                    ? 'Já existe um paciente cadastrado com o mesmo nome e data de nascimento.'
+                    : `Possível duplicidade: já existe um paciente "${row.nome}"${
+                        row.data_nascimento
+                          ? ` (nasc. ${isoDateToBr(row.data_nascimento)})`
+                          : ''
+                      } na sua conta.`,
+                )
+              }
+            }
+          }
+
+          if (warnings.length > 0) {
+            setDuplicateWarnings(warnings)
+            setActiveTab('pessoal')
+            window.scrollTo({ top: 0, behavior: 'smooth' })
+            return
+          }
+        }
+      } catch {
+        // segue se consulta auxiliar falhar
+      } finally {
+        setCheckingDuplicates(false)
+      }
     }
 
     const payload: PacienteFormPayload = {
@@ -634,16 +748,52 @@ export function PacienteForm({
     }
 
     setConfirmOldAgeWarning(null)
+    setDuplicateWarnings([])
     isDirtyRef.current = false
     await onSubmit(payload)
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    await executeSubmit(false)
+    await executeSubmit()
+  }
+
+  function handleCancelClick() {
+    if (!onCancel) return
+    if (hasUnsavedChanges) {
+      const ok = window.confirm('Você tem alterações não salvas. Deseja sair e descartá-las?')
+      if (!ok) return
+    }
+    isDirtyRef.current = false
+    onCancel()
   }
 
   const displayError = localError || error
+
+  if (privacyMode) {
+    return (
+      <Card className="border-blue-200/80 bg-blue-50/40">
+        <CardContent className="flex flex-col items-center justify-center py-12 px-6 text-center space-y-4">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-100 text-blue-800">
+            <EyeOff className="h-7 w-7" />
+          </div>
+          <div className="max-w-md space-y-1.5">
+            <h3 className="font-display text-lg font-bold text-slate-900">
+              Dados & Anamnese ocultos no Modo Privacidade
+            </h3>
+            <p className="text-sm text-slate-600">
+              Para proteger o sigilo do paciente, nome completo, CPF, data de nascimento, contatos e
+              campos de anamnese não são exibidos na tela enquanto o Modo Privacidade estiver
+              ligado.
+            </p>
+          </div>
+          <Button type="button" onClick={() => setPrivacyMode(false)}>
+            Desligar Modo Privacidade para visualizar / editar
+          </Button>
+        </CardContent>
+      </Card>
+    )
+  }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6" noValidate>
@@ -692,10 +842,51 @@ export function PacienteForm({
               type="button"
               size="sm"
               disabled={submitting}
-              onClick={() => void executeSubmit(true)}
+              onClick={() => void executeSubmit({ allowOldBirthDate: true })}
               className="bg-amber-600 text-white hover:bg-amber-700"
             >
               Sim, confirmar data
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {duplicateWarnings.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 space-y-3"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+            <div className="text-sm space-y-1">
+              <p className="font-bold">Possível cadastro duplicado encontrado</p>
+              <ul className="list-disc pl-4 text-xs text-amber-900/95 space-y-1">
+                {duplicateWarnings.map((w, idx) => (
+                  <li key={idx}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setDuplicateWarnings([])}
+              className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
+            >
+              Voltar e conferir
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={submitting || checkingDuplicates}
+              onClick={() =>
+                void executeSubmit({ allowOldBirthDate: true, allowDuplicates: true })
+              }
+              className="bg-amber-600 text-white hover:bg-amber-700"
+            >
+              Salvar mesmo assim
             </Button>
           </div>
         </div>
@@ -1046,16 +1237,21 @@ export function PacienteForm({
                     <Label htmlFor="pac-valor">Valor personalizado da sessão (R$)</Label>
                     <Input
                       id="pac-valor"
-                      type="number"
-                      step="0.01"
-                      min="0"
+                      type="text"
+                      inputMode="decimal"
                       placeholder={
                         defaultValorSessao !== null && defaultValorSessao !== undefined
-                          ? `Padrão: R$ ${Number(defaultValorSessao).toFixed(2).replace('.', ',')}`
-                          : 'Opcional (usa valor das Configurações)'
+                          ? `Padrão: R$ ${formatMonetaryInputBr(Number(defaultValorSessao))}`
+                          : 'Opcional (ex.: 180,00 ou 1.234,56)'
                       }
                       value={valorSessao}
                       onChange={(e) => setValorSessao(e.target.value)}
+                      onBlur={() => {
+                        const check = validateMonetaryValue(valorSessao, MAX_SESSION_VALUE)
+                        if (!check.error && check.value !== null) {
+                          setValorSessao(formatMonetaryInputBr(check.value))
+                        }
+                      }}
                       disabled={submitting}
                     />
                   </div>
@@ -1493,7 +1689,7 @@ export function PacienteForm({
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
           {onCancel && (
-            <Button type="button" variant="ghost" onClick={onCancel} disabled={submitting}>
+            <Button type="button" variant="ghost" onClick={handleCancelClick} disabled={submitting}>
               <X className="h-4 w-4" />
               Cancelar
             </Button>

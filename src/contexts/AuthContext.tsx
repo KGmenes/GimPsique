@@ -42,6 +42,42 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
+const LOGGED_OUT_FLAG_KEY = 'gimpsique:logged_out'
+const DRAFT_KEY_PREFIX = 'gimpsique:draft-'
+
+function clearDraftStorage(keepSuffix?: string) {
+  const stores: Storage[] = []
+  try {
+    stores.push(window.sessionStorage)
+  } catch {
+    // ignore
+  }
+  try {
+    stores.push(window.localStorage)
+  } catch {
+    // ignore
+  }
+
+  for (const store of stores) {
+    try {
+      const keysToRemove: string[] = []
+      for (let i = 0; i < store.length; i += 1) {
+        const key = store.key(i)
+        if (!key) continue
+        if (key.startsWith(DRAFT_KEY_PREFIX)) {
+          if (!keepSuffix || !key.endsWith(`:${keepSuffix}`)) {
+            keysToRemove.push(key)
+          }
+        }
+      }
+      for (const k of keysToRemove) {
+        store.removeItem(k)
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
 
 function translateAuthError(rawMessage?: string | null): string {
   if (!rawMessage) {
@@ -188,6 +224,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void syncSession()
   }, [syncSession])
 
+  // Garante que o botão Voltar do navegador (bfcache) após logout nunca exiba telas internas em cache
+  useEffect(() => {
+    function handlePageShow(event: PageTransitionEvent) {
+      let loggedOutFlag = false
+      try {
+        loggedOutFlag = window.sessionStorage.getItem(LOGGED_OUT_FLAG_KEY) === '1'
+      } catch {
+        // ignore
+      }
+      if (event.persisted || loggedOutFlag) {
+        void syncSession().then(() => {
+          const path = window.location.pathname
+          const isPublic =
+            path === '/' ||
+            path === '/login' ||
+            path === '/cadastro' ||
+            path === '/esqueci-senha' ||
+            path === '/redefinir-senha'
+          if (loggedOutFlag && !isPublic) {
+            window.location.replace('/login')
+          }
+        })
+      }
+    }
+    window.addEventListener('pageshow', handlePageShow)
+    return () => window.removeEventListener('pageshow', handlePageShow)
+  }, [syncSession])
+
   const signIn = useCallback(async (email: string, password: string): Promise<AuthResult> => {
     if (!isNeonConfigured) {
       return {
@@ -265,6 +329,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       const profile = await fetchOrCreatePsicologo(loggedUser)
+      try {
+        window.sessionStorage.removeItem(LOGGED_OUT_FLAG_KEY)
+      } catch {
+        // ignore
+      }
+      clearDraftStorage(loggedUser.id)
       setUser(loggedUser)
       setPsicologo(profile)
 
@@ -362,11 +432,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signOut = useCallback(async () => {
+    clearDraftStorage()
+    try {
+      window.sessionStorage.setItem(LOGGED_OUT_FLAG_KEY, '1')
+    } catch {
+      // ignore
+    }
     try {
       await neon.auth.signOut()
     } finally {
       setUser(null)
       setPsicologo(null)
+      // Recarrega limpando completamente o estado em memória e substituindo a entrada de histórico
+      window.location.replace('/login')
     }
   }, [])
 

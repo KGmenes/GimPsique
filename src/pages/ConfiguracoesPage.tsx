@@ -1,14 +1,31 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Award, Building2, Loader2, Save, Stethoscope } from 'lucide-react'
+import {
+  Award,
+  Building2,
+  Download,
+  FileText,
+  Loader2,
+  Save,
+  ShieldCheck,
+  Stethoscope,
+} from 'lucide-react'
+import {
+  LegalDocumentModal,
+  type LegalDocKind,
+} from '@/components/legal/LegalDocumentModal'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
+import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
+import { confirmPrivacyDocumentExport } from '@/lib/printDocuments'
 import {
   formatCrp,
+  formatMonetaryInputBr,
   formatPhoneBr,
+  getTodaySaoPauloIso,
   MAX_SESSION_VALUE,
   validateMonetaryValue,
 } from '@/lib/utils'
@@ -16,6 +33,7 @@ import { ABORDAGENS_TERAPEUTICAS } from '@/types/database'
 
 export function ConfiguracoesPage() {
   const { psicologo, user, refreshProfile } = useAuth()
+  const { privacyMode } = usePrivacy()
 
   const [nome, setNome] = useState('')
   const [crp, setCrp] = useState('')
@@ -29,6 +47,8 @@ export function ConfiguracoesPage() {
   const [bioAssinatura, setBioAssinatura] = useState('')
 
   const [saving, setSaving] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [legalModal, setLegalModal] = useState<LegalDocKind | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
@@ -42,12 +62,88 @@ export function ConfiguracoesPage() {
     setCidadeUf(psicologo.cidade_uf ?? '')
     setValorPadrao(
       psicologo.valor_sessao_padrao !== null && psicologo.valor_sessao_padrao !== undefined
-        ? String(psicologo.valor_sessao_padrao)
+        ? formatMonetaryInputBr(Number(psicologo.valor_sessao_padrao))
         : '',
     )
     setDuracaoPadrao(String(psicologo.duracao_sessao_padrao ?? 50))
     setBioAssinatura(psicologo.bio_assinatura ?? '')
   }, [psicologo])
+
+  async function handleExportarDadosLgpd() {
+    if (!psicologo || exporting) return
+    if (!confirmPrivacyDocumentExport(privacyMode)) return
+
+    setExporting(true)
+    setError(null)
+    setSuccess(null)
+    try {
+      const [pacRes, sesRes, docRes, txRes, recRes, audRes] = await Promise.all([
+        neon.from('pacientes').select('*').order('nome', { ascending: true }),
+        neon.from('sessoes').select('*').order('data_hora', { ascending: false }),
+        neon.from('documentos_clinicos').select('*').order('created_at', { ascending: false }),
+        neon
+          .from('transacoes_financeiras')
+          .select('*')
+          .order('data_vencimento', { ascending: false }),
+        neon.from('recibos_emitidos').select('*').order('emitido_em', { ascending: false }),
+        neon.from('auditoria_financeira').select('*').order('created_at', { ascending: false }),
+      ])
+
+      const backupPayload = {
+        sistema: 'GimPsique',
+        exportado_em: new Date().toISOString(),
+        formato: 'LGPD Portabilidade (JSON)',
+        profissional: {
+          nome: psicologo.nome,
+          email: psicologo.email,
+          crp: psicologo.crp,
+          abordagem: psicologo.abordagem,
+          telefone: psicologo.telefone,
+          clinica_nome: psicologo.clinica_nome,
+          cidade_uf: psicologo.cidade_uf,
+          valor_sessao_padrao: psicologo.valor_sessao_padrao,
+          duracao_sessao_padrao: psicologo.duracao_sessao_padrao,
+        },
+        resumo: {
+          total_pacientes: Array.isArray(pacRes.data) ? pacRes.data.length : 0,
+          total_sessoes: Array.isArray(sesRes.data) ? sesRes.data.length : 0,
+          total_documentos: Array.isArray(docRes.data) ? docRes.data.length : 0,
+          total_transacoes: Array.isArray(txRes.data) ? txRes.data.length : 0,
+          total_recibos: Array.isArray(recRes.data) ? recRes.data.length : 0,
+        },
+        pacientes: pacRes.data ?? [],
+        sessoes: sesRes.data ?? [],
+        documentos_clinicos: docRes.data ?? [],
+        transacoes_financeiras: txRes.data ?? [],
+        recibos_emitidos: recRes.data ?? [],
+        auditoria_financeira: audRes.data ?? [],
+      }
+
+      const blob = new Blob([JSON.stringify(backupPayload, null, 2)], {
+        type: 'application/json;charset=utf-8',
+      })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `gimpsique-backup-${getTodaySaoPauloIso()}.json`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+
+      setSuccess(
+        'Exportação concluída! O arquivo JSON com todos os seus pacientes, sessões, documentos, recibos e financeiro foi baixado com segurança.',
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível concluir a exportação de dados no momento.',
+      )
+    } finally {
+      setExporting(false)
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -249,12 +345,17 @@ export function ConfiguracoesPage() {
               <Label htmlFor="cfg-valor">Valor padrão da sessão (R$)</Label>
               <Input
                 id="cfg-valor"
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="Ex.: 150,00"
+                type="text"
+                inputMode="decimal"
+                placeholder="Ex.: 150,00 ou 1.234,56"
                 value={valorPadrao}
                 onChange={(e) => setValorPadrao(e.target.value)}
+                onBlur={() => {
+                  const check = validateMonetaryValue(valorPadrao, MAX_SESSION_VALUE)
+                  if (!check.error && check.value !== null) {
+                    setValorPadrao(formatMonetaryInputBr(check.value))
+                  }
+                }}
                 disabled={saving}
               />
               <p className="mt-1 text-[11px] text-slate-500">
@@ -279,7 +380,8 @@ export function ConfiguracoesPage() {
 
           {psicologo?.valor_sessao_padrao !== null &&
             psicologo?.valor_sessao_padrao !== undefined &&
-            valorPadrao.trim() !== String(psicologo.valor_sessao_padrao) && (
+            valorPadrao.trim() !==
+              formatMonetaryInputBr(Number(psicologo.valor_sessao_padrao)) && (
               <label className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/50 px-3.5 py-2.5 text-xs text-blue-950 cursor-pointer">
                 <input
                   type="checkbox"
@@ -325,6 +427,76 @@ export function ConfiguracoesPage() {
           )}
         </Button>
       </div>
+
+      {/* Privacidade, Portabilidade LGPD e Documentos Legais */}
+      <Card>
+        <CardHeader className="border-b border-slate-100 pb-4">
+          <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+            <ShieldCheck className="h-5 w-5 text-blue-700" />
+            Privacidade, Portabilidade (LGPD) e Documentos Legais
+          </CardTitle>
+          <CardDescription>
+            Exporte uma cópia completa dos seus dados a qualquer momento e consulte os Termos de Uso
+            e a Política de Privacidade
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="pt-6 space-y-4">
+          <div className="flex flex-col gap-4 rounded-2xl border border-blue-100 bg-blue-50/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-blue-950">
+                Exportar todos os meus dados (Backup / Portabilidade LGPD)
+              </p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Gera um arquivo JSON estruturado contendo seu perfil, pacientes, sessões,
+                prontuários, documentos clínicos, transações financeiras, recibos emitidos e
+                auditoria.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleExportarDadosLgpd()}
+              disabled={exporting}
+              className="shrink-0 bg-white"
+            >
+              {exporting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Exportando...
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4" />
+                  Exportar meus dados (JSON)
+                </>
+              )}
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setLegalModal('termos')}
+            >
+              <FileText className="h-4 w-4" />
+              Ler Termos de Uso completos
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setLegalModal('privacidade')}
+            >
+              <ShieldCheck className="h-4 w-4" />
+              Ler Política de Privacidade e Sigilo (LGPD & CFP)
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <LegalDocumentModal doc={legalModal} onClose={() => setLegalModal(null)} />
     </form>
   )
 }

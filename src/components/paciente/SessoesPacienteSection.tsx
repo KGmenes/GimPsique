@@ -9,6 +9,7 @@ import {
   EyeOff,
   FileCheck2,
   FileText,
+  History,
   Lock,
   MapPin,
   Receipt,
@@ -36,11 +37,14 @@ import {
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { maskClinicalText, maskCurrency } from '@/lib/privacy'
-import { printDeclaracaoComparecimento, printReciboSessao } from '@/lib/printDocuments'
+import { printDeclaracaoComparecimento } from '@/lib/printDocuments'
+import { emitirReciboSessaoComRegistro } from '@/lib/recibos'
 import {
   canEmitirDeclaracaoSessao,
   canEmitirReciboSessao,
   getEffectivePaymentStatus,
+  getSessionPendingAmount,
+  getSessionReceivedAmount,
   isAbsenceStatus,
   isSessaoCobravel,
   shouldCountSessionAsPending,
@@ -53,7 +57,7 @@ interface SessoesPacienteSectionProps {
   sessoes: Sessao[]
   onNovaSessao: () => void
   onEditarSessao: (sessao: Sessao) => void
-  onMarcarPago: (sessao: Sessao) => Promise<void>
+  onMarcarPago: (sessao: Sessao) => void
 }
 
 const statusMeta: Record<
@@ -78,6 +82,7 @@ export function SessoesPacienteSection({
   const { psicologo } = useAuth()
   const { privacyMode } = usePrivacy()
   const [revealedPrivateIds, setRevealedPrivateIds] = useState<Record<string, boolean>>({})
+  const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({})
 
   const chartData = useMemo(() => {
     return [...sessoes]
@@ -116,7 +121,16 @@ export function SessoesPacienteSection({
         </CardHeader>
 
         <CardContent className="pt-6">
-          {chartData.length === 0 ? (
+          {privacyMode ? (
+            <div className="flex h-48 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-6 text-center select-none">
+              <p className="text-sm font-semibold text-slate-700">
+                Gráfico de evolução emocional oculto no Modo Privacidade
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Desligue o Modo Privacidade (Ctrl + Shift + P) para visualizar o gráfico clínico.
+              </p>
+            </div>
+          ) : chartData.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-6 py-10 text-center">
               <Activity className="h-9 w-9 text-blue-300" />
               <p className="mt-3 text-sm font-semibold text-slate-700">
@@ -251,22 +265,24 @@ export function SessoesPacienteSection({
                         </div>
 
                         {/* Escalas e emoções */}
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {sessao.humor_escala !== null && (
-                            <Badge tone="blue">Humor: {sessao.humor_escala}/10</Badge>
-                          )}
-                          {sessao.ansiedade_escala !== null && (
-                            <Badge tone="amber">Ansiedade: {sessao.ansiedade_escala}/10</Badge>
-                          )}
-                          {sessao.emocoes?.map((emo) => (
-                            <span
-                              key={emo}
-                              className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600"
-                            >
-                              {emo}
-                            </span>
-                          ))}
-                        </div>
+                        {!privacyMode && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {sessao.humor_escala !== null && (
+                              <Badge tone="blue">Humor: {sessao.humor_escala}/10</Badge>
+                            )}
+                            {sessao.ansiedade_escala !== null && (
+                              <Badge tone="amber">Ansiedade: {sessao.ansiedade_escala}/10</Badge>
+                            )}
+                            {sessao.emocoes?.map((emo) => (
+                              <span
+                                key={emo}
+                                className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600"
+                              >
+                                {emo}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
@@ -286,20 +302,30 @@ export function SessoesPacienteSection({
                                 tone={
                                   effectivePayStatus === 'pago'
                                     ? 'emerald'
-                                    : effectivePayStatus === 'pendente'
-                                      ? 'amber'
-                                      : 'slate'
+                                    : effectivePayStatus === 'parcial'
+                                      ? 'blue'
+                                      : effectivePayStatus === 'pendente'
+                                        ? 'amber'
+                                        : 'slate'
                                 }
                                 className={cn(privacyMode && 'select-none')}
                               >
                                 {maskCurrency(privacyMode, Number(sessao.valor))} •{' '}
                                 {effectivePayStatus === 'pago'
                                   ? 'Pago'
-                                  : effectivePayStatus === 'pendente'
-                                    ? 'Pendente'
-                                    : effectivePayStatus === 'pacote'
-                                      ? 'Pacote'
-                                      : 'Isento'}
+                                  : effectivePayStatus === 'parcial'
+                                    ? `Parcial (rec. ${maskCurrency(
+                                        privacyMode,
+                                        getSessionReceivedAmount(sessao),
+                                      )} / resta ${maskCurrency(
+                                        privacyMode,
+                                        getSessionPendingAmount(sessao),
+                                      )})`
+                                    : effectivePayStatus === 'pendente'
+                                      ? 'Pendente'
+                                      : effectivePayStatus === 'pacote'
+                                        ? 'Pacote'
+                                        : 'Isento'}
                               </Badge>
                             )}
                           </>
@@ -309,11 +335,11 @@ export function SessoesPacienteSection({
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => void onMarcarPago(sessao)}
+                            onClick={() => onMarcarPago(sessao)}
                             className="border-emerald-200 text-emerald-700 hover:bg-emerald-50"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            Pago
+                            {effectivePayStatus === 'parcial' ? 'Completar' : 'Pago'}
                           </Button>
                         )}
 
@@ -327,6 +353,7 @@ export function SessoesPacienteSection({
                                 paciente,
                                 dataSessaoIso: sessao.data_hora,
                                 horarioInicio: formatTimePtBr(sessao.data_hora),
+                                privacyMode,
                               })
                             }
                             title="Imprimir Declaração de Comparecimento"
@@ -340,7 +367,14 @@ export function SessoesPacienteSection({
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => printReciboSessao({ psicologo, paciente, sessao })}
+                            onClick={() =>
+                              void emitirReciboSessaoComRegistro({
+                                psicologo,
+                                paciente,
+                                sessao,
+                                privacyMode,
+                              })
+                            }
                             title="Imprimir Recibo de Pagamento"
                           >
                             <Receipt className="h-3.5 w-3.5" />
@@ -374,14 +408,41 @@ export function SessoesPacienteSection({
 
                     {/* Evolução Oficial CFP */}
                     {sessao.evolucao_prontuario && (
-                      <div className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-800">
-                          <FileCheck2 className="h-3.5 w-3.5" />
-                          Evolução de Prontuário (Oficial CFP)
+                      <div className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-blue-800">
+                            <FileCheck2 className="h-3.5 w-3.5" />
+                            <span>Evolução de Prontuário (Oficial CFP)</span>
+                            {sessao.evolucao_editada_em && (
+                              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 ring-1 ring-amber-200">
+                                editado em {formatShortDatePtBr(sessao.evolucao_editada_em)} às{' '}
+                                {formatTimePtBr(sessao.evolucao_editada_em)}
+                              </span>
+                            )}
+                          </div>
+                          {!privacyMode &&
+                            Array.isArray(sessao.evolucao_historico) &&
+                            sessao.evolucao_historico.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedHistoryIds((prev) => ({
+                                    ...prev,
+                                    [sessao.id]: !prev[sessao.id],
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 cursor-pointer"
+                              >
+                                <History className="h-3 w-3" />
+                                {expandedHistoryIds[sessao.id]
+                                  ? 'Ocultar histórico'
+                                  : `Histórico (${sessao.evolucao_historico.length})`}
+                              </button>
+                            )}
                         </div>
                         <p
                           className={cn(
-                            'mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-700',
+                            'whitespace-pre-wrap text-sm leading-relaxed text-slate-700',
                             privacyMode && 'text-slate-400 italic select-none',
                           )}
                         >
@@ -391,6 +452,28 @@ export function SessoesPacienteSection({
                             'Registro clínico oculto (Modo Privacidade ativo)',
                           )}
                         </p>
+                        {!privacyMode &&
+                          expandedHistoryIds[sessao.id] &&
+                          Array.isArray(sessao.evolucao_historico) &&
+                          sessao.evolucao_historico.length > 0 && (
+                            <div className="mt-2 space-y-2 border-t border-slate-200 pt-2.5">
+                              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                Versões anteriores preservadas
+                              </p>
+                              {[...sessao.evolucao_historico].reverse().map((h, hIdx) => (
+                                <div
+                                  key={`${sessao.id}-hist-${hIdx}`}
+                                  className="rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-600"
+                                >
+                                  <p className="font-semibold text-slate-500 mb-1">
+                                    Substituída em {formatShortDatePtBr(h.editado_em)} às{' '}
+                                    {formatTimePtBr(h.editado_em)}
+                                  </p>
+                                  <p className="whitespace-pre-wrap leading-relaxed">{h.texto}</p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                       </div>
                     )}
 

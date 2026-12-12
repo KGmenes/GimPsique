@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
+  AlertTriangle,
   CalendarDays,
   CalendarPlus,
   ChevronLeft,
@@ -17,17 +18,29 @@ import { SessaoModal } from '@/components/sessao/SessaoModal'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Badge, Card, CardContent } from '@/components/ui/card'
+import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
+import { registrarAuditoriaFinanceira } from '@/lib/auditoriaFinanceira'
 import { neon } from '@/lib/neon'
 import { maskPatientName } from '@/lib/privacy'
-import { isAbsenceStatus, isNonBillableStatus } from '@/lib/sessionBilling'
+import {
+  getSessionReceivedAmount,
+  isAbsenceStatus,
+  isNonBillableStatus,
+} from '@/lib/sessionBilling'
 import {
   buildWhatsAppUrl,
   cn,
+  formatCurrency,
   formatShortDatePtBr,
   formatTimePtBr,
 } from '@/lib/utils'
-import type { Paciente, Sessao, SessaoStatus } from '@/types/database'
+import type {
+  Paciente,
+  Sessao,
+  SessaoStatus,
+  TratamentoCancelamento,
+} from '@/types/database'
 
 type ViewMode = 'semana' | 'dia'
 
@@ -85,6 +98,7 @@ function isSameDate(a: Date, b: Date): boolean {
 }
 
 export function AgendaPage() {
+  const { psicologo } = useAuth()
   const { privacyMode } = usePrivacy()
   const [searchParams, setSearchParams] = useSearchParams()
 
@@ -95,6 +109,12 @@ export function AgendaPage() {
   const [loading, setLoading] = useState(true)
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [pendingPaidCancel, setPendingPaidCancel] = useState<{
+    sessao: Sessao
+    newStatus: SessaoStatus
+    paidAmount: number
+  } | null>(null)
+  const [savingPaidCancel, setSavingPaidCancel] = useState(false)
 
   // Modal
   const [modalOpen, setModalOpen] = useState(false)
@@ -185,6 +205,19 @@ export function AgendaPage() {
 
   async function handleQuickStatusChange(sessaoId: string, newStatus: SessaoStatus) {
     setError(null)
+    const current = sessoes.find((s) => s.id === sessaoId)
+    const paidAmount = current ? getSessionReceivedAmount(current) : 0
+
+    // Nunca apagar silenciosamente receita de sessão já paga ao cancelar ou marcar falta
+    if (
+      current &&
+      paidAmount > 0 &&
+      (isNonBillableStatus(newStatus) || isAbsenceStatus(newStatus))
+    ) {
+      setPendingPaidCancel({ sessao: current, newStatus, paidAmount })
+      return
+    }
+
     const shouldResetCobrarFalta =
       isAbsenceStatus(newStatus) || isNonBillableStatus(newStatus)
     const payload = shouldResetCobrarFalta
@@ -212,6 +245,81 @@ export function AgendaPage() {
           : s,
       ),
     )
+  }
+
+  async function applyPaidCancelChoice(choice: TratamentoCancelamento) {
+    if (!pendingPaidCancel || savingPaidCancel) return
+    const { sessao, newStatus, paidAmount } = pendingPaidCancel
+    setSavingPaidCancel(true)
+    setError(null)
+
+    try {
+      const nextStatusPagamento =
+        choice === 'manter_receita' ? sessao.status_pagamento : 'isento'
+      const nextValorRecebido = choice === 'manter_receita' ? paidAmount : 0
+
+      const { error: updateErr } = await neon
+        .from('sessoes')
+        .update({
+          status: newStatus,
+          cobrar_falta: false,
+          tratamento_cancelamento: choice,
+          status_pagamento: nextStatusPagamento,
+          valor_recebido: nextValorRecebido,
+        })
+        .eq('id', sessao.id)
+
+      if (updateErr) throw new Error(updateErr.message)
+
+      if (choice === 'credito' && paidAmount > 0) {
+        const { data: pacRow } = await neon
+          .from('pacientes')
+          .select('credito_saldo')
+          .eq('id', sessao.paciente_id)
+          .maybeSingle()
+        const curCred = Number((pacRow as { credito_saldo?: number } | null)?.credito_saldo ?? 0)
+        await neon
+          .from('pacientes')
+          .update({ credito_saldo: Math.round((curCred + paidAmount) * 100) / 100 })
+          .eq('id', sessao.paciente_id)
+      }
+
+      if (psicologo?.id) {
+        const pac = pacientesById.get(sessao.paciente_id)
+        await registrarAuditoriaFinanceira({
+          psicologoId: psicologo.id,
+          entidade: 'sessao',
+          entidadeId: sessao.id,
+          acao:
+            choice === 'estorno'
+              ? 'estorno'
+              : choice === 'credito'
+                ? 'credito'
+                : 'cancelamento_pago',
+          descricaoItem: `Sessão em ${formatShortDatePtBr(sessao.data_hora)} (${
+            pac?.nome ?? 'Paciente'
+          })`,
+          usuarioNome: psicologo.nome,
+          valorAnterior: paidAmount,
+          valorNovo: choice === 'manter_receita' ? paidAmount : 0,
+          statusAnterior: sessao.status,
+          statusNovo: newStatus,
+          detalhes:
+            choice === 'manter_receita'
+              ? 'Status alterado na Agenda com receita mantida.'
+              : choice === 'estorno'
+                ? `Estorno registrado no valor de ${formatCurrency(paidAmount)}.`
+                : `Valor de ${formatCurrency(paidAmount)} convertido em crédito do paciente.`,
+        })
+      }
+
+      setPendingPaidCancel(null)
+      await loadAgenda()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao atualizar status da sessão paga.')
+    } finally {
+      setSavingPaidCancel(false)
+    }
   }
 
   function openNewForDay(day: Date) {
@@ -558,6 +666,68 @@ export function AgendaPage() {
           </Badge>
         ))}
       </div>
+
+      {/* Modal de decisão para cancelamento/falta de sessão já paga */}
+      {pendingPaidCancel && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-lg overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+            <div className="border-b border-rose-100 bg-rose-50/80 px-6 py-4 flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-display text-base font-bold text-slate-900">
+                  Sessão já paga ({formatCurrency(pendingPaidCancel.paidAmount)})
+                </h3>
+                <p className="text-xs text-slate-600">
+                  Escolha o que fazer com o valor já recebido antes de alterar o status
+                </p>
+              </div>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-sm text-slate-700 leading-relaxed">
+                Esta sessão já tem{' '}
+                <strong>{formatCurrency(pendingPaidCancel.paidAmount)}</strong> recebido. Para nunca
+                apagar a receita silenciosamente, escolha o destino desse valor:
+              </p>
+              <div className="flex flex-col gap-2">
+                <Button
+                  type="button"
+                  disabled={savingPaidCancel}
+                  onClick={() => void applyPaidCancelChoice('manter_receita')}
+                >
+                  Manter como receita recebida
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={savingPaidCancel}
+                  onClick={() => void applyPaidCancelChoice('credito')}
+                >
+                  Converter em crédito do paciente
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={savingPaidCancel}
+                  onClick={() => void applyPaidCancelChoice('estorno')}
+                  className="border-rose-200 text-rose-700 hover:bg-rose-50"
+                >
+                  Registrar estorno (devolver valor)
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={savingPaidCancel}
+                  onClick={() => setPendingPaidCancel(null)}
+                >
+                  Voltar sem alterar
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Agendar / Editar Sessão */}
       <SessaoModal

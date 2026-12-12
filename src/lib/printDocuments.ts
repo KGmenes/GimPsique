@@ -1,9 +1,17 @@
+import { getReciboMotivoSessao, getSessionReceivedAmount } from '@/lib/sessionBilling'
 import { formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
 import type {
   AtividadeTerapeuticaConteudo,
   PlanoTerapeuticoConteudo,
 } from '@/types/assistente'
-import type { Paciente, Psicologo, Sessao } from '@/types/database'
+import type { Paciente, Psicologo, ReciboEmitido, Sessao } from '@/types/database'
+
+export function confirmPrivacyDocumentExport(privacyMode?: boolean): boolean {
+  if (!privacyMode) return true
+  return window.confirm(
+    'Modo Privacidade ligado: o documento sairá com nome, CPF e valor reais. Continuar?',
+  )
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -330,8 +338,11 @@ export function printDeclaracaoComparecimento(params: {
   horarioInicio?: string
   horarioFim?: string
   finalidade?: string
+  privacyMode?: boolean
 }) {
-  const { psicologo, paciente, dataSessaoIso, horarioInicio, horarioFim, finalidade } = params
+  const { psicologo, paciente, dataSessaoIso, horarioInicio, horarioFim, finalidade, privacyMode } =
+    params
+  if (!confirmPrivacyDocumentExport(privacyMode)) return
   const dataLabel = dataSessaoIso
     ? formatShortDatePtBr(dataSessaoIso)
     : formatShortDatePtBr(new Date().toISOString())
@@ -365,30 +376,99 @@ export function printReciboSessao(params: {
   psicologo: Psicologo | null
   paciente: Paciente
   sessao: Sessao
+  reciboRegistro?: ReciboEmitido | null
+  reciboAnteriorNumero?: string | null
+  privacyMode?: boolean
 }) {
-  const { psicologo, paciente, sessao } = params
-  const valor = Number(sessao.valor ?? paciente.valor_sessao ?? psicologo?.valor_sessao_padrao ?? 0)
+  const { psicologo, paciente, sessao, reciboRegistro, reciboAnteriorNumero, privacyMode } = params
+  if (!confirmPrivacyDocumentExport(privacyMode)) return
+
+  const valorTotal = Number(sessao.valor ?? paciente.valor_sessao ?? psicologo?.valor_sessao_padrao ?? 0)
+  const valorRecebido = reciboRegistro
+    ? Number(reciboRegistro.valor)
+    : getSessionReceivedAmount(sessao) || valorTotal
+  const isParcial = sessao.status_pagamento === 'parcial' && valorRecebido < valorTotal
+  const saldoRestante = Math.max(0, Math.round((valorTotal - valorRecebido) * 100) / 100)
+
   const dataSessao = formatShortDatePtBr(sessao.data_hora)
   const horaSessao = formatTimePtBr(sessao.data_hora)
   const dataPag = sessao.data_pagamento ? formatShortDatePtBr(sessao.data_pagamento) : dataSessao
   const forma = sessao.forma_pagamento
     ? (formaPagamentoLabels[sessao.forma_pagamento] ?? sessao.forma_pagamento)
     : 'Não informada'
+  const modalidadeLabel = sessao.modalidade === 'online' ? 'Online' : 'Presencial'
+
+  const motivo = getReciboMotivoSessao(sessao)
+  let descricaoFato: string
+  if (motivo === 'falta_cobrada') {
+    descricaoFato = `cobrança de falta referente à sessão de psicoterapia agendada para <strong>${escapeHtml(
+      dataSessao,
+    )}</strong> às <strong>${escapeHtml(horaSessao)}</strong> (${sessao.duracao_minutos} minutos — modalidade ${modalidadeLabel})`
+  } else if (motivo === 'pagamento_antecipado') {
+    descricaoFato = `pagamento antecipado referente à sessão de psicoterapia agendada para <strong>${escapeHtml(
+      dataSessao,
+    )}</strong> às <strong>${escapeHtml(horaSessao)}</strong> (${sessao.duracao_minutos} minutos — modalidade ${modalidadeLabel})`
+  } else if (motivo === 'cancelamento_mantido') {
+    descricaoFato = `honorários mantidos referentes à sessão agendada para <strong>${escapeHtml(
+      dataSessao,
+    )}</strong> às <strong>${escapeHtml(horaSessao)}</strong> (sessão posteriormente cancelada com receita mantida conforme acordo)`
+  } else {
+    descricaoFato = `sessão de psicoterapia realizada em <strong>${escapeHtml(
+      dataSessao,
+    )}</strong> às <strong>${escapeHtml(horaSessao)}</strong> (${sessao.duracao_minutos} minutos — modalidade ${modalidadeLabel})`
+  }
+
+  const numeroRecibo =
+    reciboRegistro?.numero_recibo ||
+    `REC-${new Date().getFullYear()}-${sessao.id.replace(/-/g, '').slice(0, 6).toUpperCase()}`
+  const emitidoEmLabel = reciboRegistro?.emitido_em
+    ? `${formatShortDatePtBr(reciboRegistro.emitido_em)} às ${formatTimePtBr(reciboRegistro.emitido_em)}`
+    : `${formatShortDatePtBr(new Date().toISOString())} às ${formatTimePtBr(new Date().toISOString())}`
+
+  const retificacaoBanner = reciboRegistro?.eh_retificacao
+    ? `<div class="box" style="background:#fffbeb;border-color:#fcd34d;color:#92400e;">
+        <p class="label" style="color:#b45309;">Documento Retificativo • Versão v${reciboRegistro.versao}</p>
+        <p style="margin:4px 0 0;font-size:13px;">
+          Este recibo é uma <strong>retificação</strong>${
+            reciboAnteriorNumero
+              ? ` do recibo anterior <strong>${escapeHtml(reciboAnteriorNumero)}</strong>`
+              : ' de recibo anteriormente emitido para esta sessão'
+          }, preservando o histórico de emissões.
+        </p>
+      </div>`
+    : ''
+
+  const parcialNote = isParcial
+    ? `<p style="font-size:13px;color:#92400e;"><strong>Pagamento parcial:</strong> recebido ${escapeHtml(
+        formatCurrency(valorRecebido),
+      )} de ${escapeHtml(formatCurrency(valorTotal))} (saldo em aberto: ${escapeHtml(
+        formatCurrency(saldoRestante),
+      )}).</p>`
+    : ''
 
   const body = `
-    <h1>RECIBO DE PRESTAÇÃO DE SERVIÇOS PSICOLÓGICOS</h1>
+    <h1>${reciboRegistro?.eh_retificacao ? 'RECIBO RETIFICATIVO DE SERVIÇOS PSICOLÓGICOS' : 'RECIBO DE PRESTAÇÃO DE SERVIÇOS PSICOLÓGICOS'}</h1>
+    ${retificacaoBanner}
     <div class="box">
-      <p class="label">Valor Recebido</p>
-      <p class="amount">${escapeHtml(formatCurrency(valor))}</p>
+      <div class="grid">
+        <div>
+          <p class="label">Valor Recebido</p>
+          <p class="amount">${escapeHtml(formatCurrency(valorRecebido))}</p>
+        </div>
+        <div style="text-align:right;">
+          <p class="label">Número do Recibo</p>
+          <p class="value">${escapeHtml(numeroRecibo)}</p>
+          <p style="margin:4px 0 0;font-size:11px;color:#64748b;">Emitido em ${escapeHtml(emitidoEmLabel)}</p>
+        </div>
+      </div>
     </div>
     <p>
       Recebi de <strong>${escapeHtml(paciente.nome)}</strong>${
         paciente.cpf ? `, CPF <strong>${escapeHtml(paciente.cpf)}</strong>` : ''
-      }, a importância de <strong>${escapeHtml(formatCurrency(valor))}</strong>, referente a
-      sessão de psicoterapia realizada em <strong>${escapeHtml(dataSessao)}</strong> às
-      <strong>${escapeHtml(horaSessao)}</strong> (${sessao.duracao_minutos} minutos — modalidade
-      ${sessao.modalidade === 'online' ? 'Online' : 'Presencial'}).
+      }, a importância de <strong>${escapeHtml(formatCurrency(valorRecebido))}</strong>, referente a
+      ${descricaoFato}.
     </p>
+    ${parcialNote}
     <div class="box">
       <div class="grid">
         <div>
@@ -411,7 +491,11 @@ export function printReciboSessao(params: {
     </div>
   `
 
-  openPrintDocument('Recibo de Pagamento', body, psicologo)
+  openPrintDocument(
+    reciboRegistro?.eh_retificacao ? `Recibo Retificativo ${numeroRecibo}` : `Recibo ${numeroRecibo}`,
+    body,
+    psicologo,
+  )
 }
 
 function renderListHtml(items: string[], ordered = false): string {
@@ -425,8 +509,10 @@ export function printPlanoTerapeutico(params: {
   psicologo: Psicologo | null
   paciente: Paciente
   plano: PlanoTerapeuticoConteudo
+  privacyMode?: boolean
 }) {
-  const { psicologo, paciente, plano } = params
+  const { psicologo, paciente, plano, privacyMode } = params
+  if (!confirmPrivacyDocumentExport(privacyMode)) return
 
   const fasesHtml = plano.fases
     .map(
@@ -497,8 +583,10 @@ export function printAtividadeTerapeutica(params: {
   psicologo: Psicologo | null
   paciente: Paciente
   atividade: AtividadeTerapeuticaConteudo
+  privacyMode?: boolean
 }) {
-  const { psicologo, paciente, atividade } = params
+  const { psicologo, paciente, atividade, privacyMode } = params
+  if (!confirmPrivacyDocumentExport(privacyMode)) return
 
   const reflexoesHtml = atividade.perguntas_reflexao
     .filter((q) => q.trim())
@@ -556,8 +644,10 @@ export function printDocumentoClinicoTexto(params: {
   tipoLabel: string
   titulo: string
   texto: string
+  privacyMode?: boolean
 }) {
-  const { psicologo, paciente, tipoLabel, titulo, texto } = params
+  const { psicologo, paciente, tipoLabel, titulo, texto, privacyMode } = params
+  if (!confirmPrivacyDocumentExport(privacyMode)) return
 
   const body = `
     <h1>${escapeHtml(titulo || tipoLabel)}</h1>
