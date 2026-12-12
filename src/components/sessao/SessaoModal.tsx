@@ -25,6 +25,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { estruturarEvolucaoIA } from '@/lib/assistenteClinico'
 import { neon } from '@/lib/neon'
+import { maskPatientName } from '@/lib/privacy'
 import { isAbsenceStatus, isNonBillableStatus } from '@/lib/sessionBilling'
 import {
   cn,
@@ -574,7 +575,7 @@ export function SessaoModal({
               </h2>
               <p className="text-xs text-blue-100">
                 {pacienteFixo
-                  ? `Paciente: ${pacienteFixo.nome}`
+                  ? `Paciente: ${maskPatientName(privacyMode, pacienteFixo.nome)}`
                   : 'Agendamento, registro clínico CFP e controle financeiro'}
               </p>
             </div>

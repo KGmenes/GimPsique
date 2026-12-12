@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react'
+import { Clock, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react'
 import { AuthLayout } from '@/components/auth/AuthLayout'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -16,9 +16,19 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [lockSeconds, setLockSeconds] = useState(0)
+
+  useEffect(() => {
+    if (lockSeconds <= 0) return
+    const timer = window.setInterval(() => {
+      setLockSeconds((prev) => (prev > 1 ? prev - 1 : 0))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [lockSeconds])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (lockSeconds > 0) return
     setError(null)
 
     if (!email.trim() || !password) {
@@ -32,6 +42,9 @@ export function LoginPage() {
 
     if (result.error) {
       setError(result.error)
+      if (result.retryAfterSeconds && result.retryAfterSeconds > 0) {
+        setLockSeconds(result.retryAfterSeconds)
+      }
       return
     }
 
@@ -69,7 +82,15 @@ export function LoginPage() {
         </div>
 
         <div>
-          <Label htmlFor="login-password">Senha</Label>
+          <div className="flex items-center justify-between">
+            <Label htmlFor="login-password">Senha</Label>
+            <Link
+              to="/esqueci-senha"
+              className="mb-1.5 text-xs font-semibold text-blue-700 hover:text-blue-800 hover:underline underline-offset-4"
+            >
+              Esqueci minha senha
+            </Link>
+          </div>
           <div className="relative">
             <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <Input
@@ -95,11 +116,21 @@ export function LoginPage() {
           </div>
         </div>
 
-        <Button type="submit" size="lg" className="w-full" disabled={submitting}>
+        <Button
+          type="submit"
+          size="lg"
+          className="w-full"
+          disabled={submitting || lockSeconds > 0}
+        >
           {submitting ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
               Entrando...
+            </>
+          ) : lockSeconds > 0 ? (
+            <>
+              <Clock className="h-4 w-4" />
+              Aguarde {lockSeconds}s...
             </>
           ) : (
             'Entrar'

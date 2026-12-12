@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Badge, Card, CardContent } from '@/components/ui/card'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
+import { maskPatientName } from '@/lib/privacy'
 import { isAbsenceStatus, isNonBillableStatus } from '@/lib/sessionBilling'
 import {
   buildWhatsAppUrl,
@@ -428,12 +429,14 @@ export function AgendaPage() {
                       const patientName = patient?.nome ?? 'Paciente'
                       const timeStr = formatTimePtBr(sessao.data_hora)
                       const st = statusStyles[sessao.status]
-                      const whatsUrl = buildWhatsAppUrl(
-                        patient?.whatsapp || patient?.telefone,
-                        `Olá ${patientName.split(' ')[0]}, passando para confirmar nossa sessão no dia ${formatShortDatePtBr(
-                          sessao.data_hora,
-                        )} às ${timeStr}. Qualquer imprevisto, pode me avisar!`,
-                      )
+                      const whatsUrl = privacyMode
+                        ? null
+                        : buildWhatsAppUrl(
+                            patient?.whatsapp || patient?.telefone,
+                            `Olá ${patientName.split(' ')[0]}, passando para confirmar nossa sessão no dia ${formatShortDatePtBr(
+                              sessao.data_hora,
+                            )} às ${timeStr}. Qualquer imprevisto, pode me avisar!`,
+                          )
 
                       return (
                         <div
@@ -462,10 +465,10 @@ export function AgendaPage() {
                               <p
                                 className={cn(
                                   'mt-1 truncate text-sm font-semibold text-slate-900 hover:text-blue-700',
-                                  privacyMode && 'privacy-blur',
+                                  privacyMode && 'text-slate-500 italic select-none',
                                 )}
                               >
-                                {patientName}
+                                {maskPatientName(privacyMode, patientName)}
                               </p>
                             </button>
                           </div>

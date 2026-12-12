@@ -18,7 +18,8 @@ import { Badge, Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
-import { calculateAge, cn, formatShortDatePtBr, getInitials } from '@/lib/utils'
+import { maskClinicalText, maskInitials, maskPatientName } from '@/lib/privacy'
+import { calculateAge, cn, formatShortDatePtBr } from '@/lib/utils'
 import type { ModalidadePreferida, Paciente, PacienteStatus, Sessao } from '@/types/database'
 
 type StatusFilter = 'todos' | PacienteStatus
@@ -295,7 +296,7 @@ export function PacientesPage() {
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-start gap-3.5 min-w-0">
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-50 to-blue-100 text-sm font-bold text-blue-800 ring-1 ring-blue-200/70">
-                      {getInitials(paciente.nome)}
+                      {maskInitials(privacyMode, paciente.nome)}
                     </div>
 
                     <div className="min-w-0 flex-1">
@@ -303,23 +304,23 @@ export function PacientesPage() {
                         <h3
                           className={cn(
                             'font-display text-base font-bold text-slate-900 group-hover:text-blue-800 transition-colors truncate',
-                            privacyMode && 'privacy-blur',
+                            privacyMode && 'text-slate-500 italic select-none',
                           )}
                         >
-                          {paciente.nome}
+                          {maskPatientName(privacyMode, paciente.nome)}
                         </h3>
-                        {age !== null && (
+                        {!privacyMode && age !== null && (
                           <span className="text-xs font-medium text-slate-400">{age} anos</span>
                         )}
                         <Badge tone={statusInfo.tone}>{statusInfo.label}</Badge>
 
-                        {paciente.nivel_risco === 'alto' && (
+                        {!privacyMode && paciente.nivel_risco === 'alto' && (
                           <Badge tone="rose">
                             <ShieldAlert className="h-3 w-3" />
                             Risco alto
                           </Badge>
                         )}
-                        {paciente.nivel_risco === 'moderado' && (
+                        {!privacyMode && paciente.nivel_risco === 'moderado' && (
                           <Badge tone="amber">
                             <AlertTriangle className="h-3 w-3" />
                             Risco moderado
@@ -330,26 +331,38 @@ export function PacientesPage() {
                       <p
                         className={cn(
                           'mt-1.5 text-sm text-slate-600 line-clamp-1',
-                          privacyMode && 'privacy-blur',
+                          privacyMode && 'text-slate-400 italic select-none',
                         )}
                       >
-                        {primaryFocus}
+                        {maskClinicalText(
+                          privacyMode,
+                          primaryFocus,
+                          'Queixa e informações clínicas ocultas (Modo Privacidade)',
+                        )}
                       </p>
 
                       {paciente.objetivos_terapeuticos?.length > 0 && (
-                        <div className={cn('mt-2 flex flex-wrap gap-1.5', privacyMode && 'privacy-blur')}>
-                          {paciente.objetivos_terapeuticos.slice(0, 3).map((obj) => (
-                            <span
-                              key={obj}
-                              className="rounded-md bg-blue-50/80 px-2 py-0.5 text-[11px] font-medium text-blue-800"
-                            >
-                              {obj}
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {privacyMode ? (
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-400 select-none">
+                              Objetivos ocultos
                             </span>
-                          ))}
-                          {paciente.objetivos_terapeuticos.length > 3 && (
-                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
-                              +{paciente.objetivos_terapeuticos.length - 3}
-                            </span>
+                          ) : (
+                            <>
+                              {paciente.objetivos_terapeuticos.slice(0, 3).map((obj) => (
+                                <span
+                                  key={obj}
+                                  className="rounded-md bg-blue-50/80 px-2 py-0.5 text-[11px] font-medium text-blue-800"
+                                >
+                                  {obj}
+                                </span>
+                              ))}
+                              {paciente.objetivos_terapeuticos.length > 3 && (
+                                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                                  +{paciente.objetivos_terapeuticos.length - 3}
+                                </span>
+                              )}
+                            </>
                           )}
                         </div>
                       )}

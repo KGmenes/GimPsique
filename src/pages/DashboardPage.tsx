@@ -40,6 +40,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
+import { maskCurrency, maskInitials, maskPatientName } from '@/lib/privacy'
 import {
   shouldCountSessionAsPending,
   shouldCountSessionAsRecebido,
@@ -52,7 +53,6 @@ import {
   formatShortDatePtBr,
   formatTimePtBr,
   getGreetingByHour,
-  getInitials,
 } from '@/lib/utils'
 import type { Paciente, Sessao, SessaoStatus, TransacaoFinanceira } from '@/types/database'
 
@@ -511,10 +511,10 @@ export function DashboardPage() {
                 <p
                   className={cn(
                     'mt-2 font-display text-3xl font-bold text-slate-900',
-                    privacyMode && 'privacy-blur',
+                    privacyMode && 'text-slate-400 select-none',
                   )}
                 >
-                  {formatCurrency(metrics.receivedMonth)}
+                  {maskCurrency(privacyMode, metrics.receivedMonth)}
                 </p>
               </div>
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100">
@@ -524,9 +524,12 @@ export function DashboardPage() {
             <p className="mt-3 text-xs text-slate-500">
               Pendente:{' '}
               <span
-                className={cn('font-semibold text-amber-700', privacyMode && 'privacy-blur')}
+                className={cn(
+                  'font-semibold text-amber-700',
+                  privacyMode && 'text-slate-400 select-none',
+                )}
               >
-                {formatCurrency(metrics.pendingMonth)}
+                {maskCurrency(privacyMode, metrics.pendingMonth)}
               </span>
             </p>
           </CardContent>
@@ -616,10 +619,12 @@ export function DashboardPage() {
                   const patientName = patient?.nome ?? 'Paciente'
                   const timeStr = formatTimePtBr(sessao.data_hora)
                   const badgeInfo = statusConfig[sessao.status]
-                  const whatsUrl = buildWhatsAppUrl(
-                    patient?.whatsapp || patient?.telefone,
-                    `Olá ${patientName.split(' ')[0]}, passando para confirmar nossa sessão de hoje às ${timeStr}. Qualquer imprevisto, pode me avisar por aqui!`,
-                  )
+                  const whatsUrl = privacyMode
+                    ? null
+                    : buildWhatsAppUrl(
+                        patient?.whatsapp || patient?.telefone,
+                        `Olá ${patientName.split(' ')[0]}, passando para confirmar nossa sessão de hoje às ${timeStr}. Qualquer imprevisto, pode me avisar por aqui!`,
+                      )
 
                   return (
                     <div
@@ -642,10 +647,10 @@ export function DashboardPage() {
                             to={`/pacientes/${sessao.paciente_id}`}
                             className={cn(
                               'block truncate font-semibold text-slate-900 hover:text-blue-700 transition-colors',
-                              privacyMode && 'privacy-blur',
+                              privacyMode && 'text-slate-500 italic select-none',
                             )}
                           >
-                            {patientName}
+                            {maskPatientName(privacyMode, patientName)}
                           </Link>
                           <div className="mt-1 flex flex-wrap items-center gap-2">
                             <Badge tone={badgeInfo.tone}>{badgeInfo.label}</Badge>
@@ -734,16 +739,16 @@ export function DashboardPage() {
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-xs font-bold text-blue-800">
-                          {getInitials(paciente.nome)}
+                          {maskInitials(privacyMode, paciente.nome)}
                         </div>
                         <div className="min-w-0">
                           <p
                             className={cn(
                               'truncate text-sm font-semibold text-slate-900 group-hover:text-blue-800',
-                              privacyMode && 'privacy-blur',
+                              privacyMode && 'text-slate-500 italic select-none',
                             )}
                           >
-                            {paciente.nome}
+                            {maskPatientName(privacyMode, paciente.nome)}
                           </p>
                           <p className="text-xs text-slate-500">
                             Última sessão: {formatShortDatePtBr(ultimaSessaoIso)}
@@ -804,65 +809,71 @@ export function DashboardPage() {
         </CardHeader>
 
         <CardContent className="pt-6">
-          <div
-            className={cn(
-              'h-64 w-full',
-              chartMetric === 'receita' && privacyMode && 'privacy-blur',
-            )}
-          >
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={metrics.monthlySeries}
-                margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
-              >
-                <defs>
-                  <linearGradient id="gpBlueArea" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#2563EB" stopOpacity={0.28} />
-                    <stop offset="95%" stopColor="#2563EB" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                <XAxis
-                  dataKey="mes"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: '#64748B', fontSize: 12 }}
-                />
-                <YAxis
-                  allowDecimals={false}
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: '#64748B', fontSize: 12 }}
-                  width={chartMetric === 'receita' ? 76 : 36}
-                  tickFormatter={(val: number) =>
-                    chartMetric === 'receita' ? `R$ ${val}` : String(val)
-                  }
-                />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: '12px',
-                    border: '1px solid #DBEAFE',
-                    boxShadow: '0 8px 24px -8px rgba(30, 58, 138, 0.16)',
-                    fontSize: '13px',
-                  }}
-                  formatter={(value) => {
-                    const num = Number(value ?? 0)
-                    return chartMetric === 'receita'
-                      ? [formatCurrency(num), 'Receita recebida']
-                      : [`${num} sessão(ões)`, 'Atendimentos']
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey={chartMetric}
-                  stroke="#1D4ED8"
-                  strokeWidth={2.5}
-                  fill="url(#gpBlueArea)"
-                  activeDot={{ r: 5, fill: '#1D4ED8', stroke: '#FFFFFF', strokeWidth: 2 }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          {chartMetric === 'receita' && privacyMode ? (
+            <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-6 text-center select-none">
+              <p className="text-sm font-semibold text-slate-700">
+                Valores de receita ocultos no Modo Privacidade
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Desligue o Modo Privacidade (Ctrl + Shift + P) para visualizar o gráfico financeiro.
+              </p>
+            </div>
+          ) : (
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={metrics.monthlySeries}
+                  margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="gpBlueArea" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#2563EB" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#2563EB" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                  <XAxis
+                    dataKey="mes"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: '#64748B', fontSize: 12 }}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: '#64748B', fontSize: 12 }}
+                    width={chartMetric === 'receita' ? 76 : 36}
+                    tickFormatter={(val: number) =>
+                      chartMetric === 'receita' ? `R$ ${val}` : String(val)
+                    }
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: '12px',
+                      border: '1px solid #DBEAFE',
+                      boxShadow: '0 8px 24px -8px rgba(30, 58, 138, 0.16)',
+                      fontSize: '13px',
+                    }}
+                    formatter={(value) => {
+                      const num = Number(value ?? 0)
+                      return chartMetric === 'receita'
+                        ? [formatCurrency(num), 'Receita recebida']
+                        : [`${num} sessão(ões)`, 'Atendimentos']
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey={chartMetric}
+                    stroke="#1D4ED8"
+                    strokeWidth={2.5}
+                    fill="url(#gpBlueArea)"
+                    activeDot={{ r: 5, fill: '#1D4ED8', stroke: '#FFFFFF', strokeWidth: 2 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

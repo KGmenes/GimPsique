@@ -26,14 +26,14 @@ import { Badge, Card, CardContent } from '@/components/ui/card'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
-import { printDeclaracaoComparecimento } from '@/lib/printDocuments'
 import {
-  buildWhatsAppUrl,
-  calculateAge,
-  cn,
-  formatCurrency,
-  getInitials,
-} from '@/lib/utils'
+  maskClinicalText,
+  maskCurrency,
+  maskInitials,
+  maskPatientName,
+} from '@/lib/privacy'
+import { printDeclaracaoComparecimento } from '@/lib/printDocuments'
+import { buildWhatsAppUrl, calculateAge, cn } from '@/lib/utils'
 import type { DocumentoClinico, Paciente, PacienteStatus, Sessao } from '@/types/database'
 
 type ProfileTab = 'sessoes' | 'documentos' | 'dados' | 'financeiro'
@@ -187,10 +187,12 @@ export function PacienteDetalhesPage() {
 
   const age = calculateAge(paciente.data_nascimento)
   const statusInfo = statusMeta[paciente.status]
-  const whatsUrl = buildWhatsAppUrl(
-    paciente.whatsapp || paciente.telefone,
-    `Olá ${paciente.nome.split(' ')[0]}, tudo bem?`,
-  )
+  const whatsUrl = privacyMode
+    ? null
+    : buildWhatsAppUrl(
+        paciente.whatsapp || paciente.telefone,
+        `Olá ${paciente.nome.split(' ')[0]}, tudo bem?`,
+      )
 
   return (
     <div className="space-y-6">
@@ -242,10 +244,10 @@ export function PacienteDetalhesPage() {
               <p
                 className={cn(
                   'mt-0.5 text-xs sm:text-sm opacity-90',
-                  privacyMode && 'privacy-blur',
+                  privacyMode && 'italic select-none',
                 )}
               >
-                {paciente.alertas_clinicos}
+                {maskClinicalText(privacyMode, paciente.alertas_clinicos, 'Alerta clínico oculto')}
               </p>
             )}
           </div>
@@ -259,28 +261,35 @@ export function PacienteDetalhesPage() {
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4 min-w-0">
               <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-800 to-blue-600 font-display text-xl font-bold text-white shadow-sm">
-                {getInitials(paciente.nome)}
+                {maskInitials(privacyMode, paciente.nome)}
               </div>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2
                     className={cn(
                       'font-display text-xl sm:text-2xl font-bold text-slate-900 truncate',
-                      privacyMode && 'privacy-blur',
+                      privacyMode && 'text-slate-500 italic select-none',
                     )}
                   >
-                    {paciente.nome}
+                    {maskPatientName(privacyMode, paciente.nome)}
                   </h2>
                   <Badge tone={statusInfo.tone}>{statusInfo.label}</Badge>
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-slate-500">
-                  {age !== null && <span>{age} anos</span>}
+                  {!privacyMode && age !== null && <span>{age} anos</span>}
                   {paciente.profissao && (
-                    <span className={cn(privacyMode && 'privacy-blur')}>{paciente.profissao}</span>
+                    <span className={cn(privacyMode && 'text-slate-400 italic select-none')}>
+                      {maskClinicalText(privacyMode, paciente.profissao, 'Profissão oculta')}
+                    </span>
                   )}
                   {paciente.valor_sessao !== null && (
-                    <span className={cn('font-medium text-blue-800', privacyMode && 'privacy-blur')}>
-                      Sessão: {formatCurrency(Number(paciente.valor_sessao))}
+                    <span
+                      className={cn(
+                        'font-medium text-blue-800',
+                        privacyMode && 'text-slate-400 select-none',
+                      )}
+                    >
+                      Sessão: {maskCurrency(privacyMode, Number(paciente.valor_sessao))}
                     </span>
                   )}
                 </div>

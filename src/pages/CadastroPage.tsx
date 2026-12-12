@@ -16,33 +16,9 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input, Label, Select } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
+import { evaluatePasswordStrength } from '@/lib/passwordPolicy'
 import { cn, formatCrp } from '@/lib/utils'
 import { ABORDAGENS_TERAPEUTICAS } from '@/types/database'
-
-function getPasswordStrength(password: string): {
-  score: number
-  label: string
-  barClass: string
-} {
-  if (!password) return { score: 0, label: '', barClass: 'bg-slate-200' }
-
-  let score = 0
-  if (password.length >= 9) score += 1
-  if (password.length >= 12) score += 1
-  if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score += 1
-  if (/\d/.test(password) || /[^A-Za-z0-9]/.test(password)) score += 1
-
-  if (password.length < 9) {
-    return { score: 1, label: 'Mínimo de 9 caracteres', barClass: 'bg-rose-500' }
-  }
-  if (score <= 2) {
-    return { score: 2, label: 'Senha razoável', barClass: 'bg-amber-500' }
-  }
-  if (score === 3) {
-    return { score: 3, label: 'Senha boa', barClass: 'bg-blue-600' }
-  }
-  return { score: 4, label: 'Senha forte', barClass: 'bg-emerald-600' }
-}
 
 export function CadastroPage() {
   const navigate = useNavigate()
@@ -59,7 +35,7 @@ export function CadastroPage() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const strength = useMemo(() => getPasswordStrength(password), [password])
+  const strength = useMemo(() => evaluatePasswordStrength(password), [password])
   const passwordsMatch = confirmPassword.length > 0 && password === confirmPassword
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -76,8 +52,11 @@ export function CadastroPage() {
       return
     }
 
-    if (password.length < 9) {
-      setError('A senha deve ter no mínimo 9 caracteres.')
+    if (!strength.valid) {
+      setError(
+        strength.reason ||
+          'Use no mínimo 9 caracteres, misturando letras, números e um símbolo, sem sequências óbvias.',
+      )
       return
     }
 
@@ -220,7 +199,7 @@ export function CadastroPage() {
           </div>
 
           {password.length > 0 && (
-            <div className="mt-2 space-y-1.5">
+            <div className="mt-2 space-y-2">
               <div className="grid grid-cols-4 gap-1.5">
                 {[1, 2, 3, 4].map((step) => (
                   <div
@@ -232,17 +211,43 @@ export function CadastroPage() {
                   />
                 ))}
               </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500">{strength.label}</span>
+              <div className="flex items-center justify-between gap-2 text-xs">
                 <span
                   className={cn(
-                    'inline-flex items-center gap-1 font-medium',
-                    password.length >= 9 ? 'text-emerald-600' : 'text-slate-400',
+                    'font-medium',
+                    strength.valid ? 'text-slate-600' : 'text-rose-600',
+                  )}
+                >
+                  {strength.label}
+                </span>
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 font-medium shrink-0',
+                    strength.checks.minLength ? 'text-emerald-600' : 'text-slate-400',
                   )}
                 >
                   <Check className="h-3.5 w-3.5" />
                   {password.length}/9+ caracteres
                 </span>
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px]">
+                {[
+                  { ok: strength.checks.hasLetter, label: 'Letras' },
+                  { ok: strength.checks.hasNumber, label: 'Números' },
+                  { ok: strength.checks.hasSymbol, label: 'Símbolo (@, #, !)' },
+                  { ok: strength.checks.notWeakPattern, label: 'Sem sequências óbvias' },
+                ].map((item) => (
+                  <span
+                    key={item.label}
+                    className={cn(
+                      'inline-flex items-center gap-1',
+                      item.ok ? 'text-emerald-700 font-medium' : 'text-slate-500',
+                    )}
+                  >
+                    <Check className={cn('h-3 w-3', item.ok ? 'opacity-100' : 'opacity-30')} />
+                    {item.label}
+                  </span>
+                ))}
               </div>
             </div>
           )}

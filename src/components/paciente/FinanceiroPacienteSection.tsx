@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Badge, Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
+import { maskCurrency } from '@/lib/privacy'
 import { printReciboSessao } from '@/lib/printDocuments'
 import {
   canEmitirReciboSessao,
@@ -12,7 +13,7 @@ import {
   shouldCountSessionAsRecebido,
   shouldIncludeSessionInFinanceiro,
 } from '@/lib/sessionBilling'
-import { cn, formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
+import { cn, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
 import type { Paciente, Sessao } from '@/types/database'
 
 interface FinanceiroPacienteSectionProps {
@@ -56,10 +57,10 @@ export function FinanceiroPacienteSection({
             <p
               className={cn(
                 'mt-2 font-display text-2xl font-bold text-emerald-700',
-                privacyMode && 'privacy-blur',
+                privacyMode && 'text-slate-400 select-none',
               )}
             >
-              {formatCurrency(summary.totalPago)}
+              {maskCurrency(privacyMode, summary.totalPago)}
             </p>
           </CardContent>
         </Card>
@@ -72,10 +73,10 @@ export function FinanceiroPacienteSection({
             <p
               className={cn(
                 'mt-2 font-display text-2xl font-bold text-amber-700',
-                privacyMode && 'privacy-blur',
+                privacyMode && 'text-slate-400 select-none',
               )}
             >
-              {formatCurrency(summary.totalPendente)}
+              {maskCurrency(privacyMode, summary.totalPendente)}
             </p>
           </CardContent>
         </Card>
@@ -131,10 +132,10 @@ export function FinanceiroPacienteSection({
                     <span
                       className={cn(
                         'font-display text-sm font-bold text-slate-900',
-                        privacyMode && 'privacy-blur',
+                        privacyMode && 'text-slate-400 select-none',
                       )}
                     >
-                      {formatCurrency(Number(sessao.valor ?? 0))}
+                      {maskCurrency(privacyMode, Number(sessao.valor ?? 0))}
                     </span>
 
                     <Badge

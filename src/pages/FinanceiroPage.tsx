@@ -42,6 +42,7 @@ import { Input, Label, Select } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
+import { maskClinicalText, maskCurrency, maskPatientName } from '@/lib/privacy'
 import { printReciboSessao } from '@/lib/printDocuments'
 import {
   canEmitirReciboSessao,
@@ -541,10 +542,10 @@ export function FinanceiroPage() {
               <p
                 className={cn(
                   'mt-2 font-display text-2xl font-bold text-emerald-700',
-                  privacyMode && 'privacy-blur',
+                  privacyMode && 'text-slate-400 select-none',
                 )}
               >
-                {formatCurrency(monthData.recebido)}
+                {maskCurrency(privacyMode, monthData.recebido)}
               </p>
             )}
             <p className="mt-1 text-[11px] text-slate-500">Pagamentos confirmados</p>
@@ -568,10 +569,10 @@ export function FinanceiroPage() {
               <p
                 className={cn(
                   'mt-2 font-display text-2xl font-bold text-amber-700',
-                  privacyMode && 'privacy-blur',
+                  privacyMode && 'text-slate-400 select-none',
                 )}
               >
-                {formatCurrency(monthData.aReceber)}
+                {maskCurrency(privacyMode, monthData.aReceber)}
               </p>
             )}
             <p className="mt-1 text-[11px] text-slate-500">Receitas pendentes</p>
@@ -595,10 +596,10 @@ export function FinanceiroPage() {
               <p
                 className={cn(
                   'mt-2 font-display text-2xl font-bold text-rose-700',
-                  privacyMode && 'privacy-blur',
+                  privacyMode && 'text-slate-400 select-none',
                 )}
               >
-                {formatCurrency(monthData.despesasPagas)}
+                {maskCurrency(privacyMode, monthData.despesasPagas)}
               </p>
             )}
             <p className="mt-1 text-[11px] text-slate-500">Saídas já quitadas</p>
@@ -622,10 +623,10 @@ export function FinanceiroPage() {
               <p
                 className={cn(
                   'mt-2 font-display text-2xl font-bold text-orange-700',
-                  privacyMode && 'privacy-blur',
+                  privacyMode && 'text-slate-400 select-none',
                 )}
               >
-                {formatCurrency(monthData.aPagar)}
+                {maskCurrency(privacyMode, monthData.aPagar)}
               </p>
             )}
             <p className="mt-1 text-[11px] text-slate-500">Despesas pendentes</p>
@@ -650,10 +651,10 @@ export function FinanceiroPage() {
                 className={cn(
                   'mt-2 font-display text-2xl font-bold',
                   monthData.saldoLiquido >= 0 ? 'text-blue-900' : 'text-rose-700',
-                  privacyMode && 'privacy-blur',
+                  privacyMode && 'text-slate-400 select-none',
                 )}
               >
-                {formatCurrency(monthData.saldoLiquido)}
+                {maskCurrency(privacyMode, monthData.saldoLiquido)}
               </p>
             )}
             <p className="mt-1 text-[11px] text-blue-900/70">Recebido − Despesas pagas</p>
@@ -670,8 +671,17 @@ export function FinanceiroPage() {
         <CardContent className="pt-6">
           {loading ? (
             <div className="h-64 w-full animate-pulse rounded-2xl bg-slate-100" />
+          ) : privacyMode ? (
+            <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-6 text-center select-none">
+              <p className="text-sm font-semibold text-slate-700">
+                Gráfico financeiro oculto no Modo Privacidade
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Desligue o Modo Privacidade (Ctrl + Shift + P) para visualizar receitas e despesas.
+              </p>
+            </div>
           ) : (
-            <div className={cn('h-64 w-full', privacyMode && 'privacy-blur')}>
+            <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartSeries} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
@@ -775,19 +785,21 @@ export function FinanceiroPage() {
                           privacyMode &&
                             item.tipo === 'receita' &&
                             item.source === 'transacao' &&
-                            'privacy-blur',
+                            'text-slate-500 italic select-none',
                         )}
                       >
-                        {item.descricao}
+                        {item.tipo === 'receita' && item.source === 'transacao'
+                          ? maskClinicalText(privacyMode, item.descricao, 'Receita oculta')
+                          : item.descricao}
                       </span>
                       {item.pacienteNome && (
                         <span
                           className={cn(
                             'text-xs font-medium text-blue-700',
-                            privacyMode && 'privacy-blur',
+                            privacyMode && 'text-slate-400 italic select-none',
                           )}
                         >
-                          • {item.pacienteNome}
+                          • {maskPatientName(privacyMode, item.pacienteNome)}
                         </span>
                       )}
                       <Badge tone={item.tipo === 'receita' ? 'blue' : 'slate'}>
@@ -805,17 +817,20 @@ export function FinanceiroPage() {
                     <span
                       className={cn(
                         'font-display text-sm font-bold',
-                        item.status === 'isento' || item.valor <= 0
-                          ? 'text-slate-500'
-                          : item.tipo === 'receita'
-                            ? 'text-emerald-700'
-                            : 'text-rose-700',
-                        privacyMode && 'privacy-blur',
+                        privacyMode
+                          ? 'text-slate-400 select-none'
+                          : item.status === 'isento' || item.valor <= 0
+                            ? 'text-slate-500'
+                            : item.tipo === 'receita'
+                              ? 'text-emerald-700'
+                              : 'text-rose-700',
                       )}
                     >
-                      {item.status === 'isento' && item.valor <= 0
-                        ? formatCurrency(0)
-                        : `${item.tipo === 'receita' ? '+' : '-'} ${formatCurrency(item.valor)}`}
+                      {privacyMode
+                        ? maskCurrency(true, item.valor)
+                        : item.status === 'isento' && item.valor <= 0
+                          ? formatCurrency(0)
+                          : `${item.tipo === 'receita' ? '+' : '-'} ${formatCurrency(item.valor)}`}
                     </span>
 
                     <Badge
@@ -924,9 +939,14 @@ export function FinanceiroPage() {
             <div className="p-6 space-y-4">
               <p className="text-sm text-slate-600">
                 Tem certeza que deseja excluir{' '}
-                <strong className="text-slate-900">{pendingDeleteItem.descricao}</strong> (
-                <span className={cn('font-semibold', privacyMode && 'privacy-blur')}>
-                  {formatCurrency(pendingDeleteItem.valor)}
+                <strong className="text-slate-900">
+                  {pendingDeleteItem.tipo === 'receita' && pendingDeleteItem.source === 'transacao'
+                    ? maskClinicalText(privacyMode, pendingDeleteItem.descricao, 'este lançamento')
+                    : pendingDeleteItem.descricao}
+                </strong>{' '}
+                (
+                <span className={cn('font-semibold', privacyMode && 'text-slate-400 select-none')}>
+                  {maskCurrency(privacyMode, pendingDeleteItem.valor)}
                 </span>
                 )? Esta ação não pode ser desfeita.
               </p>

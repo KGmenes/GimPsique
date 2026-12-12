@@ -7,7 +7,8 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { isNeonConfigured, neon } from '@/lib/neon'
+import { getAuthBearerToken, isNeonConfigured, neon } from '@/lib/neon'
+import { validateNewPassword } from '@/lib/passwordPolicy'
 import type { Psicologo } from '@/types/database'
 
 export interface AuthUser {
@@ -26,6 +27,7 @@ export interface SignUpInput {
 
 interface AuthResult {
   error: string | null
+  retryAfterSeconds?: number
 }
 
 interface AuthContextValue {
@@ -187,13 +189,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    const normalizedEmail = email.trim().toLowerCase()
+
+    // 1. Verifica limite progressivo por conta e por origem antes de tentar autenticar
+    try {
+      const checkRes = await fetch('/api/auth-security', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao: 'verificar_login', email: normalizedEmail }),
+      })
+      if (checkRes.status === 429) {
+        const data = (await checkRes.json().catch(() => null)) as {
+          error?: string
+          retry_after_seconds?: number
+        } | null
+        return {
+          error:
+            data?.error ||
+            'Muitas tentativas de acesso em sequência. Por segurança, aguarde alguns instantes e tente novamente.',
+          retryAfterSeconds:
+            typeof data?.retry_after_seconds === 'number' ? data.retry_after_seconds : 30,
+        }
+      }
+    } catch {
+      // Se o endpoint auxiliar estiver temporariamente indisponível, continua com o Neon Auth
+    }
+
     try {
       const { error } = await neon.auth.signIn.email({
-        email: email.trim().toLowerCase(),
+        email: normalizedEmail,
         password,
       })
 
       if (error) {
+        // 2. Registra falha de login para bloqueio progressivo (mesma mensagem genérica)
+        try {
+          const failRes = await fetch('/api/auth-security', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ acao: 'registrar_falha_login', email: normalizedEmail }),
+          })
+          if (failRes.status === 429) {
+            const failData = (await failRes.json().catch(() => null)) as {
+              error?: string
+              retry_after_seconds?: number
+            } | null
+            return {
+              error:
+                failData?.error ||
+                'Muitas tentativas de acesso em sequência. Por segurança, aguarde alguns instantes e tente novamente.',
+              retryAfterSeconds:
+                typeof failData?.retry_after_seconds === 'number'
+                  ? failData.retry_after_seconds
+                  : 30,
+            }
+          }
+        } catch {
+          // fallback para mensagem genérica padrão
+        }
         return { error: translateAuthError(error.message) }
       }
 
@@ -207,6 +260,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const profile = await fetchOrCreatePsicologo(loggedUser)
       setUser(loggedUser)
       setPsicologo(profile)
+
+      // 3. Limpa o contador de falhas desta conta após login autenticado
+      void getAuthBearerToken().then((token) => {
+        if (!token) return
+        void fetch('/api/auth-security', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ acao: 'limpar_falhas_login', email: normalizedEmail }),
+        }).catch(() => undefined)
+      })
+
       return { error: null }
     } catch (err) {
       const message = err instanceof Error ? err.message : null
@@ -229,8 +296,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { error: 'Informe seu nome completo.' }
     }
 
-    if (input.password.length < 9) {
-      return { error: 'A senha deve ter no mínimo 9 caracteres.' }
+    const passwordCheck = validateNewPassword(input.password)
+    if (!passwordCheck.valid) {
+      return {
+        error:
+          passwordCheck.reason ||
+          'A senha deve ter no mínimo 9 caracteres, misturando letras, números e um símbolo.',
+      }
     }
 
     try {

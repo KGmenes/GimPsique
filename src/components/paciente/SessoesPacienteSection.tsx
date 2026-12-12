@@ -35,6 +35,7 @@ import {
 } from '@/components/ui/card'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
+import { maskClinicalText, maskCurrency } from '@/lib/privacy'
 import { printDeclaracaoComparecimento, printReciboSessao } from '@/lib/printDocuments'
 import {
   canEmitirReciboSessao,
@@ -42,7 +43,7 @@ import {
   isSessaoCobravel,
   shouldCountSessionAsPending,
 } from '@/lib/sessionBilling'
-import { cn, formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
+import { cn, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
 import type { Paciente, Sessao, SessaoStatus } from '@/types/database'
 
 interface SessoesPacienteSectionProps {
@@ -286,9 +287,9 @@ export function SessoesPacienteSection({
                                       ? 'amber'
                                       : 'slate'
                                 }
-                                className={cn(privacyMode && 'privacy-blur')}
+                                className={cn(privacyMode && 'select-none')}
                               >
-                                {formatCurrency(Number(sessao.valor))} •{' '}
+                                {maskCurrency(privacyMode, Number(sessao.valor))} •{' '}
                                 {sessao.status_pagamento === 'pago'
                                   ? 'Pago'
                                   : sessao.status_pagamento === 'pendente'
@@ -355,8 +356,13 @@ export function SessoesPacienteSection({
                         <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                           Temas abordados
                         </p>
-                        <p className={cn('mt-1 text-sm text-slate-800', privacyMode && 'privacy-blur')}>
-                          {sessao.temas_abordados}
+                        <p
+                          className={cn(
+                            'mt-1 text-sm text-slate-800',
+                            privacyMode && 'text-slate-400 italic select-none',
+                          )}
+                        >
+                          {maskClinicalText(privacyMode, sessao.temas_abordados, 'Temas ocultos')}
                         </p>
                       </div>
                     )}
@@ -371,10 +377,14 @@ export function SessoesPacienteSection({
                         <p
                           className={cn(
                             'mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-700',
-                            privacyMode && 'privacy-blur',
+                            privacyMode && 'text-slate-400 italic select-none',
                           )}
                         >
-                          {sessao.evolucao_prontuario}
+                          {maskClinicalText(
+                            privacyMode,
+                            sessao.evolucao_prontuario,
+                            'Registro clínico oculto (Modo Privacidade ativo)',
+                          )}
                         </p>
                       </div>
                     )}
@@ -387,31 +397,28 @@ export function SessoesPacienteSection({
                             <Lock className="h-3.5 w-3.5 text-blue-700" />
                             Anotações Privadas Sigilosas
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => togglePrivateNote(sessao.id)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-blue-800 ring-1 ring-blue-200 hover:bg-blue-50 cursor-pointer"
-                          >
-                            {privateOpen ? (
-                              <>
-                                <EyeOff className="h-3.5 w-3.5" />
-                                Ocultar
-                              </>
-                            ) : (
-                              <>
-                                <Eye className="h-3.5 w-3.5" />
-                                Revelar anotação
-                              </>
-                            )}
-                          </button>
+                          {!privacyMode && (
+                            <button
+                              type="button"
+                              onClick={() => togglePrivateNote(sessao.id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-blue-800 ring-1 ring-blue-200 hover:bg-blue-50 cursor-pointer"
+                            >
+                              {privateOpen ? (
+                                <>
+                                  <EyeOff className="h-3.5 w-3.5" />
+                                  Ocultar
+                                </>
+                              ) : (
+                                <>
+                                  <Eye className="h-3.5 w-3.5" />
+                                  Revelar anotação
+                                </>
+                              )}
+                            </button>
+                          )}
                         </div>
-                        {privateOpen && (
-                          <p
-                            className={cn(
-                              'mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-blue-950/90',
-                              privacyMode && 'privacy-blur',
-                            )}
-                          >
+                        {!privacyMode && privateOpen && (
+                          <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-blue-950/90">
                             {sessao.anotacoes_privadas}
                           </p>
                         )}
@@ -422,8 +429,12 @@ export function SessoesPacienteSection({
                     {sessao.plano_acao_casa && (
                       <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 px-4 py-3 text-sm text-emerald-950">
                         <span className="font-semibold">Plano de ação / Casa: </span>
-                        <span className={cn(privacyMode && 'privacy-blur')}>
-                          {sessao.plano_acao_casa}
+                        <span className={cn(privacyMode && 'text-slate-400 italic select-none')}>
+                          {maskClinicalText(
+                            privacyMode,
+                            sessao.plano_acao_casa,
+                            'Plano oculto (Modo Privacidade)',
+                          )}
                         </span>
                       </div>
                     )}

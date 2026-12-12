@@ -44,6 +44,7 @@ import {
   printDocumentoClinicoTexto,
   printPlanoTerapeutico,
 } from '@/lib/printDocuments'
+import { maskClinicalText } from '@/lib/privacy'
 import { cn, formatShortDatePtBr } from '@/lib/utils'
 import type {
   DocumentoClinico,
@@ -645,10 +646,10 @@ export function DocumentosClinicosSection({
                             <span
                               className={cn(
                                 'font-semibold text-sm text-slate-900 truncate',
-                                privacyMode && 'privacy-blur',
+                                privacyMode && 'text-slate-400 italic select-none',
                               )}
                             >
-                              {doc.titulo}
+                              {maskClinicalText(privacyMode, doc.titulo, 'Documento clínico oculto')}
                             </span>
                             <Badge tone="blue">{tipoLabels[doc.tipo] ?? doc.tipo}</Badge>
                             {doc.gerado_por_ia && (
@@ -682,13 +683,15 @@ export function DocumentosClinicosSection({
                     </div>
 
                     {isExpanded && (
-                      <div
-                        className={cn(
-                          'border-t border-slate-100 bg-slate-50/60 p-4',
-                          privacyMode && 'privacy-blur',
+                      <div className="border-t border-slate-100 bg-slate-50/60 p-4">
+                        {privacyMode ? (
+                          <p className="text-xs italic text-slate-400 select-none">
+                            Conteúdo do documento oculto (Modo Privacidade ativo). Desligue para
+                            visualizar.
+                          </p>
+                        ) : (
+                          renderSavedDocumentBody(doc)
                         )}
-                      >
-                        {renderSavedDocumentBody(doc)}
                       </div>
                     )}
                   </div>

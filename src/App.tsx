@@ -13,12 +13,14 @@ import { AgendaPage } from '@/pages/AgendaPage'
 import { CadastroPage } from '@/pages/CadastroPage'
 import { ConfiguracoesPage } from '@/pages/ConfiguracoesPage'
 import { DashboardPage } from '@/pages/DashboardPage'
+import { EsqueciSenhaPage } from '@/pages/EsqueciSenhaPage'
 import { FinanceiroPage } from '@/pages/FinanceiroPage'
 import { LandingPage } from '@/pages/LandingPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { NovoPacientePage } from '@/pages/NovoPacientePage'
 import { PacienteDetalhesPage } from '@/pages/PacienteDetalhesPage'
 import { PacientesPage } from '@/pages/PacientesPage'
+import { RedefinirSenhaPage } from '@/pages/RedefinirSenhaPage'
 
 export function App() {
   return (
@@ -36,6 +38,8 @@ export function App() {
             <Route element={<PublicOnlyRoute />}>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/cadastro" element={<CadastroPage />} />
+              <Route path="/esqueci-senha" element={<EsqueciSenhaPage />} />
+              <Route path="/redefinir-senha" element={<RedefinirSenhaPage />} />
             </Route>
 
             <Route element={<PrivateRoute />}>
