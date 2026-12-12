@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckCircle2,
   ChevronDown,
@@ -27,7 +27,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { Input, Label } from '@/components/ui/input'
+import { Input, Label, Select } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import {
@@ -45,7 +45,8 @@ import {
   printPlanoTerapeutico,
 } from '@/lib/printDocuments'
 import { maskClinicalText } from '@/lib/privacy'
-import { cn, formatShortDatePtBr } from '@/lib/utils'
+import { canEmitirDeclaracaoSessao } from '@/lib/sessionBilling'
+import { cn, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
 import type {
   DocumentoClinico,
   Paciente,
@@ -85,11 +86,17 @@ export function DocumentosClinicosSection({
   const { privacyMode } = usePrivacy()
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [showDeclaracaoBox, setShowDeclaracaoBox] = useState(false)
-  const [declData, setDeclData] = useState(() => new Date().toISOString().slice(0, 10))
-  const [declInicio, setDeclInicio] = useState('14:00')
-  const [declFim, setDeclFim] = useState('14:50')
+  const [declSessaoId, setDeclSessaoId] = useState('')
   const [declFinalidade, setDeclFinalidade] = useState(
     'apresentação no trabalho ou instituição de ensino',
+  )
+
+  const realizedSessions = useMemo(
+    () =>
+      sessoes
+        .filter((s) => canEmitirDeclaracaoSessao(s))
+        .sort((a, b) => new Date(b.data_hora).getTime() - new Date(a.data_hora).getTime()),
+    [sessoes],
   )
 
   // Assistente Clínico com IA
@@ -127,12 +134,16 @@ export function DocumentosClinicosSection({
   }, [generatingAction])
 
   function handleEmitirDeclaracao() {
+    const chosen = realizedSessions.find((s) => s.id === (declSessaoId || realizedSessions[0]?.id))
+    if (!chosen) return
+    const start = new Date(chosen.data_hora)
+    const end = new Date(start.getTime() + (chosen.duracao_minutos || 50) * 60_000)
     printDeclaracaoComparecimento({
       psicologo,
       paciente,
-      dataSessaoIso: declData,
-      horarioInicio: declInicio,
-      horarioFim: declFim,
+      dataSessaoIso: chosen.data_hora,
+      horarioInicio: formatTimePtBr(start.toISOString()),
+      horarioFim: formatTimePtBr(end.toISOString()),
       finalidade: declFinalidade,
     })
   }
@@ -504,44 +515,43 @@ export function DocumentosClinicosSection({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {!showDeclaracaoBox ? (
-              <Button variant="outline" onClick={() => setShowDeclaracaoBox(true)}>
+            {realizedSessions.length === 0 ? (
+              <Alert tone="warning" title="Sem sessão realizada">
+                A Declaração de Comparecimento só pode ser emitida após ao menos uma sessão ser
+                marcada como <strong>Realizada</strong>.
+              </Alert>
+            ) : !showDeclaracaoBox ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setDeclSessaoId(realizedSessions[0]?.id ?? '')
+                  setShowDeclaracaoBox(true)
+                }}
+              >
                 <Printer className="h-4 w-4" />
                 Emitir Declaração de Comparecimento
               </Button>
             ) : (
               <div className="space-y-3 rounded-2xl border border-blue-100 bg-blue-50/40 p-4">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div>
-                    <Label htmlFor="decl-data">Data</Label>
-                    <Input
-                      id="decl-data"
-                      type="date"
-                      value={declData}
-                      onChange={(e) => setDeclData(e.target.value)}
-                      className="h-9 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="decl-inicio">Início</Label>
-                    <Input
-                      id="decl-inicio"
-                      type="time"
-                      value={declInicio}
-                      onChange={(e) => setDeclInicio(e.target.value)}
-                      className="h-9 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="decl-fim">Término</Label>
-                    <Input
-                      id="decl-fim"
-                      type="time"
-                      value={declFim}
-                      onChange={(e) => setDeclFim(e.target.value)}
-                      className="h-9 text-xs"
-                    />
-                  </div>
+                <div>
+                  <Label htmlFor="decl-sessao">Sessão realizada *</Label>
+                  <Select
+                    id="decl-sessao"
+                    value={declSessaoId || realizedSessions[0]?.id || ''}
+                    onChange={(e) => setDeclSessaoId(e.target.value)}
+                    className="h-9 text-xs bg-white"
+                  >
+                    {realizedSessions.map((s) => {
+                      const start = new Date(s.data_hora)
+                      const end = new Date(start.getTime() + (s.duracao_minutos || 50) * 60_000)
+                      return (
+                        <option key={s.id} value={s.id}>
+                          {formatShortDatePtBr(s.data_hora)} • {formatTimePtBr(start.toISOString())}{' '}
+                          às {formatTimePtBr(end.toISOString())}
+                        </option>
+                      )
+                    })}
+                  </Select>
                 </div>
                 <div>
                   <Label htmlFor="decl-fin">Finalidade</Label>

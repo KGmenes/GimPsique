@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -7,10 +7,12 @@ import {
   CalendarPlus,
   FileText,
   MessageCircle,
+  Printer,
   ShieldAlert,
   Sparkles,
   User,
   Wallet,
+  X,
 } from 'lucide-react'
 import { DocumentosClinicosSection } from '@/components/paciente/DocumentosClinicosSection'
 import { FinanceiroPacienteSection } from '@/components/paciente/FinanceiroPacienteSection'
@@ -23,6 +25,7 @@ import { SessaoModal } from '@/components/sessao/SessaoModal'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Badge, Card, CardContent } from '@/components/ui/card'
+import { Input, Label } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
@@ -34,7 +37,13 @@ import {
 } from '@/lib/privacy'
 import { printDeclaracaoComparecimento } from '@/lib/printDocuments'
 import { canEmitirDeclaracaoSessao } from '@/lib/sessionBilling'
-import { buildWhatsAppUrl, calculateAge, cn } from '@/lib/utils'
+import {
+  buildWhatsAppUrl,
+  calculateAge,
+  cn,
+  formatShortDatePtBr,
+  formatTimePtBr,
+} from '@/lib/utils'
 import type { DocumentoClinico, Paciente, PacienteStatus, Sessao } from '@/types/database'
 
 type ProfileTab = 'sessoes' | 'documentos' | 'dados' | 'financeiro'
@@ -71,11 +80,48 @@ export function PacienteDetalhesPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editingSessao, setEditingSessao] = useState<Sessao | null>(null)
 
+  // Modal de Declaração de Comparecimento (escolher sessão realizada)
+  const [declaracaoModalOpen, setDeclaracaoModalOpen] = useState(false)
+  const [selectedDeclaracaoSessaoId, setSelectedDeclaracaoSessaoId] = useState('')
+  const [declaracaoFinalidade, setDeclaracaoFinalidade] = useState(
+    'apresentação no trabalho ou instituição de ensino',
+  )
+
   // Modal de confirmação ao inativar paciente com sessões futuras
   const [pendingInactivation, setPendingInactivation] = useState<{
     payload: PacienteFormPayload
     futureSessions: Sessao[]
   } | null>(null)
+
+  const realizedSessions = useMemo(
+    () =>
+      sessoes
+        .filter((s) => canEmitirDeclaracaoSessao(s))
+        .sort((a, b) => new Date(b.data_hora).getTime() - new Date(a.data_hora).getTime()),
+    [sessoes],
+  )
+
+  function openDeclaracaoModal() {
+    setSelectedDeclaracaoSessaoId(realizedSessions[0]?.id ?? '')
+    setDeclaracaoModalOpen(true)
+  }
+
+  function handleEmitirDeclaracaoSelecionada() {
+    if (!paciente) return
+    const chosen = realizedSessions.find((s) => s.id === selectedDeclaracaoSessaoId)
+    if (!chosen) return
+    const start = new Date(chosen.data_hora)
+    const end = new Date(start.getTime() + (chosen.duracao_minutos || 50) * 60_000)
+    printDeclaracaoComparecimento({
+      psicologo,
+      paciente,
+      dataSessaoIso: chosen.data_hora,
+      horarioInicio: formatTimePtBr(start.toISOString()),
+      horarioFim: formatTimePtBr(end.toISOString()),
+      finalidade: declaracaoFinalidade,
+    })
+    setDeclaracaoModalOpen(false)
+  }
 
   const loadAll = useCallback(async () => {
     if (!id) return
@@ -354,6 +400,8 @@ export function PacienteDetalhesPage() {
               <Button
                 size="sm"
                 onClick={() => {
+                  setSuccessMessage(null)
+                  setError(null)
                   setEditingSessao(null)
                   setModalOpen(true)
                 }}
@@ -362,21 +410,14 @@ export function PacienteDetalhesPage() {
                 Nova Sessão
               </Button>
 
-              {sessoes.some((s) => canEmitirDeclaracaoSessao(s)) && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    printDeclaracaoComparecimento({
-                      psicologo,
-                      paciente,
-                    })
-                  }
-                >
-                  <FileText className="h-4 w-4" />
-                  Declaração
-                </Button>
-              )}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={openDeclaracaoModal}
+              >
+                <FileText className="h-4 w-4" />
+                Declaração
+              </Button>
 
               {whatsUrl && (
                 <a
@@ -431,10 +472,14 @@ export function PacienteDetalhesPage() {
           paciente={paciente}
           sessoes={sessoes}
           onNovaSessao={() => {
+            setSuccessMessage(null)
+            setError(null)
             setEditingSessao(null)
             setModalOpen(true)
           }}
           onEditarSessao={(sessao) => {
+            setSuccessMessage(null)
+            setError(null)
             setEditingSessao(sessao)
             setModalOpen(true)
           }}
@@ -540,13 +585,139 @@ export function PacienteDetalhesPage() {
         </div>
       )}
 
+      {/* Modal de Declaração de Comparecimento — exige escolha de uma sessão Realizada */}
+      {declaracaoModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-lg overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-blue-950 via-blue-800 to-blue-700 px-6 py-4 text-white">
+              <div className="flex items-center gap-2.5">
+                <FileText className="h-5 w-5" />
+                <h3 className="font-display text-base font-bold">
+                  Emitir Declaração de Comparecimento
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeclaracaoModalOpen(false)}
+                className="rounded-lg p-1 text-blue-100 hover:bg-white/15 cursor-pointer"
+                aria-label="Fechar modal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              {realizedSessions.length === 0 ? (
+                <>
+                  <Alert tone="warning" title="Nenhuma sessão realizada encontrada">
+                    A Declaração de Comparecimento só pode ser emitida para sessões efetivamente{' '}
+                    <strong>realizadas</strong>. Este paciente ainda não possui nenhuma sessão com
+                    status Realizada.
+                  </Alert>
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setDeclaracaoModalOpen(false)}
+                    >
+                      Fechar
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-slate-600">
+                    Escolha a sessão <strong>realizada</strong> para a qual deseja emitir a
+                    Declaração de Comparecimento:
+                  </p>
+
+                  <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+                    {realizedSessions.map((sessao) => {
+                      const start = new Date(sessao.data_hora)
+                      const end = new Date(
+                        start.getTime() + (sessao.duracao_minutos || 50) * 60_000,
+                      )
+                      const isSelected = selectedDeclaracaoSessaoId === sessao.id
+                      return (
+                        <label
+                          key={sessao.id}
+                          className={cn(
+                            'flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-sm transition-all cursor-pointer',
+                            isSelected
+                              ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-100'
+                              : 'border-slate-200 bg-white hover:border-blue-200',
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <input
+                              type="radio"
+                              name="declaracao-sessao"
+                              checked={isSelected}
+                              onChange={() => setSelectedDeclaracaoSessaoId(sessao.id)}
+                              className="h-4 w-4 text-blue-700 focus:ring-blue-600"
+                            />
+                            <div>
+                              <p className="font-semibold text-slate-900">
+                                {formatShortDatePtBr(sessao.data_hora)} •{' '}
+                                {formatTimePtBr(start.toISOString())} às{' '}
+                                {formatTimePtBr(end.toISOString())}
+                              </p>
+                              <p className="text-xs text-slate-500">
+                                {sessao.duracao_minutos} min •{' '}
+                                {sessao.modalidade === 'online' ? 'Online' : 'Presencial'}
+                              </p>
+                            </div>
+                          </div>
+                          <Badge tone="emerald">Realizada</Badge>
+                        </label>
+                      )
+                    })}
+                  </div>
+
+                  <div>
+                    <Label htmlFor="modal-decl-fin">Finalidade</Label>
+                    <Input
+                      id="modal-decl-fin"
+                      value={declaracaoFinalidade}
+                      onChange={(e) => setDeclaracaoFinalidade(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setDeclaracaoModalOpen(false)}
+                    >
+                      Cancelar
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={!selectedDeclaracaoSessaoId}
+                      onClick={handleEmitirDeclaracaoSelecionada}
+                    >
+                      <Printer className="h-4 w-4" />
+                      Emitir Declaração (PDF)
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal de Nova / Editar Sessão */}
       <SessaoModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        onSaved={() => {
+        onSaved={(reason) => {
           setSuccessMessage(
-            editingSessao ? 'Sessão atualizada com sucesso!' : 'Sessão registrada com sucesso!',
+            reason === 'deleted'
+              ? 'Sessão excluída com sucesso!'
+              : reason === 'updated'
+                ? 'Sessão atualizada com sucesso!'
+                : 'Sessão registrada com sucesso!',
           )
           void loadAll()
         }}

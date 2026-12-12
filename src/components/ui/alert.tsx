@@ -1,8 +1,8 @@
 import type { HTMLAttributes, ReactNode } from 'react'
-import { AlertCircle, CheckCircle2, Info } from 'lucide-react'
+import { AlertCircle, AlertTriangle, CheckCircle2, Info } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-type AlertTone = 'error' | 'success' | 'info'
+type AlertTone = 'error' | 'success' | 'info' | 'warning'
 
 interface AlertProps extends HTMLAttributes<HTMLDivElement> {
   tone?: AlertTone
@@ -14,16 +14,25 @@ const toneClasses: Record<AlertTone, string> = {
   error: 'border-rose-200 bg-rose-50/90 text-rose-900',
   success: 'border-emerald-200 bg-emerald-50/90 text-emerald-900',
   info: 'border-blue-200 bg-blue-50/90 text-blue-950',
+  warning: 'border-amber-200 bg-amber-50/90 text-amber-950',
 }
 
 const iconClasses: Record<AlertTone, string> = {
   error: 'text-rose-600',
   success: 'text-emerald-600',
   info: 'text-blue-600',
+  warning: 'text-amber-600',
 }
 
 export function Alert({ tone = 'info', title, children, className, ...props }: AlertProps) {
-  const Icon = tone === 'error' ? AlertCircle : tone === 'success' ? CheckCircle2 : Info
+  const Icon =
+    tone === 'error'
+      ? AlertCircle
+      : tone === 'success'
+        ? CheckCircle2
+        : tone === 'warning'
+          ? AlertTriangle
+          : Info
 
   return (
     <div

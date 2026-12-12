@@ -56,7 +56,7 @@ import {
 interface SessaoModalProps {
   open: boolean
   onClose: () => void
-  onSaved: () => void
+  onSaved: (reason?: 'created' | 'updated' | 'deleted') => void
   /** Quando aberto a partir do perfil de um paciente específico */
   pacienteFixo?: Paciente
   /** Lista de pacientes quando aberto a partir da Agenda */
@@ -235,8 +235,7 @@ export function SessaoModal({
       return
     }
 
-    const activeFirst = pacientes.find((p) => p.status !== 'inativo') ?? pacientes[0]
-    const selectedPatient = pacienteFixo ?? activeFirst
+    const selectedPatient = pacienteFixo ?? null
     const initialDate = defaultDateIso ? new Date(defaultDateIso) : new Date()
     setPacienteId(selectedPatient?.id ?? '')
     setDataText(formatDatePartFromDate(initialDate))
@@ -661,12 +660,18 @@ export function SessaoModal({
             : parsedDataPagIso,
       }
 
+      let saveReason: 'created' | 'updated' = 'created'
       if (isEditing && sessaoInicial) {
-        const { error: updateErr } = await neon
+        const { data: updatedRows, error: updateErr } = await neon
           .from('sessoes')
           .update(baseRecord)
           .eq('id', sessaoInicial.id)
+          .select('id')
         if (updateErr) throw new Error(updateErr.message)
+        if (!updatedRows || updatedRows.length === 0) {
+          throw new Error('Não foi possível atualizar a sessão. Tente novamente.')
+        }
+        saveReason = 'updated'
       } else if (allowRecurrence && recorrente) {
         const rows = recurrenceDates.map((d, idx) => ({
           ...baseRecord,
@@ -686,18 +691,30 @@ export function SessaoModal({
                 : 'pendente',
           data_pagamento: idx === 0 ? baseRecord.data_pagamento : null,
         }))
-        const { error: batchErr } = await neon.from('sessoes').insert(rows)
+        const { data: insertedRows, error: batchErr } = await neon
+          .from('sessoes')
+          .insert(rows)
+          .select('id')
         if (batchErr) throw new Error(batchErr.message)
+        if (!insertedRows || insertedRows.length === 0) {
+          throw new Error('Nenhuma sessão recorrente foi registrada. Tente novamente.')
+        }
       } else {
-        const { error: insertErr } = await neon.from('sessoes').insert(baseRecord)
+        const { data: insertedRows, error: insertErr } = await neon
+          .from('sessoes')
+          .insert(baseRecord)
+          .select('id')
         if (insertErr) throw new Error(insertErr.message)
+        if (!insertedRows || insertedRows.length === 0) {
+          throw new Error('A sessão não pôde ser registrada. Tente novamente.')
+        }
       }
 
       setConflictDetails(null)
       setExtremeDateWarning(null)
       setFutureStatusWarning(null)
       setZeroValueWarningOpen(false)
-      onSaved()
+      onSaved(saveReason)
       onClose()
     } catch (err) {
       showValidationError(err instanceof Error ? err.message : 'Erro ao salvar a sessão.')
@@ -719,7 +736,7 @@ export function SessaoModal({
       const { error: delErr } = await neon.from('sessoes').delete().eq('id', sessaoInicial.id)
       if (delErr) throw new Error(delErr.message)
       setConfirmDeleteOpen(false)
-      onSaved()
+      onSaved('deleted')
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível excluir a sessão.')
@@ -791,7 +808,9 @@ export function SessaoModal({
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
                       setExtremeDateWarning(null)
                       document.getElementById('ses-data')?.focus()
                     }}
@@ -838,7 +857,9 @@ export function SessaoModal({
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
                       setZeroValueWarningOpen(false)
                       document.getElementById('ses-valor')?.focus()
                     }}
@@ -895,7 +916,9 @@ export function SessaoModal({
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
                       setFutureStatusWarning(null)
                       document.getElementById('ses-status')?.focus()
                     }}
@@ -952,9 +975,11 @@ export function SessaoModal({
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
                       setConflictDetails(null)
-                      document.getElementById('ses-data')?.focus()
+                      document.getElementById('ses-hora')?.focus()
                     }}
                     disabled={submitting}
                     className="border-amber-300 bg-white text-amber-950 hover:bg-amber-100"
