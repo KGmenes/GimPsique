@@ -1,16 +1,20 @@
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
+  AlertTriangle,
   CalendarDays,
+  CreditCard,
   Crown,
   Eye,
   EyeOff,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Menu,
   Plus,
   Settings,
   Shield,
+  Sparkles,
   UserPlus,
   Users,
   Wallet,
@@ -21,7 +25,11 @@ import { ThamiSupportChat } from '@/components/suporte/ThamiSupportChat'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
-import { cn, getInitials } from '@/lib/utils'
+import {
+  criarCheckoutAssinaturaAsaas,
+  evaluateSubscriptionAccess,
+} from '@/lib/subscriptionAccess'
+import { cn, formatCurrency, getInitials } from '@/lib/utils'
 
 const navItems = [
   { label: 'Dashboard', to: '/', icon: LayoutDashboard, end: true },
@@ -88,6 +96,8 @@ export function AppShell() {
   const { user, psicologo, signOut } = useAuth()
   const { privacyMode, togglePrivacyMode } = usePrivacy()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [startingCheckout, setStartingCheckout] = useState(false)
+  const [checkoutBannerError, setCheckoutBannerError] = useState<string | null>(null)
 
   const displayName = psicologo?.nome || user?.name || 'Psicólogo(a)'
   const initials = getInitials(displayName)
@@ -98,6 +108,22 @@ export function AppShell() {
   const canAccessAdmin =
     isSuperAdmin ||
     (psicologo?.role === 'colaborador' && psicologo?.status_conta === 'ativo')
+  const subscriptionAccess = evaluateSubscriptionAccess(psicologo, user?.email)
+
+  async function handleQuickSubscribe() {
+    if (startingCheckout) return
+    setStartingCheckout(true)
+    setCheckoutBannerError(null)
+    try {
+      const res = await criarCheckoutAssinaturaAsaas()
+      window.location.href = res.checkoutUrl
+    } catch (err) {
+      setCheckoutBannerError(
+        err instanceof Error ? err.message : 'Não foi possível abrir o checkout agora.',
+      )
+      setStartingCheckout(false)
+    }
+  }
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-white border-r border-slate-200/80">
@@ -332,6 +358,93 @@ export function AppShell() {
             </Link>
           </div>
         </header>
+
+        {/* Aviso discreto de período de teste ou janela de tolerância de 3 dias */}
+        {(subscriptionAccess.state === 'active_trial' ||
+          subscriptionAccess.state === 'grace_period') && (
+          <div
+            className={cn(
+              'border-b px-3 py-2.5 sm:px-6 lg:px-8',
+              subscriptionAccess.state === 'grace_period'
+                ? 'border-amber-200 bg-amber-50 text-amber-950'
+                : 'border-blue-100 bg-blue-50/75 text-blue-950',
+            )}
+          >
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+              <div className="flex items-center gap-2 min-w-0">
+                {subscriptionAccess.state === 'grace_period' ? (
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                ) : (
+                  <Sparkles className="h-4 w-4 shrink-0 text-blue-700" />
+                )}
+                <p className="leading-snug">
+                  {subscriptionAccess.state === 'grace_period' ? (
+                    <>
+                      <strong>
+                        {subscriptionAccess.wasEverPaid
+                          ? 'Sua assinatura venceu'
+                          : 'Seu período de teste terminou'}
+                      </strong>{' '}
+                      — você tem{' '}
+                      <strong>
+                        {subscriptionAccess.graceDaysRemaining}{' '}
+                        {subscriptionAccess.graceDaysRemaining === 1 ? 'dia' : 'dias'}
+                      </strong>{' '}
+                      de tolerância antes do bloqueio. Seus dados continuam salvos.
+                    </>
+                  ) : (
+                    <>
+                      Você está no período de teste —{' '}
+                      <strong>
+                        {subscriptionAccess.daysRemaining === 1
+                          ? 'falta 1 dia'
+                          : `faltam ${subscriptionAccess.daysRemaining} dias`}
+                      </strong>
+                      {subscriptionAccess.discountPercent > 0 && (
+                        <span className="ml-1.5 inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                          {subscriptionAccess.discountPercent}% OFF na próxima fatura (
+                          {formatCurrency(subscriptionAccess.finalPrice)})
+                        </span>
+                      )}
+                    </>
+                  )}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void handleQuickSubscribe()}
+                  disabled={startingCheckout}
+                  className={cn(
+                    'h-8 px-3 text-xs',
+                    subscriptionAccess.state === 'grace_period'
+                      ? 'bg-amber-600 text-white hover:bg-amber-700'
+                      : '',
+                  )}
+                >
+                  {startingCheckout ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Abrindo Asaas...
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="h-3.5 w-3.5" />
+                      Assinar agora
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+            {checkoutBannerError && (
+              <p className="mx-auto mt-1.5 max-w-7xl text-xs font-medium text-rose-700">
+                {checkoutBannerError}
+              </p>
+            )}
+          </div>
+        )}
 
         <main className="flex-1 px-3 py-5 pb-28 sm:px-6 sm:py-6 sm:pb-24 lg:px-8">
           <div className="mx-auto max-w-7xl">

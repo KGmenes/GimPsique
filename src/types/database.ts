@@ -66,6 +66,14 @@ export interface Psicologo {
   permissoes_colaborador?: Partial<PermissoesColaborador> | null
   aprovado_em?: string | null
   observacao_admin?: string | null
+  plano_nome?: string | null
+  valor_mensalidade?: number | string | null
+  status_assinatura?: 'trial' | 'ativa' | 'atrasada' | 'cancelada' | 'isenta' | null
+  trial_ate?: string | null
+  trial_ends_at?: string | null
+  paid_until?: string | null
+  desconto_proxima_fatura_percent?: number | string | null
+  asaas_customer_id?: string | null
   created_at: string
   updated_at: string
 }
@@ -210,6 +218,30 @@ export interface AuditoriaFinanceira {
   status_anterior: string | null
   status_novo: string | null
   detalhes: string | null
+  created_at: string
+}
+
+export type TipoEventoAssinatura =
+  | 'cadastro'
+  | 'fim_teste'
+  | 'pagamento_confirmado'
+  | 'liberacao_manual'
+  | 'desconto_concedido'
+  | 'desconto_usado'
+  | 'bloqueio_manual'
+  | 'desbloqueio_manual'
+  | 'checkout_criado'
+
+export interface AssinaturaEvento {
+  id: string
+  psicologo_id?: string
+  tipo: TipoEventoAssinatura
+  descricao: string
+  valor: number | string | null
+  forma_pagamento: string | null
+  dias_adicionados: number | null
+  desconto_percent: number | string | null
+  ator_email: string | null
   created_at: string
 }
 

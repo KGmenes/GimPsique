@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
+  AlertTriangle,
+  CalendarPlus,
   Check,
   CheckCircle2,
   Clock,
@@ -9,11 +11,12 @@ import {
   History,
   KeyRound,
   Loader2,
+  Percent,
   RefreshCw,
   Search,
   Shield,
   ShieldAlert,
-  ShieldCheck,
+  Sparkles,
   Trash2,
   UserCheck,
   UserPlus,
@@ -38,8 +41,11 @@ import {
   alterarStatusPsicologo,
   atualizarColaborador,
   criarColaborador,
+  definirDescontoProximaFatura,
   editarPerfilSuporte,
   fetchAdminPainel,
+  liberarAcessoDias,
+  listarHistoricoConta,
   removerColaborador,
   removerPsicologo,
   resetarSenhaUsuario,
@@ -49,15 +55,17 @@ import {
   type AdminColaboradorRow,
   type AdminPsicologoRow,
 } from '@/lib/adminApi'
-import { cn, formatShortDatePtBr } from '@/lib/utils'
+import { evaluateSubscriptionAccess } from '@/lib/subscriptionAccess'
+import { cn, formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
 import {
   ABORDAGENS_TERAPEUTICAS,
+  type AssinaturaEvento,
   type PermissoesColaborador,
   type StatusConta,
 } from '@/types/database'
 
 type AdminTab = 'psicologos' | 'financeiro_saas' | 'colaboradores' | 'auditoria'
-type StatusFilter = 'todos' | StatusConta
+type AccessFilter = 'todos' | 'trial' | 'pago' | 'vencendo' | 'bloqueado'
 
 const statusLabels: Record<
   StatusConta,
@@ -83,6 +91,20 @@ const auditActionLabels: Record<string, string> = {
   criar_cobranca_assinatura: 'Criou cobrança SaaS',
   atualizar_cobranca_assinatura: 'Atualizou cobrança / recibo SaaS',
   excluir_cobranca_assinatura: 'Excluiu cobrança SaaS',
+  liberar_acesso_dias: 'Liberou dias de acesso manualmente',
+  definir_desconto_proxima_fatura: 'Definiu desconto para próxima fatura',
+}
+
+const eventoTipoMeta: Record<string, { label: string; tone: 'blue' | 'emerald' | 'amber' | 'rose' | 'slate' }> = {
+  cadastro: { label: 'Cadastro', tone: 'blue' },
+  fim_teste: { label: 'Fim do teste', tone: 'amber' },
+  pagamento_confirmado: { label: 'Pagamento Asaas', tone: 'emerald' },
+  liberacao_manual: { label: 'Liberação manual', tone: 'emerald' },
+  desconto_concedido: { label: 'Desconto concedido', tone: 'blue' },
+  desconto_usado: { label: 'Desconto usado', tone: 'slate' },
+  bloqueio_manual: { label: 'Bloqueio manual', tone: 'rose' },
+  desbloqueio_manual: { label: 'Desbloqueio', tone: 'emerald' },
+  checkout_criado: { label: 'Checkout gerado', tone: 'slate' },
 }
 
 export function AdminPage() {
@@ -99,7 +121,25 @@ export function AdminPage() {
 
   const [activeTab, setActiveTab] = useState<AdminTab>('psicologos')
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos')
+  const [accessFilter, setAccessFilter] = useState<AccessFilter>('todos')
+
+  // Controles rápidos por conta (liberar X dias e desconto %)
+  const [releaseDaysById, setReleaseDaysById] = useState<Record<string, string>>({})
+  const [discountPctById, setDiscountPctById] = useState<Record<string, string>>({})
+
+  // Modal de Histórico da Conta
+  const [historyModalOpen, setHistoryModalOpen] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyAccount, setHistoryAccount] = useState<{
+    id: string
+    nome: string
+    email: string
+    trial_ends_at: string | null
+    paid_until: string | null
+    desconto_proxima_fatura_percent: number | string | null
+    created_at: string
+  } | null>(null)
+  const [historyEvents, setHistoryEvents] = useState<AssinaturaEvento[]>([])
 
   // Modal de Reset de Senha
   const [resetTarget, setResetTarget] = useState<{
@@ -162,10 +202,34 @@ export function AdminPage() {
     void loadPainel()
   }, [loadPainel])
 
+  const psicologosWithAccess = useMemo(
+    () =>
+      psicologos.map((item) => ({
+        item,
+        access: evaluateSubscriptionAccess(item, item.email),
+      })),
+    [psicologos],
+  )
+
   const filteredPsicologos = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return psicologos.filter((item) => {
-      if (statusFilter !== 'todos' && item.status_conta !== statusFilter) return false
+    return psicologosWithAccess.filter(({ item, access }) => {
+      if (accessFilter === 'trial' && access.state !== 'active_trial') return false
+      if (accessFilter === 'pago' && access.state !== 'active_paid') return false
+      if (
+        accessFilter === 'vencendo' &&
+        !access.expiringSoon &&
+        access.state !== 'grace_period'
+      ) {
+        return false
+      }
+      if (
+        accessFilter === 'bloqueado' &&
+        access.state !== 'blocked_manual' &&
+        access.state !== 'expired_blocked'
+      ) {
+        return false
+      }
       if (!q) return true
       return (
         item.nome.toLowerCase().includes(q) ||
@@ -173,21 +237,99 @@ export function AdminPage() {
         (item.crp ?? '').toLowerCase().includes(q)
       )
     })
-  }, [psicologos, search, statusFilter])
+  }, [psicologosWithAccess, search, accessFilter])
 
   const counts = useMemo(() => {
-    let pendentes = 0
-    let ativos = 0
+    let emTeste = 0
+    let pagos = 0
+    let vencendo = 0
     let bloqueados = 0
-    for (const p of psicologos) {
-      if (p.status_conta === 'pendente') pendentes++
-      else if (p.status_conta === 'ativo') ativos++
-      else if (p.status_conta === 'bloqueado') bloqueados++
+    for (const { access } of psicologosWithAccess) {
+      if (access.state === 'active_trial') emTeste++
+      else if (access.state === 'active_paid') pagos++
+      else if (access.state === 'blocked_manual' || access.state === 'expired_blocked') bloqueados++
+      if (access.expiringSoon || access.state === 'grace_period') vencendo++
     }
-    return { pendentes, ativos, bloqueados }
-  }, [psicologos])
+    return { emTeste, pagos, vencendo, bloqueados }
+  }, [psicologosWithAccess])
 
   const isSuperAdmin = Boolean(actor?.is_super_admin)
+
+  async function handleLiberarDias(item: AdminPsicologoRow) {
+    const rawDays = releaseDaysById[item.id] ?? '30'
+    const dias = Math.floor(Number.parseInt(rawDays, 10))
+    if (!Number.isFinite(dias) || dias < 1 || dias > 3650) {
+      setError('Digite uma quantidade válida de dias (ex.: 7, 15, 30 ou 90).')
+      return
+    }
+    setError(null)
+    setSuccess(null)
+    setBusyId(item.id)
+    try {
+      const res = await liberarAcessoDias({ targetId: item.id, dias })
+      setSuccess(
+        `Acesso de ${item.nome} liberado por +${dias} dia(s)${
+          res.paid_until ? ` (ativo até ${formatShortDatePtBr(res.paid_until)})` : ''
+        }.`,
+      )
+      await loadPainel()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao liberar dias de acesso.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleDefinirDesconto(item: AdminPsicologoRow, overrideValue?: number) {
+    const rawVal =
+      overrideValue !== undefined
+        ? String(overrideValue)
+        : (discountPctById[item.id] ?? String(Number(item.desconto_proxima_fatura_percent ?? 0)))
+    const pct = Number.parseFloat(rawVal.replace(',', '.'))
+    if (!Number.isFinite(pct) || pct < 0 || pct > 99) {
+      setError('Informe uma porcentagem de desconto entre 0% e 99%.')
+      return
+    }
+    setError(null)
+    setSuccess(null)
+    setBusyId(item.id)
+    try {
+      const res = await definirDescontoProximaFatura({
+        targetId: item.id,
+        desconto_percent: pct,
+      })
+      setSuccess(
+        pct > 0
+          ? `Desconto de ${res.desconto_percent}% aplicado à próxima fatura de ${item.nome} (${formatCurrency(
+              res.valor_com_desconto,
+            )}). Após o pagamento, volta ao preço cheio.`
+          : `Desconto da próxima fatura de ${item.nome} removido.`,
+      )
+      setDiscountPctById((prev) => ({ ...prev, [item.id]: String(res.desconto_percent) }))
+      await loadPainel()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao configurar desconto.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleAbrirHistoricoConta(item: AdminPsicologoRow) {
+    setHistoryModalOpen(true)
+    setHistoryLoading(true)
+    setHistoryAccount(null)
+    setHistoryEvents([])
+    try {
+      const res = await listarHistoricoConta(item.id)
+      setHistoryAccount(res.conta)
+      setHistoryEvents(res.eventos)
+    } catch (err) {
+      setHistoryModalOpen(false)
+      setError(err instanceof Error ? err.message : 'Erro ao carregar histórico da conta.')
+    } finally {
+      setHistoryLoading(false)
+    }
+  }
 
   async function handleAlterarStatus(item: AdminPsicologoRow, novoStatus: StatusConta) {
     setError(null)
@@ -478,32 +620,44 @@ export function AdminPage() {
         </Alert>
       )}
 
-      {/* KPIs */}
+      {/* KPIs de Relance (Quem está em teste, pago, vencendo e bloqueado) */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className={cn(counts.pendentes > 0 && 'border-amber-300 bg-amber-50/40')}>
+        <Card
+          onClick={() => {
+            setActiveTab('psicologos')
+            setAccessFilter('trial')
+          }}
+          className="cursor-pointer transition-shadow hover:shadow-sm border-blue-200/80 bg-blue-50/30"
+        >
           <CardContent className="p-5 flex items-center justify-between">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Aguardando Aprovação
+              <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">
+                Em Teste (14 dias)
               </p>
-              <p className="mt-1 font-display text-2xl font-bold text-amber-700">
-                {counts.pendentes}
+              <p className="mt-1 font-display text-2xl font-bold text-blue-800">
+                {counts.emTeste}
               </p>
             </div>
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
-              <Clock className="h-5 w-5" />
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-100 text-blue-700">
+              <Sparkles className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        <Card>
+        <Card
+          onClick={() => {
+            setActiveTab('psicologos')
+            setAccessFilter('pago')
+          }}
+          className="cursor-pointer transition-shadow hover:shadow-sm"
+        >
           <CardContent className="p-5 flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Psicólogos Ativos
+                Pagos / Ativos
               </p>
               <p className="mt-1 font-display text-2xl font-bold text-emerald-700">
-                {counts.ativos}
+                {counts.pagos}
               </p>
             </div>
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
@@ -512,11 +666,45 @@ export function AdminPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card
+          onClick={() => {
+            setActiveTab('psicologos')
+            setAccessFilter('vencendo')
+          }}
+          className={cn(
+            'cursor-pointer transition-shadow hover:shadow-sm',
+            counts.vencendo > 0 && 'border-amber-300 bg-amber-50/40',
+          )}
+        >
+          <CardContent className="p-5 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
+                Vencem em Breve
+              </p>
+              <p className="mt-1 font-display text-2xl font-bold text-amber-700">
+                {counts.vencendo}
+              </p>
+            </div>
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
+              <Clock className="h-5 w-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card
+          onClick={() => {
+            setActiveTab('psicologos')
+            setAccessFilter('bloqueado')
+          }}
+          className={cn(
+            'cursor-pointer transition-shadow hover:shadow-sm',
+            counts.bloqueados > 0 && 'border-rose-200 bg-rose-50/30',
+          )}
+        >
           <CardContent className="p-5 flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Contas Suspensas
+                Bloqueados / Vencidos
               </p>
               <p className="mt-1 font-display text-2xl font-bold text-rose-700">
                 {counts.bloqueados}
@@ -524,22 +712,6 @@ export function AdminPage() {
             </div>
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-rose-100 text-rose-700">
               <UserX className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                {isSuperAdmin ? 'Colaboradores' : 'Total de Psicólogos'}
-              </p>
-              <p className="mt-1 font-display text-2xl font-bold text-blue-800">
-                {isSuperAdmin ? colaboradores.length : psicologos.length}
-              </p>
-            </div>
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-100 text-blue-700">
-              <ShieldCheck className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
@@ -644,18 +816,19 @@ export function AdminPage() {
               {(
                 [
                   { id: 'todos', label: `Todos (${psicologos.length})` },
-                  { id: 'pendente', label: `Pendentes (${counts.pendentes})` },
-                  { id: 'ativo', label: `Ativos (${counts.ativos})` },
-                  { id: 'bloqueado', label: `Suspensos (${counts.bloqueados})` },
+                  { id: 'trial', label: `Em teste (${counts.emTeste})` },
+                  { id: 'pago', label: `Pagos (${counts.pagos})` },
+                  { id: 'vencendo', label: `Vencem em breve (${counts.vencendo})` },
+                  { id: 'bloqueado', label: `Bloqueados / Vencidos (${counts.bloqueados})` },
                 ] as const
               ).map((f) => (
                 <button
                   key={f.id}
                   type="button"
-                  onClick={() => setStatusFilter(f.id)}
+                  onClick={() => setAccessFilter(f.id)}
                   className={cn(
                     'rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer',
-                    statusFilter === f.id
+                    accessFilter === f.id
                       ? 'bg-blue-700 text-white'
                       : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-800',
                   )}
@@ -673,28 +846,86 @@ export function AdminPage() {
               </div>
             ) : (
               <div className="space-y-3">
-                {filteredPsicologos.map((item) => {
+                {filteredPsicologos.map(({ item, access }) => {
                   const st = statusLabels[item.status_conta]
                   const isBusy = busyId === item.id
+                  const releaseDaysValue = releaseDaysById[item.id] ?? '30'
+                  const discountInputValue =
+                    discountPctById[item.id] ??
+                    (access.discountPercent > 0 ? String(access.discountPercent) : '')
+                  const previewDiscountPct = Number.parseFloat(
+                    discountInputValue.replace(',', '.'),
+                  )
+                  const previewDiscountPrice =
+                    Number.isFinite(previewDiscountPct) &&
+                    previewDiscountPct > 0 &&
+                    previewDiscountPct < 100
+                      ? Math.max(
+                          5,
+                          Math.round(access.basePrice * (1 - previewDiscountPct / 100) * 100) /
+                            100,
+                        )
+                      : null
+
                   return (
                     <div
                       key={item.id}
                       className={cn(
-                        'rounded-2xl border p-4 transition-colors',
-                        item.status_conta === 'pendente'
-                          ? 'border-amber-200 bg-amber-50/30'
-                          : 'border-slate-200/80 bg-white',
+                        'rounded-2xl border p-4 space-y-3 transition-colors',
+                        access.state === 'blocked_manual' || access.state === 'expired_blocked'
+                          ? 'border-rose-200 bg-rose-50/20'
+                          : access.state === 'grace_period'
+                            ? 'border-amber-200 bg-amber-50/30'
+                            : 'border-slate-200/80 bg-white',
                       )}
                     >
-                      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                        <div className="space-y-1 min-w-0">
+                      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                        <div className="space-y-1.5 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-display text-sm sm:text-base font-bold text-slate-900">
                               {item.nome}
                             </span>
-                            <Badge tone={st.tone}>{st.label}</Badge>
-                            {item.crp && <Badge tone="blue">CRP {item.crp}</Badge>}
+
+                            {isSuperAdmin ? (
+                              <Badge
+                                tone={
+                                  access.state === 'active_paid'
+                                    ? 'emerald'
+                                    : access.state === 'active_trial'
+                                      ? 'blue'
+                                      : access.state === 'grace_period'
+                                        ? 'amber'
+                                        : 'rose'
+                                }
+                              >
+                                {access.state === 'active_paid' && access.paidUntil
+                                  ? `Pago até ${formatShortDatePtBr(access.paidUntil)}`
+                                  : access.state === 'active_paid'
+                                    ? 'Ativo (Isento)'
+                                    : access.state === 'active_trial' && access.trialEndsAt
+                                      ? `Teste até ${formatShortDatePtBr(access.trialEndsAt)} (${access.daysRemaining}d)`
+                                      : access.state === 'grace_period' && access.graceUntil
+                                        ? `Tolerância até ${formatShortDatePtBr(access.graceUntil)} (${access.graceDaysRemaining}d)`
+                                        : access.state === 'blocked_manual'
+                                          ? 'Bloqueado manualmente'
+                                          : access.wasEverPaid
+                                            ? 'Assinatura vencida'
+                                            : 'Teste vencido'}
+                              </Badge>
+                            ) : (
+                              <Badge tone={st.tone}>{st.label}</Badge>
+                            )}
+
+                            {item.crp && <Badge tone="slate">CRP {item.crp}</Badge>}
+
+                            {isSuperAdmin && access.discountPercent > 0 && (
+                              <Badge tone="emerald">
+                                <Percent className="h-3 w-3" />
+                                Desconto ativo: {access.discountPercent}% ({formatCurrency(access.finalPrice)})
+                              </Badge>
+                            )}
                           </div>
+
                           <p className="text-xs text-slate-600">{item.email}</p>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
                             <span>Cadastro: {formatShortDatePtBr(item.created_at)}</span>
@@ -702,6 +933,12 @@ export function AdminPage() {
                             <span>
                               • {item.total_pacientes} paciente(s) • {item.total_sessoes} sessão(ões)
                             </span>
+                            {isSuperAdmin && access.expiringSoon && (
+                              <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
+                                <AlertTriangle className="h-3 w-3" />
+                                Vence em breve
+                              </span>
+                            )}
                           </div>
                           {item.observacao_admin && (
                             <p className="mt-1 rounded-lg bg-slate-100/80 px-2.5 py-1 text-[11px] text-slate-600">
@@ -711,9 +948,21 @@ export function AdminPage() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {isSuperAdmin && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={isBusy}
+                              onClick={() => void handleAbrirHistoricoConta(item)}
+                            >
+                              <History className="h-3.5 w-3.5" />
+                              Histórico
+                            </Button>
+                          )}
+
                           {actor?.permissoes.pode_aprovar_psicologos && (
                             <>
-                              {item.status_conta !== 'ativo' ? (
+                              {item.status_conta === 'bloqueado' ? (
                                 <Button
                                   size="sm"
                                   disabled={isBusy}
@@ -725,7 +974,7 @@ export function AdminPage() {
                                   ) : (
                                     <CheckCircle2 className="h-3.5 w-3.5" />
                                   )}
-                                  {item.status_conta === 'pendente' ? 'Aprovar cadastro' : 'Reativar'}
+                                  Desbloquear
                                 </Button>
                               ) : (
                                 <Button
@@ -733,10 +982,10 @@ export function AdminPage() {
                                   variant="outline"
                                   disabled={isBusy}
                                   onClick={() => void handleAlterarStatus(item, 'bloqueado')}
-                                  className="border-amber-200 text-amber-800 hover:bg-amber-50"
+                                  className="border-rose-200 text-rose-700 hover:bg-rose-50"
                                 >
                                   <UserX className="h-3.5 w-3.5" />
-                                  Suspender
+                                  Bloquear acesso
                                 </Button>
                               )}
                             </>
@@ -783,6 +1032,93 @@ export function AdminPage() {
                           )}
                         </div>
                       </div>
+
+                      {/* Controles exclusivos do dono: Liberar +X dias e Desconto na próxima fatura */}
+                      {isSuperAdmin && (
+                        <div className="flex flex-col gap-3 border-t border-slate-100 pt-3 xl:flex-row xl:items-center xl:justify-between">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-semibold text-slate-700">
+                              Liberar acesso manual:
+                            </span>
+                            <Input
+                              type="number"
+                              min={1}
+                              max={3650}
+                              value={releaseDaysValue}
+                              onChange={(e) =>
+                                setReleaseDaysById((prev) => ({
+                                  ...prev,
+                                  [item.id]: e.target.value,
+                                }))
+                              }
+                              aria-label={`Quantidade de dias para liberar acesso de ${item.nome}`}
+                              className="h-8 w-20 text-xs"
+                              disabled={isBusy}
+                            />
+                            <span className="text-xs text-slate-500">dias</span>
+                            <Button
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() => void handleLiberarDias(item)}
+                              className="h-8 px-3 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <CalendarPlus className="h-3.5 w-3.5" />
+                              )}
+                              Liberar acesso
+                            </Button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-semibold text-slate-700">
+                              Desconto próxima fatura:
+                            </span>
+                            <Input
+                              type="number"
+                              min={0}
+                              max={99}
+                              step="1"
+                              placeholder="Ex.: 20"
+                              value={discountInputValue}
+                              onChange={(e) =>
+                                setDiscountPctById((prev) => ({
+                                  ...prev,
+                                  [item.id]: e.target.value,
+                                }))
+                              }
+                              aria-label={`Desconto percentual para próxima fatura de ${item.nome}`}
+                              className="h-8 w-20 text-xs"
+                              disabled={isBusy}
+                            />
+                            <span className="text-xs text-slate-500">
+                              %{previewDiscountPrice !== null ? ` (${formatCurrency(previewDiscountPrice)})` : ''}
+                            </span>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={isBusy}
+                              onClick={() => void handleDefinirDesconto(item)}
+                              className="h-8 px-3 text-xs border-blue-200 text-blue-800 hover:bg-blue-50"
+                            >
+                              <Percent className="h-3 w-3" />
+                              Aplicar desconto
+                            </Button>
+                            {access.discountPercent > 0 && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={isBusy}
+                                onClick={() => void handleDefinirDesconto(item, 0)}
+                                className="h-8 px-2 text-xs text-slate-500 hover:text-rose-700"
+                              >
+                                Remover
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )
                 })}
@@ -1168,6 +1504,131 @@ export function AdminPage() {
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL HISTÓRICO COMPLETO POR CONTA (EXCLUSIVO SUPER ADMIN) */}
+      {historyModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-[2px]">
+          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-gradient-to-r from-blue-950 to-blue-700 px-6 py-4 text-white">
+              <div className="min-w-0">
+                <h3 className="font-display text-base font-bold truncate">
+                  Histórico da Conta{historyAccount ? ` — ${historyAccount.nome}` : ''}
+                </h3>
+                {historyAccount && (
+                  <p className="text-xs text-blue-100 truncate">{historyAccount.email}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryModalOpen(false)}
+                className="rounded-lg p-1 text-blue-100 hover:bg-white/15 cursor-pointer"
+                aria-label="Fechar histórico"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6 space-y-5">
+              {historyLoading ? (
+                <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+                  <Loader2 className="h-4 w-4 animate-spin text-blue-700" />
+                  Carregando histórico completo...
+                </div>
+              ) : (
+                <>
+                  {historyAccount && (
+                    <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-xs sm:grid-cols-3">
+                      <div>
+                        <p className="text-slate-500 font-semibold uppercase text-[10px]">
+                          Cadastro
+                        </p>
+                        <p className="mt-0.5 font-bold text-slate-900">
+                          {formatShortDatePtBr(historyAccount.created_at)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-slate-500 font-semibold uppercase text-[10px]">
+                          Fim do teste (trial_ends_at)
+                        </p>
+                        <p className="mt-0.5 font-bold text-slate-900">
+                          {historyAccount.trial_ends_at
+                            ? formatShortDatePtBr(historyAccount.trial_ends_at)
+                            : '—'}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-slate-500 font-semibold uppercase text-[10px]">
+                          Pago até (paid_until)
+                        </p>
+                        <p className="mt-0.5 font-bold text-emerald-700">
+                          {historyAccount.paid_until
+                            ? formatShortDatePtBr(historyAccount.paid_until)
+                            : 'Ainda não pagou'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {historyEvents.length === 0 ? (
+                    <p className="py-8 text-center text-sm text-slate-500">
+                      Nenhum evento registrado ainda para esta conta.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200">
+                      {historyEvents.map((ev) => {
+                        const meta = eventoTipoMeta[ev.tipo] ?? { label: ev.tipo, tone: 'slate' as const }
+                        return (
+                          <div key={ev.id} className="p-3.5 space-y-1 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Badge tone={meta.tone}>{meta.label}</Badge>
+                                {ev.valor !== null && Number(ev.valor) > 0 && (
+                                  <span className="font-bold text-emerald-700">
+                                    {formatCurrency(Number(ev.valor))}
+                                  </span>
+                                )}
+                                {ev.forma_pagamento && (
+                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600">
+                                    {ev.forma_pagamento}
+                                  </span>
+                                )}
+                                {ev.dias_adicionados !== null && ev.dias_adicionados > 0 && (
+                                  <span className="font-semibold text-blue-800">
+                                    +{ev.dias_adicionados} dias
+                                  </span>
+                                )}
+                                {ev.desconto_percent !== null && Number(ev.desconto_percent) > 0 && (
+                                  <span className="font-semibold text-emerald-700">
+                                    {Number(ev.desconto_percent)}% OFF
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] text-slate-500">
+                                {formatShortDatePtBr(ev.created_at)} às{' '}
+                                {formatTimePtBr(ev.created_at)}
+                              </span>
+                            </div>
+                            <p className="text-slate-700">{ev.descricao}</p>
+                            {ev.ator_email && (
+                              <p className="text-[11px] text-slate-400">Por: {ev.ator_email}</p>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="border-t border-slate-100 bg-slate-50 px-6 py-3.5 flex justify-end">
+              <Button type="button" variant="outline" onClick={() => setHistoryModalOpen(false)}>
+                Fechar
+              </Button>
+            </div>
           </div>
         </div>
       )}

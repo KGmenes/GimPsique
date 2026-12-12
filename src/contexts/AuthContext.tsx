@@ -157,6 +157,7 @@ async function fetchOrCreatePsicologo(
   const trialEnd = new Date()
   trialEnd.setDate(trialEnd.getDate() + SITE_CONFIG.trialDays)
   const trialAteIso = trialEnd.toISOString().slice(0, 10)
+  const trialEndsAtIso = trialEnd.toISOString()
 
   const { data: inserted, error: insertError } = await neon
     .from('psicologos')
@@ -166,8 +167,12 @@ async function fetchOrCreatePsicologo(
       email: authUser.email,
       crp,
       abordagem,
+      status_conta: 'ativo',
       status_assinatura: 'trial',
+      plano_nome: SITE_CONFIG.planName,
+      valor_mensalidade: SITE_CONFIG.planPriceBrl,
       trial_ate: trialAteIso,
+      trial_ends_at: trialEndsAtIso,
     })
     .select('*')
     .single()

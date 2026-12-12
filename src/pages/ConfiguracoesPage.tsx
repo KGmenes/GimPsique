@@ -1,12 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   Award,
   Building2,
+  CreditCard,
   Download,
   FileText,
   Loader2,
+  RefreshCw,
   Save,
   ShieldCheck,
+  Sparkles,
   Stethoscope,
 } from 'lucide-react'
 import {
@@ -15,16 +19,22 @@ import {
 } from '@/components/legal/LegalDocumentModal'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
 import { confirmPrivacyDocumentExport } from '@/lib/printDocuments'
 import {
+  criarCheckoutAssinaturaAsaas,
+  evaluateSubscriptionAccess,
+} from '@/lib/subscriptionAccess'
+import {
   formatCrp,
+  formatCurrency,
   formatMonetaryInputBr,
   formatPhoneBr,
+  formatShortDatePtBr,
   getTodaySaoPauloIso,
   MAX_SESSION_VALUE,
   validateMonetaryValue,
@@ -34,6 +44,8 @@ import { ABORDAGENS_TERAPEUTICAS } from '@/types/database'
 export function ConfiguracoesPage() {
   const { psicologo, user, refreshProfile } = useAuth()
   const { privacyMode } = usePrivacy()
+  const [searchParams] = useSearchParams()
+  const returnedFromCheckout = searchParams.get('checkout') === 'enviado'
 
   const [nome, setNome] = useState('')
   const [crp, setCrp] = useState('')
@@ -48,9 +60,39 @@ export function ConfiguracoesPage() {
 
   const [saving, setSaving] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [startingCheckout, setStartingCheckout] = useState(false)
+  const [checkingSub, setCheckingSub] = useState(false)
   const [legalModal, setLegalModal] = useState<LegalDocKind | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+
+  const subscriptionAccess = evaluateSubscriptionAccess(psicologo, user?.email)
+
+  async function handleIniciarAssinatura() {
+    if (startingCheckout) return
+    setStartingCheckout(true)
+    setError(null)
+    try {
+      const res = await criarCheckoutAssinaturaAsaas()
+      window.location.href = res.checkoutUrl
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Não foi possível abrir o checkout no Asaas agora.',
+      )
+      setStartingCheckout(false)
+    }
+  }
+
+  async function handleVerificarAssinatura() {
+    setCheckingSub(true)
+    setError(null)
+    try {
+      await refreshProfile()
+      setSuccess('Status da assinatura atualizado.')
+    } finally {
+      setCheckingSub(false)
+    }
+  }
 
   useEffect(() => {
     if (!psicologo) return
@@ -232,6 +274,138 @@ export function ConfiguracoesPage() {
         <Alert tone="error" title="Não foi possível salvar">
           {error}
         </Alert>
+      )}
+
+      {returnedFromCheckout && (
+        <Alert tone="info" title="Pagamento enviado ao Asaas">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Assim que o Asaas confirmar seu pagamento, o acesso pago será estendido
+              automaticamente por 30 dias (sem necessidade de enviar comprovante).
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void handleVerificarAssinatura()}
+              disabled={checkingSub}
+              className="bg-white"
+            >
+              {checkingSub ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              Verificar agora
+            </Button>
+          </div>
+        </Alert>
+      )}
+
+      {/* Estado da Conta e Assinatura Asaas */}
+      {subscriptionAccess.state !== 'owner_or_staff' && (
+        <Card className="border-blue-200/80 bg-gradient-to-br from-white via-white to-blue-50/40">
+          <CardHeader className="border-b border-slate-100 pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+                  <CreditCard className="h-5 w-5 text-blue-700" />
+                  Assinatura GimPsique
+                </CardTitle>
+                <CardDescription>
+                  Status da sua conta, renovação mensal segura via Asaas (Pix, cartão ou boleto)
+                </CardDescription>
+              </div>
+              <Badge
+                tone={
+                  subscriptionAccess.state === 'active_paid'
+                    ? 'emerald'
+                    : subscriptionAccess.state === 'active_trial'
+                      ? 'blue'
+                      : 'amber'
+                }
+              >
+                {subscriptionAccess.state === 'active_paid'
+                  ? 'Assinatura ativa'
+                  : subscriptionAccess.state === 'active_trial'
+                    ? 'Período de teste'
+                    : 'Tolerância'}
+              </Badge>
+            </div>
+          </CardHeader>
+
+          <CardContent className="pt-5 space-y-4">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <p className="font-display text-lg font-bold text-slate-900">
+                  {subscriptionAccess.state === 'active_paid' && subscriptionAccess.paidUntil
+                    ? `Assinatura ativa até ${formatShortDatePtBr(subscriptionAccess.paidUntil)}`
+                    : subscriptionAccess.state === 'active_paid'
+                      ? 'Assinatura ativa (conta isenta)'
+                      : subscriptionAccess.state === 'active_trial' &&
+                          subscriptionAccess.trialEndsAt
+                        ? `Teste grátis até ${formatShortDatePtBr(subscriptionAccess.trialEndsAt)}`
+                        : subscriptionAccess.graceUntil
+                          ? `Período vencido — tolerância até ${formatShortDatePtBr(
+                              subscriptionAccess.graceUntil,
+                            )}`
+                          : 'Período de teste grátis'}
+                </p>
+                <p className="text-xs text-slate-600">
+                  {subscriptionAccess.discountPercent > 0 ? (
+                    <>
+                      Valor normal {formatCurrency(subscriptionAccess.basePrice)}/mês •{' '}
+                      <strong className="text-emerald-700">
+                        Próxima fatura com {subscriptionAccess.discountPercent}% de desconto:{' '}
+                        {formatCurrency(subscriptionAccess.finalPrice)}
+                      </strong>
+                    </>
+                  ) : (
+                    <>
+                      Plano mensal: <strong>{formatCurrency(subscriptionAccess.basePrice)}/mês</strong>{' '}
+                      • Pagamento hospedado no Asaas (o GimPsique nunca guarda dados de cartão).
+                    </>
+                  )}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  onClick={() => void handleIniciarAssinatura()}
+                  disabled={startingCheckout}
+                >
+                  {startingCheckout ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Abrindo Asaas...
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="h-4 w-4" />
+                      {subscriptionAccess.state === 'active_paid'
+                        ? 'Renovar / Estender (+30 dias)'
+                        : 'Assinar agora'}
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+
+            {subscriptionAccess.discountPercent > 0 && (
+              <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/75 px-4 py-3 text-xs text-emerald-950">
+                <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                <span>
+                  <strong>Desconto ativo na sua próxima fatura:</strong>{' '}
+                  {subscriptionAccess.discountPercent}% OFF aplicado automaticamente no checkout do
+                  Asaas ({formatCurrency(subscriptionAccess.finalPrice)} nesta cobrança). Após o
+                  pagamento, as mensalidades seguintes voltam ao preço cheio de{' '}
+                  {formatCurrency(subscriptionAccess.basePrice)}/mês.
+                </span>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       <Card>

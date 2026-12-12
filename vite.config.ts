@@ -9,6 +9,8 @@ import {
 import { executarSuporteThami } from './api/suporte-thami'
 import { executarAdminAction } from './api/admin'
 import { executarAuthSecurityAction } from './api/auth-security'
+import { executarCriarCheckoutAsaas } from './api/assinatura-checkout'
+import { executarAsaasWebhook } from './api/asaas-webhook'
 
 const MAX_BODY_BYTES = 32 * 1024
 
@@ -91,6 +93,10 @@ function localApiPlugin(
   neonAuthUrl: string,
   neonDataApiUrl: string,
   databaseUrl: string,
+  asaasApiKey: string,
+  asaasWebhookToken: string,
+  asaasEnv: string,
+  appUrl: string,
 ): Plugin {
   return {
     name: 'gimpsique-local-api',
@@ -219,6 +225,84 @@ function localApiPlugin(
           res.end(JSON.stringify({ error: 'Corpo JSON inválido ou erro interno na API local.' }))
         }
       })
+
+      server.middlewares.use('/api/assinatura-checkout', async (req, res, next) => {
+        if (req.url && req.url !== '/' && !req.url.startsWith('/?')) {
+          next()
+          return
+        }
+        res.setHeader('Cache-Control', 'no-store, max-age=0')
+        res.setHeader('Pragma', 'no-cache')
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        if (req.method === 'OPTIONS') {
+          res.statusCode = 204
+          res.end()
+          return
+        }
+        if (req.method !== 'POST') {
+          res.statusCode = 405
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Método não permitido. Use POST.' }))
+          return
+        }
+        try {
+          const result = await executarCriarCheckoutAsaas({
+            authHeader: req.headers.authorization,
+            originHeader: req.headers.origin,
+            databaseUrl,
+            neonDataApiUrl,
+            asaasApiKey,
+            asaasEnv,
+            appUrl,
+          })
+          res.statusCode = result.status
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify(result.payload))
+        } catch (err) {
+          console.error('[GimPsique dev middleware /api/assinatura-checkout]', err)
+          res.statusCode = 500
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Erro interno na API local de checkout.' }))
+        }
+      })
+
+      server.middlewares.use('/api/asaas-webhook', async (req, res, next) => {
+        if (req.url && req.url !== '/' && !req.url.startsWith('/?')) {
+          next()
+          return
+        }
+        res.setHeader('Cache-Control', 'no-store, max-age=0')
+        res.setHeader('Pragma', 'no-cache')
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        if (req.method !== 'POST') {
+          res.statusCode = 405
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Método não permitido. Use POST.' }))
+          return
+        }
+        try {
+          const chunks: Buffer[] = []
+          for await (const chunk of req) {
+            chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer))
+          }
+          const raw = Buffer.concat(chunks).toString('utf8').trim()
+          const body = raw ? (JSON.parse(raw) as unknown) : null
+          const result = await executarAsaasWebhook({
+            body,
+            headers: req.headers,
+            databaseUrl,
+            webhookToken: asaasWebhookToken,
+          })
+          res.statusCode = result.status
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify(result.payload))
+        } catch (err) {
+          console.error('[GimPsique dev middleware /api/asaas-webhook]', err)
+          res.statusCode = 400
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Corpo JSON inválido no webhook local.' }))
+        }
+      })
     },
   }
 }
@@ -229,12 +313,25 @@ export default defineConfig(({ mode }) => {
   const neonAuthUrl = env.VITE_NEON_AUTH_URL ?? process.env.VITE_NEON_AUTH_URL ?? ''
   const neonDataApiUrl = env.VITE_NEON_DATA_API_URL ?? process.env.VITE_NEON_DATA_API_URL ?? ''
   const databaseUrl = env.DATABASE_URL ?? process.env.DATABASE_URL ?? ''
+  const asaasApiKey = env.ASAAS_API_KEY ?? process.env.ASAAS_API_KEY ?? ''
+  const asaasWebhookToken = env.ASAAS_WEBHOOK_TOKEN ?? process.env.ASAAS_WEBHOOK_TOKEN ?? ''
+  const asaasEnv = env.ASAAS_ENV ?? process.env.ASAAS_ENV ?? 'production'
+  const appUrl = env.APP_URL ?? process.env.APP_URL ?? 'https://gim-psique.vercel.app'
 
   return {
     plugins: [
       react(),
       tailwindcss(),
-      localApiPlugin(geminiApiKey, neonAuthUrl, neonDataApiUrl, databaseUrl),
+      localApiPlugin(
+        geminiApiKey,
+        neonAuthUrl,
+        neonDataApiUrl,
+        databaseUrl,
+        asaasApiKey,
+        asaasWebhookToken,
+        asaasEnv,
+        appUrl,
+      ),
     ],
     resolve: {
       alias: {

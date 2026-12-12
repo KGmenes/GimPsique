@@ -1,5 +1,10 @@
 import { getAuthBearerToken } from '@/lib/neon'
-import type { PermissoesColaborador, StatusConta, UserRole } from '@/types/database'
+import type {
+  AssinaturaEvento,
+  PermissoesColaborador,
+  StatusConta,
+  UserRole,
+} from '@/types/database'
 
 export interface AdminActorInfo {
   id: string
@@ -39,6 +44,10 @@ export interface AdminPsicologoRow {
   dia_vencimento: number | null
   status_assinatura: StatusAssinatura | null
   trial_ate: string | null
+  trial_ends_at: string | null
+  paid_until: string | null
+  desconto_proxima_fatura_percent: number | string | null
+  asaas_customer_id: string | null
   created_at: string
   total_pacientes: number
   total_sessoes: number
@@ -267,5 +276,54 @@ export function excluirCobrancaAssinatura(cobrancaId: string) {
   return callAdminApi<{ ok: true }>({
     acao: 'excluir_cobranca_assinatura',
     cobrancaId,
+  })
+}
+
+export function liberarAcessoDias(params: {
+  targetId: string
+  dias: number
+  motivo?: string
+}) {
+  return callAdminApi<{ ok: true; paid_until: string | null; dias: number }>({
+    acao: 'liberar_acesso_dias',
+    ...params,
+  })
+}
+
+export function definirDescontoProximaFatura(params: {
+  targetId: string
+  desconto_percent: number
+  motivo?: string
+}) {
+  return callAdminApi<{
+    ok: true
+    desconto_percent: number
+    valor_com_desconto: number
+  }>({
+    acao: 'definir_desconto_proxima_fatura',
+    ...params,
+  })
+}
+
+export function listarHistoricoConta(targetId: string) {
+  return callAdminApi<{
+    ok: true
+    conta: {
+      id: string
+      nome: string
+      email: string
+      status_conta: StatusConta
+      status_assinatura: StatusAssinatura | null
+      valor_mensalidade: number | string | null
+      trial_ends_at: string | null
+      trial_ate: string | null
+      paid_until: string | null
+      desconto_proxima_fatura_percent: number | string | null
+      created_at: string
+    }
+    eventos: AssinaturaEvento[]
+  }>({
+    acao: 'listar_historico_conta',
+    targetId,
   })
 }

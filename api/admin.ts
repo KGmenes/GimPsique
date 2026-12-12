@@ -277,13 +277,17 @@ export async function executarAdminAction(params: {
            p.dia_vencimento,
            p.status_assinatura,
            p.trial_ate,
+           p.trial_ends_at,
+           p.paid_until,
+           p.desconto_proxima_fatura_percent,
+           p.asaas_customer_id,
            p.created_at,
            (SELECT count(*)::int FROM public.pacientes pac WHERE pac.psicologo_id = p.id) AS total_pacientes,
            (SELECT count(*)::int FROM public.sessoes ses WHERE ses.psicologo_id = p.id) AS total_sessoes
          FROM public.psicologos p
          WHERE p.role = 'psicologo'
          ORDER BY
-           CASE p.status_conta WHEN 'pendente' THEN 0 WHEN 'ativo' THEN 1 ELSE 2 END,
+           CASE p.status_conta WHEN 'bloqueado' THEN 2 WHEN 'pendente' THEN 0 ELSE 1 END,
            p.created_at DESC`,
       )
 
@@ -297,6 +301,10 @@ export async function executarAdminAction(params: {
             dia_vencimento: null,
             status_assinatura: null,
             trial_ate: null,
+            trial_ends_at: null,
+            paid_until: null,
+            desconto_proxima_fatura_percent: null,
+            asaas_customer_id: null,
           }))
 
       let colaboradores: unknown[] = []
@@ -429,18 +437,38 @@ export async function executarAdminAction(params: {
         )
 
         if (novoStatus === 'bloqueado') {
-          await client.query(
-            `UPDATE neon_auth."user" SET banned = true, "banReason" = $1, "updatedAt" = now() WHERE id = $2::uuid`,
-            [motivo || 'Conta suspensa pelo administrador do GimPsique.', target.auth_user_id],
-          )
           await client.query(`DELETE FROM neon_auth.session WHERE "userId" = $1::uuid`, [
             target.auth_user_id,
           ])
+          await client.query(
+            `INSERT INTO public.assinatura_eventos (psicologo_id, tipo, descricao, ator_email, metadata)
+             VALUES ($1, 'bloqueio_manual', $2, $3, $4::jsonb)`,
+            [
+              target.id,
+              motivo ? `Acesso bloqueado manualmente (${motivo})` : 'Acesso bloqueado manualmente pelo administrador',
+              actor.email,
+              JSON.stringify({ motivo }),
+            ],
+          )
         } else {
           await client.query(
             `UPDATE neon_auth."user" SET banned = false, "banReason" = NULL, "updatedAt" = now() WHERE id = $1::uuid`,
             [target.auth_user_id],
           )
+          if (target.status_conta === 'bloqueado' && novoStatus === 'ativo') {
+            await client.query(
+              `INSERT INTO public.assinatura_eventos (psicologo_id, tipo, descricao, ator_email, metadata)
+               VALUES ($1, 'desbloqueio_manual', $2, $3, $4::jsonb)`,
+              [
+                target.id,
+                motivo
+                  ? `Acesso desbloqueado manualmente (${motivo})`
+                  : 'Acesso desbloqueado manualmente pelo administrador',
+                actor.email,
+                JSON.stringify({ motivo }),
+              ],
+            )
+          }
         }
 
         await logAudit(
@@ -1677,6 +1705,254 @@ export async function executarAdminAction(params: {
         { cobranca_id: rows[0].id, competencia: rows[0].competencia },
       )
       return { status: 200, payload: { ok: true } }
+    }
+
+    // ------------------------------------------------------------------------
+    // 14. LIBERAR ACESSO MANUAL POR X DIAS (EXCLUSIVO SUPER ADMIN)
+    //     Soma a partir de hoje ou do paid_until atual, o que for maior — nunca encurta.
+    // ------------------------------------------------------------------------
+    if (acao === 'liberar_acesso_dias') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Somente o administrador principal pode liberar dias de acesso.' },
+        }
+      }
+
+      const targetId = asTrimmed(reqData.targetId, 80)
+      const dias = Math.floor(Number(reqData.dias))
+      const motivo = asTrimmed(reqData.motivo, 300)
+
+      if (!targetId || !Number.isFinite(dias) || dias < 1 || dias > 3650) {
+        return {
+          status: 400,
+          payload: { error: 'Informe uma quantidade válida de dias (entre 1 e 3650).' },
+        }
+      }
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        const targetRes = await client.query<{
+          id: string
+          auth_user_id: string
+          nome: string
+          email: string
+          role: string
+          paid_until: string | null
+        }>(
+          `SELECT id, auth_user_id, nome, email, role, paid_until
+           FROM public.psicologos
+           WHERE id = $1 AND role = 'psicologo'
+           FOR UPDATE`,
+          [targetId],
+        )
+        const target = targetRes.rows[0]
+        if (!target) {
+          await client.query('ROLLBACK')
+          return { status: 404, payload: { error: 'Conta de psicólogo não encontrada.' } }
+        }
+
+        const updateRes = await client.query<{ paid_until: string }>(
+          `UPDATE public.psicologos
+           SET
+             paid_until = GREATEST(COALESCE(paid_until, NOW()), NOW()) + ($2::text || ' days')::interval,
+             status_conta = 'ativo',
+             status_assinatura = 'ativa',
+             updated_at = NOW()
+           WHERE id = $1
+           RETURNING paid_until`,
+          [target.id, dias],
+        )
+        const newPaidUntil = updateRes.rows[0]?.paid_until ?? null
+
+        await client.query(
+          `UPDATE neon_auth."user" SET banned = false, "banReason" = NULL, "updatedAt" = now() WHERE id = $1::uuid`,
+          [target.auth_user_id],
+        )
+
+        await client.query(
+          `INSERT INTO public.assinatura_eventos
+             (psicologo_id, tipo, descricao, dias_adicionados, ator_email, metadata)
+           VALUES ($1, 'liberacao_manual', $2, $3, $4, $5::jsonb)`,
+          [
+            target.id,
+            motivo
+              ? `Liberação manual de +${dias} dia(s) (${motivo})`
+              : `Liberação manual de +${dias} dia(s) pelo administrador`,
+            dias,
+            actor.email,
+            JSON.stringify({
+              paid_until_anterior: target.paid_until,
+              paid_until_novo: newPaidUntil,
+              motivo,
+            }),
+          ],
+        )
+
+        await logAudit(
+          client,
+          actor,
+          'liberar_acesso_dias',
+          { id: target.id, email: target.email },
+          {
+            dias,
+            paid_until_anterior: target.paid_until,
+            paid_until_novo: newPaidUntil,
+            motivo,
+          },
+        )
+
+        await client.query('COMMIT')
+        return {
+          status: 200,
+          payload: { ok: true, paid_until: newPaidUntil, dias },
+        }
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined)
+        throw err
+      } finally {
+        client.release()
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 15. DEFINIR DESCONTO (%) NA PRÓXIMA FATURA (EXCLUSIVO SUPER ADMIN)
+    //     Vale somente para a próxima cobrança do Asaas; consumido ao pagar.
+    // ------------------------------------------------------------------------
+    if (acao === 'definir_desconto_proxima_fatura') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Somente o administrador principal pode conceder descontos.' },
+        }
+      }
+
+      const targetId = asTrimmed(reqData.targetId, 80)
+      const descontoRaw = Number(reqData.desconto_percent)
+      const motivo = asTrimmed(reqData.motivo, 300)
+
+      if (!targetId || !Number.isFinite(descontoRaw) || descontoRaw < 0 || descontoRaw > 99) {
+        return {
+          status: 400,
+          payload: { error: 'Informe uma porcentagem de desconto válida entre 0% e 99%.' },
+        }
+      }
+      const desconto = Math.round(descontoRaw * 100) / 100
+
+      const { rows: targetRows } = await pool.query<{
+        id: string
+        email: string
+        valor_mensalidade: string | number
+        desconto_proxima_fatura_percent: string | number
+      }>(
+        `SELECT id, email, valor_mensalidade, desconto_proxima_fatura_percent
+         FROM public.psicologos
+         WHERE id = $1 AND role = 'psicologo'`,
+        [targetId],
+      )
+      const target = targetRows[0]
+      if (!target) {
+        return { status: 404, payload: { error: 'Conta de psicólogo não encontrada.' } }
+      }
+
+      const valorBase = Number(target.valor_mensalidade ?? 49) || 49
+      const valorComDesconto = Math.max(5, Math.round(valorBase * (1 - desconto / 100) * 100) / 100)
+
+      await pool.query(
+        `UPDATE public.psicologos
+         SET desconto_proxima_fatura_percent = $1, updated_at = NOW()
+         WHERE id = $2`,
+        [desconto, target.id],
+      )
+
+      await pool.query(
+        `INSERT INTO public.assinatura_eventos
+           (psicologo_id, tipo, descricao, desconto_percent, valor, ator_email, metadata)
+         VALUES ($1, 'desconto_concedido', $2, $3, $4, $5, $6::jsonb)`,
+        [
+          target.id,
+          desconto > 0
+            ? `Desconto de ${desconto}% concedido para a próxima fatura (valor: R$ ${valorComDesconto
+                .toFixed(2)
+                .replace('.', ',')})${motivo ? ` — ${motivo}` : ''}`
+            : `Desconto da próxima fatura removido (volta ao preço cheio R$ ${valorBase
+                .toFixed(2)
+                .replace('.', ',')})`,
+          desconto,
+          valorComDesconto,
+          actor.email,
+          JSON.stringify({ motivo, valor_base: valorBase }),
+        ],
+      )
+
+      await logAudit(
+        pool,
+        actor,
+        'definir_desconto_proxima_fatura',
+        { id: target.id, email: target.email },
+        {
+          desconto_anterior: Number(target.desconto_proxima_fatura_percent ?? 0),
+          desconto_novo: desconto,
+          valor_com_desconto: valorComDesconto,
+          motivo,
+        },
+      )
+
+      return {
+        status: 200,
+        payload: { ok: true, desconto_percent: desconto, valor_com_desconto: valorComDesconto },
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 16. LISTAR HISTÓRICO COMPLETO DE UMA CONTA (EXCLUSIVO SUPER ADMIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'listar_historico_conta') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Somente o administrador principal pode ver o histórico completo da conta.' },
+        }
+      }
+
+      const targetId = asTrimmed(reqData.targetId, 80)
+      if (!targetId) {
+        return { status: 400, payload: { error: 'Informe a conta desejada.' } }
+      }
+
+      const [profRes, eventosRes] = await Promise.all([
+        pool.query(
+          `SELECT id, nome, email, status_conta, status_assinatura, valor_mensalidade,
+                  trial_ends_at, trial_ate, paid_until, desconto_proxima_fatura_percent, created_at
+           FROM public.psicologos
+           WHERE id = $1 AND role = 'psicologo'
+           LIMIT 1`,
+          [targetId],
+        ),
+        pool.query(
+          `SELECT id, tipo, descricao, valor, forma_pagamento, dias_adicionados,
+                  desconto_percent, ator_email, created_at
+           FROM public.assinatura_eventos
+           WHERE psicologo_id = $1
+           ORDER BY created_at DESC
+           LIMIT 100`,
+          [targetId],
+        ),
+      ])
+
+      if (profRes.rows.length === 0) {
+        return { status: 404, payload: { error: 'Conta não encontrada.' } }
+      }
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          conta: profRes.rows[0],
+          eventos: eventosRes.rows,
+        },
+      }
     }
 
     return { status: 400, payload: { error: `Ação administrativa inválida: ${acao}` } }
