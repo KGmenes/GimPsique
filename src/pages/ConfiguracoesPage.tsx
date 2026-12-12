@@ -18,7 +18,8 @@ export function ConfiguracoesPage() {
   const [telefone, setTelefone] = useState('')
   const [clinicaNome, setClinicaNome] = useState('')
   const [cidadeUf, setCidadeUf] = useState('')
-  const [valorPadrao, setValorPadrao] = useState('180')
+  const [valorPadrao, setValorPadrao] = useState('')
+  const [aplicarValorAosPacientes, setAplicarValorAosPacientes] = useState(true)
   const [duracaoPadrao, setDuracaoPadrao] = useState('50')
   const [bioAssinatura, setBioAssinatura] = useState('')
 
@@ -37,7 +38,7 @@ export function ConfiguracoesPage() {
     setValorPadrao(
       psicologo.valor_sessao_padrao !== null && psicologo.valor_sessao_padrao !== undefined
         ? String(psicologo.valor_sessao_padrao)
-        : '180',
+        : '',
     )
     setDuracaoPadrao(String(psicologo.duracao_sessao_padrao ?? 50))
     setBioAssinatura(psicologo.bio_assinatura ?? '')
@@ -54,8 +55,22 @@ export function ConfiguracoesPage() {
       return
     }
 
-    const parsedValor = Number.parseFloat(valorPadrao.replace(',', '.'))
+    const valorTrimmed = valorPadrao.trim()
+    let valorParaSalvar: number | null = null
+    if (valorTrimmed !== '') {
+      const parsed = Number.parseFloat(valorTrimmed.replace(',', '.'))
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        setError('Informe um valor padrão da sessão válido (ou deixe em branco).')
+        return
+      }
+      valorParaSalvar = parsed
+    }
+
     const parsedDuracao = Math.min(240, Math.max(15, Number.parseInt(duracaoPadrao, 10) || 50))
+    const valorAnterior =
+      psicologo.valor_sessao_padrao !== null && psicologo.valor_sessao_padrao !== undefined
+        ? Number(psicologo.valor_sessao_padrao)
+        : null
 
     setSaving(true)
     try {
@@ -68,13 +83,26 @@ export function ConfiguracoesPage() {
           telefone: telefone.trim() || null,
           clinica_nome: clinicaNome.trim() || null,
           cidade_uf: cidadeUf.trim() || null,
-          valor_sessao_padrao: Number.isFinite(parsedValor) ? parsedValor : 180,
+          valor_sessao_padrao: valorParaSalvar,
           duracao_sessao_padrao: parsedDuracao,
           bio_assinatura: bioAssinatura.trim() || null,
         })
         .eq('id', psicologo.id)
 
       if (updateErr) throw new Error(updateErr.message)
+
+      if (
+        aplicarValorAosPacientes &&
+        valorAnterior !== null &&
+        valorParaSalvar !== valorAnterior
+      ) {
+        // Pacientes que estavam usando exatamente o valor padrão anterior passam a herdar o novo padrão
+        await neon
+          .from('pacientes')
+          .update({ valor_sessao: null })
+          .eq('psicologo_id', psicologo.id)
+          .eq('valor_sessao', valorAnterior)
+      }
 
       await refreshProfile()
       setSuccess(
@@ -214,10 +242,14 @@ export function ConfiguracoesPage() {
                 type="number"
                 step="0.01"
                 min="0"
+                placeholder="Ex.: 150,00"
                 value={valorPadrao}
                 onChange={(e) => setValorPadrao(e.target.value)}
                 disabled={saving}
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Preenchido automaticamente ao agendar novas sessões (opcional).
+              </p>
             </div>
 
             <div>
@@ -234,6 +266,25 @@ export function ConfiguracoesPage() {
               />
             </div>
           </div>
+
+          {psicologo?.valor_sessao_padrao !== null &&
+            psicologo?.valor_sessao_padrao !== undefined &&
+            valorPadrao.trim() !== String(psicologo.valor_sessao_padrao) && (
+              <label className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/50 px-3.5 py-2.5 text-xs text-blue-950 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={aplicarValorAosPacientes}
+                  onChange={(e) => setAplicarValorAosPacientes(e.target.checked)}
+                  disabled={saving}
+                  className="mt-0.5 h-4 w-4 rounded border-blue-300 text-blue-700 focus:ring-blue-600"
+                />
+                <span>
+                  Aplicar o novo valor padrão também aos pacientes que ainda estavam com o padrão
+                  anterior (R$ {Number(psicologo.valor_sessao_padrao).toFixed(2).replace('.', ',')}).
+                  Pacientes com valor diferenciado não são alterados.
+                </span>
+              </label>
+            )}
 
           <div>
             <Label htmlFor="cfg-bio">Texto de assinatura / rodapé para documentos PDF</Label>

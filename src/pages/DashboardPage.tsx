@@ -41,6 +41,10 @@ import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
 import {
+  shouldCountSessionAsPending,
+  shouldCountSessionAsRecebido,
+} from '@/lib/sessionBilling'
+import {
   buildWhatsAppUrl,
   cn,
   formatCurrency,
@@ -103,29 +107,58 @@ function isSameDay(a: Date, b: Date): boolean {
 
 function DashboardSkeleton() {
   return (
-    <div className="space-y-6 animate-pulse">
-      <div className="h-32 rounded-3xl bg-blue-100/70" />
+    <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Carregando dados do dashboard">
+      <div className="h-32 rounded-3xl bg-blue-100/80 p-6 sm:p-7 flex flex-col justify-between">
+        <div className="h-3 w-40 rounded-full bg-blue-200/80" />
+        <div className="h-7 w-64 rounded-xl bg-blue-200/80" />
+        <div className="flex gap-2">
+          <div className="h-5 w-24 rounded-full bg-blue-200/70" />
+          <div className="h-5 w-36 rounded-full bg-blue-200/70" />
+        </div>
+      </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[1, 2, 3, 4].map((item) => (
-          <div key={item} className="h-32 rounded-2xl border border-slate-200 bg-white p-5" />
+          <div
+            key={item}
+            className="h-32 rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between"
+          >
+            <div className="flex items-start justify-between">
+              <div className="space-y-2.5">
+                <div className="h-3 w-28 rounded-full bg-slate-200" />
+                <div className="h-8 w-20 rounded-lg bg-slate-200/90" />
+              </div>
+              <div className="h-11 w-11 rounded-2xl bg-slate-100" />
+            </div>
+            <div className="h-3 w-36 rounded-full bg-slate-100" />
+          </div>
         ))}
       </div>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="h-80 rounded-2xl border border-slate-200 bg-white lg:col-span-2" />
-        <div className="h-80 rounded-2xl border border-slate-200 bg-white" />
+        <div className="h-80 rounded-2xl border border-slate-200 bg-white p-5 space-y-3 lg:col-span-2">
+          <div className="h-5 w-44 rounded-lg bg-slate-200" />
+          <div className="h-16 rounded-xl bg-slate-100" />
+          <div className="h-16 rounded-xl bg-slate-100" />
+          <div className="h-16 rounded-xl bg-slate-100" />
+        </div>
+        <div className="h-80 rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+          <div className="h-5 w-40 rounded-lg bg-slate-200" />
+          <div className="h-14 rounded-xl bg-slate-100" />
+          <div className="h-14 rounded-xl bg-slate-100" />
+        </div>
       </div>
     </div>
   )
 }
 
 export function DashboardPage() {
-  const { user, psicologo } = useAuth()
+  const { user, psicologo, loading: authLoading } = useAuth()
   const { privacyMode } = usePrivacy()
 
   const [pacientes, setPacientes] = useState<Paciente[]>([])
   const [sessoes, setSessoes] = useState<Sessao[]>([])
   const [transacoes, setTransacoes] = useState<TransacaoFinanceira[]>([])
   const [loading, setLoading] = useState(true)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [chartMetric, setChartMetric] = useState<'sessoes' | 'receita'>('sessoes')
@@ -155,6 +188,7 @@ export function DashboardPage() {
       setPacientes((pacientesRes.data as Paciente[] | null) ?? [])
       setSessoes((sessoesRes.data as Sessao[] | null) ?? [])
       setTransacoes((transacoesRes.data as TransacaoFinanceira[] | null) ?? [])
+      setHasLoadedOnce(true)
     } catch (err) {
       const msg =
         err instanceof Error
@@ -168,8 +202,9 @@ export function DashboardPage() {
   }, [])
 
   useEffect(() => {
+    if (authLoading || (user && !psicologo)) return
     void loadDashboardData(false)
-  }, [loadDashboardData])
+  }, [authLoading, user, psicologo, loadDashboardData])
 
   const pacientesById = useMemo(() => {
     const map = new Map<string, Paciente>()
@@ -211,12 +246,12 @@ export function DashboardPage() {
     let pendingMonth = 0
 
     for (const s of sessoes) {
-      if (s.status === 'cancelada' || linkedSessionIds.has(s.id)) continue
+      if (linkedSessionIds.has(s.id)) continue
       const dt = new Date(s.data_hora)
       if (dt.getMonth() !== currentMonth || dt.getFullYear() !== currentYear) continue
       const amount = Number(s.valor ?? 0)
-      if (s.status_pagamento === 'pago') receivedMonth += amount
-      if (s.status_pagamento === 'pendente') pendingMonth += amount
+      if (shouldCountSessionAsRecebido(s)) receivedMonth += amount
+      if (shouldCountSessionAsPending(s)) pendingMonth += amount
     }
 
     for (const t of transacoes) {
@@ -277,11 +312,7 @@ export function DashboardPage() {
         const dt = new Date(s.data_hora)
         if (dt.getMonth() !== targetMonth || dt.getFullYear() !== targetYear) continue
         if (s.status === 'realizada') monthSessionsCount += 1
-        if (
-          s.status !== 'cancelada' &&
-          !linkedSessionIds.has(s.id) &&
-          s.status_pagamento === 'pago'
-        ) {
+        if (!linkedSessionIds.has(s.id) && shouldCountSessionAsRecebido(s)) {
           monthRevenue += Number(s.valor ?? 0)
         }
       }
@@ -318,8 +349,24 @@ export function DashboardPage() {
   const greeting = getGreetingByHour()
   const todayLabel = formatFullDatePtBr()
 
-  if (loading) {
+  if (loading || authLoading || (user && !psicologo) || (!hasLoadedOnce && !error)) {
     return <DashboardSkeleton />
+  }
+
+  if (error && !hasLoadedOnce) {
+    return (
+      <div className="space-y-6">
+        <Alert tone="error" title="Erro ao carregar dados do consultório">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button size="sm" variant="outline" onClick={() => void loadDashboardData(false)}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Tentar novamente
+            </Button>
+          </div>
+        </Alert>
+      </div>
+    )
   }
 
   return (

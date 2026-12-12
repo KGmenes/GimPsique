@@ -82,6 +82,78 @@ export function calculateAge(birthDate: string | null | undefined): number | nul
   return age >= 0 && age <= 130 ? age : null
 }
 
+/**
+ * Converte data ISO (YYYY-MM-DD) para formato brasileiro (dd/mm/aaaa).
+ */
+export function isoDateToBr(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const match = iso.trim().match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (!match) return ''
+  return `${match[3]}/${match[2]}/${match[1]}`
+}
+
+/**
+ * Formata digitação ou texto colado (ex.: "15/03/1990", "15031990", "1990-03-15")
+ * para máscara dd/mm/aaaa.
+ */
+export function formatDateBrInput(raw: string): string {
+  const trimmed = raw.trim()
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (isoMatch) {
+    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`
+  }
+
+  const digits = trimmed.replace(/\D/g, '').slice(0, 8)
+  if (digits.length <= 2) return digits
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
+}
+
+/**
+ * Valida e converte data brasileira (dd/mm/aaaa) ou ISO (YYYY-MM-DD) para ISO (YYYY-MM-DD).
+ * Retorna null se incompleta ou calendário inválido (ex.: 31/02/1990).
+ */
+export function parseDateBrToIso(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+
+  let day: number
+  let month: number
+  let year: number
+
+  const brMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+
+  if (brMatch) {
+    day = Number.parseInt(brMatch[1], 10)
+    month = Number.parseInt(brMatch[2], 10)
+    year = Number.parseInt(brMatch[3], 10)
+  } else if (isoMatch) {
+    year = Number.parseInt(isoMatch[1], 10)
+    month = Number.parseInt(isoMatch[2], 10)
+    day = Number.parseInt(isoMatch[3], 10)
+  } else {
+    return null
+  }
+
+  const currentYear = new Date().getFullYear()
+  if (year < 1900 || year > currentYear + 1 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null
+  }
+
+  const check = new Date(year, month - 1, day)
+  if (
+    check.getFullYear() !== year ||
+    check.getMonth() !== month - 1 ||
+    check.getDate() !== day
+  ) {
+    return null
+  }
+
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
 export function formatCurrency(value: number): string {
   return new Intl.NumberFormat('pt-BR', {
     style: 'currency',

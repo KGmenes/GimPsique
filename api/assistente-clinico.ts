@@ -371,15 +371,33 @@ export async function executarAssistenteClinico(
 
   for (const model of FLASH_MODELS) {
     try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: prompt,
-        config: {
-          systemInstruction: SYSTEM_INSTRUCTION,
-          responseMimeType: 'application/json',
-          responseSchema: schema,
-          temperature: acao === 'estruturar_evolucao' ? 0.35 : 0.55,
-        },
+      const modelConfig: Record<string, unknown> = {
+        systemInstruction: SYSTEM_INSTRUCTION,
+        responseMimeType: 'application/json',
+        responseSchema: schema,
+        temperature: acao === 'estruturar_evolucao' ? 0.35 : 0.55,
+      }
+      // gemini-3.5-flash com thinkingBudget=0 reduz a latência de >2 min para ~3-6s mantendo JSON estruturado
+      if (model === 'gemini-3.5-flash') {
+        modelConfig.thinkingConfig = { thinkingBudget: 0 }
+      }
+
+      const timeoutMs = 45_000
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: modelConfig,
+        }),
+        new Promise<never>((_, reject) => {
+          timeoutHandle = setTimeout(
+            () => reject(new Error(`Tempo limite excedido ao aguardar o modelo ${model}.`)),
+            timeoutMs,
+          )
+        }),
+      ]).finally(() => {
+        if (timeoutHandle) clearTimeout(timeoutHandle)
       })
 
       const rawText = response.text?.trim() ?? ''

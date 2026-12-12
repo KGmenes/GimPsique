@@ -237,14 +237,32 @@ async function callAssistenteApi<T>(body: Record<string, unknown>): Promise<T> {
     throw new Error('Sessão não autenticada. Faça login novamente para usar o Assistente Clínico.')
   }
 
-  const response = await fetch('/api/assistente-clinico', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(body),
-  })
+  const controller = new AbortController()
+  const timeoutId = window.setTimeout(() => controller.abort(), 115_000)
+
+  let response: Response
+  try {
+    response = await fetch('/api/assistente-clinico', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(
+        'A geração com IA demorou mais do que o esperado (cerca de 2 minutos). Seu texto foi mantido — clique em "Tentar novamente".',
+      )
+    }
+    throw new Error(
+      'Falha de conexão ao comunicar com o Assistente Clínico. Verifique sua internet e tente novamente.',
+    )
+  } finally {
+    window.clearTimeout(timeoutId)
+  }
 
   let parsed: unknown = null
   const rawText = await response.text()

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardList,
@@ -98,6 +99,7 @@ export function DocumentosClinicosSection({
   >(null)
   const [loadingMsgIndex, setLoadingMsgIndex] = useState(0)
   const [aiError, setAiError] = useState<string | null>(null)
+  const generatingLockRef = useRef(false)
 
   // Editor modal
   const [editorOpen, setEditorOpen] = useState(false)
@@ -108,10 +110,17 @@ export function DocumentosClinicosSection({
       setLoadingMsgIndex(0)
       return
     }
-    const timer = window.setInterval(() => {
-      setLoadingMsgIndex((prev) => (prev + 1) % LOADING_MESSAGES.length)
-    }, 2400)
-    return () => window.clearInterval(timer)
+    setLoadingMsgIndex(0)
+    const step2Timer = window.setTimeout(() => {
+      setLoadingMsgIndex(1)
+    }, 2800)
+    const step3Timer = window.setTimeout(() => {
+      setLoadingMsgIndex(2)
+    }, 6500)
+    return () => {
+      window.clearTimeout(step2Timer)
+      window.clearTimeout(step3Timer)
+    }
   }, [generatingAction])
 
   function handleEmitirDeclaracao() {
@@ -126,7 +135,8 @@ export function DocumentosClinicosSection({
   }
 
   async function handleGenerateWithAI(action: 'plano_terapeutico' | 'atividade_terapeutica') {
-    if (generatingAction) return
+    if (generatingLockRef.current || generatingAction) return
+    generatingLockRef.current = true
     setAiError(null)
     setLastFailedAction(null)
     setGeneratingAction(action)
@@ -163,6 +173,7 @@ export function DocumentosClinicosSection({
           : 'Não foi possível gerar com IA no momento.',
       )
     } finally {
+      generatingLockRef.current = false
       setGeneratingAction(null)
     }
   }
@@ -382,9 +393,48 @@ export function DocumentosClinicosSection({
             </div>
 
             {generatingAction && (
-              <div className="flex items-center gap-3 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm text-white">
-                <Loader2 className="h-4 w-4 animate-spin shrink-0 text-blue-200" />
-                <span className="font-medium">{LOADING_MESSAGES[loadingMsgIndex]}</span>
+              <div
+                className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3.5 text-sm text-white space-y-2.5"
+                role="status"
+                aria-live="polite"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-blue-100">
+                    {generatingAction === 'plano_terapeutico'
+                      ? 'Gerando Plano Terapêutico'
+                      : 'Gerando Atividade para o Paciente'}
+                  </span>
+                  <span className="text-xs text-blue-100/90">
+                    Isso pode levar até 2 minutos
+                  </span>
+                </div>
+                <ol className="space-y-1.5 text-xs sm:text-sm">
+                  {LOADING_MESSAGES.map((msg, idx) => {
+                    const isDone = idx < loadingMsgIndex
+                    const isCurrent = idx === loadingMsgIndex
+                    return (
+                      <li
+                        key={msg}
+                        className={
+                          isCurrent
+                            ? 'flex items-center gap-2 font-semibold text-white'
+                            : isDone
+                              ? 'flex items-center gap-2 text-emerald-200'
+                              : 'flex items-center gap-2 text-blue-200/60'
+                        }
+                      >
+                        {isDone ? (
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
+                        ) : isCurrent ? (
+                          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-blue-200" />
+                        ) : (
+                          <span className="h-2 w-2 mx-1 shrink-0 rounded-full bg-blue-200/50" />
+                        )}
+                        <span>{msg}</span>
+                      </li>
+                    )
+                  })}
+                </ol>
               </div>
             )}
 
@@ -532,13 +582,14 @@ export function DocumentosClinicosSection({
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={Boolean(generatingAction)}
                   onClick={() => void handleGenerateWithAI(lastFailedAction)}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Tentar novamente
                 </Button>
               )}
-              <Button size="sm" onClick={handleOpenManualEditor}>
+              <Button size="sm" disabled={Boolean(generatingAction)} onClick={handleOpenManualEditor}>
                 <FilePenLine className="h-3.5 w-3.5" />
                 Criar Manualmente
               </Button>

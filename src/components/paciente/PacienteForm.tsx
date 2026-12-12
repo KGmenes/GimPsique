@@ -22,8 +22,11 @@ import {
   calculateAge,
   cn,
   formatCpf,
+  formatDateBrInput,
   formatPhoneBr,
   formatTimeShortcut,
+  isoDateToBr,
+  parseDateBrToIso,
 } from '@/lib/utils'
 import {
   ESTADO_CIVIL_OPTIONS,
@@ -85,7 +88,9 @@ export function PacienteForm({
   // Aba 1 — Pessoal
   const [nome, setNome] = useState(initialData?.nome ?? '')
   const [status, setStatus] = useState<PacienteStatus>(initialData?.status ?? 'ativo')
-  const [dataNascimento, setDataNascimento] = useState(initialData?.data_nascimento ?? '')
+  const [dataNascimentoText, setDataNascimentoText] = useState(() =>
+    isoDateToBr(initialData?.data_nascimento),
+  )
   const [genero, setGenero] = useState(initialData?.genero ?? '')
   const [cpf, setCpf] = useState(initialData?.cpf ?? '')
   const [estadoCivil, setEstadoCivil] = useState(initialData?.estado_civil ?? '')
@@ -107,7 +112,7 @@ export function PacienteForm({
     initialData?.modalidade_preferida ?? 'online',
   )
   const [valorSessao, setValorSessao] = useState<string>(() => {
-    const val = initialData?.valor_sessao ?? defaultValorSessao
+    const val = initialData?.valor_sessao
     return val !== null && val !== undefined ? String(val) : ''
   })
   const [dataInicioTratamento, setDataInicioTratamento] = useState(
@@ -148,7 +153,11 @@ export function PacienteForm({
   const [habitosLazer, setHabitosLazer] = useState(initialData?.habitos_lazer ?? '')
   const [observacoes, setObservacoes] = useState(initialData?.observacoes ?? '')
 
-  const calculatedAge = useMemo(() => calculateAge(dataNascimento), [dataNascimento])
+  const dataNascimentoIso = useMemo(
+    () => parseDateBrToIso(dataNascimentoText),
+    [dataNascimentoText],
+  )
+  const calculatedAge = useMemo(() => calculateAge(dataNascimentoIso), [dataNascimentoIso])
 
   const allObjetivosOptions = useMemo(() => {
     const base = [...OBJETIVOS_TERAPEUTICOS_OPTIONS] as string[]
@@ -161,7 +170,7 @@ export function PacienteForm({
   const tabFilledCount = useMemo(() => {
     const pessoal = [
       nome,
-      dataNascimento,
+      dataNascimentoText,
       genero,
       cpf,
       telefone,
@@ -191,7 +200,7 @@ export function PacienteForm({
     return { pessoal, clinico, rotina }
   }, [
     nome,
-    dataNascimento,
+    dataNascimentoText,
     genero,
     cpf,
     telefone,
@@ -237,6 +246,14 @@ export function PacienteForm({
       return
     }
 
+    if (dataNascimentoText.trim() !== '' && !dataNascimentoIso) {
+      setLocalError(
+        'Data de nascimento inválida. Informe ou cole no formato dd/mm/aaaa (ex.: 15/03/1990).',
+      )
+      setActiveTab('pessoal')
+      return
+    }
+
     const parsedValor =
       valorSessao.trim() === ''
         ? null
@@ -245,7 +262,7 @@ export function PacienteForm({
     const payload: PacienteFormPayload = {
       nome: nome.trim(),
       status,
-      data_nascimento: dataNascimento || null,
+      data_nascimento: dataNascimentoIso,
       genero: genero || null,
       cpf: cpf.trim() || null,
       estado_civil: estadoCivil || null,
@@ -403,11 +420,24 @@ export function PacienteForm({
                     </div>
                     <Input
                       id="pac-nasc"
-                      type="date"
-                      value={dataNascimento}
-                      onChange={(e) => setDataNascimento(e.target.value)}
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={10}
+                      placeholder="dd/mm/aaaa"
+                      value={dataNascimentoText}
+                      onChange={(e) => setDataNascimentoText(formatDateBrInput(e.target.value))}
+                      onPaste={(e) => {
+                        e.preventDefault()
+                        const pasted = e.clipboardData.getData('text')
+                        setDataNascimentoText(formatDateBrInput(pasted))
+                      }}
                       disabled={submitting}
                     />
+                    {dataNascimentoText.length === 10 && !dataNascimentoIso && (
+                      <p className="mt-1 text-[11px] text-rose-600">
+                        Data inválida. Use dd/mm/aaaa (ex.: 15/03/1990).
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -598,13 +628,17 @@ export function PacienteForm({
                   </div>
 
                   <div>
-                    <Label htmlFor="pac-valor">Valor da sessão (R$)</Label>
+                    <Label htmlFor="pac-valor">Valor personalizado da sessão (R$)</Label>
                     <Input
                       id="pac-valor"
                       type="number"
                       step="0.01"
                       min="0"
-                      placeholder="180.00"
+                      placeholder={
+                        defaultValorSessao !== null && defaultValorSessao !== undefined
+                          ? `Padrão: R$ ${Number(defaultValorSessao).toFixed(2).replace('.', ',')}`
+                          : 'Opcional (usa valor das Configurações)'
+                      }
                       value={valorSessao}
                       onChange={(e) => setValorSessao(e.target.value)}
                       disabled={submitting}

@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   ExternalLink,
+  Loader2,
   MapPin,
   MessageCircle,
   RefreshCw,
@@ -18,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Badge, Card, CardContent } from '@/components/ui/card'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
+import { isAbsenceStatus, isNonBillableStatus } from '@/lib/sessionBilling'
 import {
   buildWhatsAppUrl,
   cn,
@@ -90,6 +92,7 @@ export function AgendaPage() {
   const [pacientes, setPacientes] = useState<Paciente[]>([])
   const [sessoes, setSessoes] = useState<Sessao[]>([])
   const [loading, setLoading] = useState(true)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   // Modal
@@ -98,14 +101,17 @@ export function AgendaPage() {
   const [defaultModalDate, setDefaultModalDate] = useState<string | undefined>(undefined)
 
   useEffect(() => {
+    if (loading) return
     if (searchParams.get('nova') === '1') {
-      setEditingSessao(null)
-      setDefaultModalDate(undefined)
-      setModalOpen(true)
+      if (pacientes.length > 0) {
+        setEditingSessao(null)
+        setDefaultModalDate(undefined)
+        setModalOpen(true)
+      }
       searchParams.delete('nova')
       setSearchParams(searchParams, { replace: true })
     }
-  }, [searchParams, setSearchParams])
+  }, [loading, pacientes.length, searchParams, setSearchParams])
 
   const loadAgenda = useCallback(async () => {
     setLoading(true)
@@ -122,6 +128,7 @@ export function AgendaPage() {
 
       setPacientes((pacRes.data as Paciente[] | null) ?? [])
       setSessoes((sesRes.data as Sessao[] | null) ?? [])
+      setHasLoadedOnce(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar a agenda.')
     } finally {
@@ -177,9 +184,15 @@ export function AgendaPage() {
 
   async function handleQuickStatusChange(sessaoId: string, newStatus: SessaoStatus) {
     setError(null)
+    const shouldResetCobrarFalta =
+      isAbsenceStatus(newStatus) || isNonBillableStatus(newStatus)
+    const payload = shouldResetCobrarFalta
+      ? { status: newStatus, cobrar_falta: false }
+      : { status: newStatus }
+
     const { error: updateErr } = await neon
       .from('sessoes')
-      .update({ status: newStatus })
+      .update(payload)
       .eq('id', sessaoId)
 
     if (updateErr) {
@@ -188,7 +201,15 @@ export function AgendaPage() {
     }
 
     setSessoes((prev) =>
-      prev.map((s) => (s.id === sessaoId ? { ...s, status: newStatus } : s)),
+      prev.map((s) =>
+        s.id === sessaoId
+          ? {
+              ...s,
+              status: newStatus,
+              ...(shouldResetCobrarFalta ? { cobrar_falta: false } : {}),
+            }
+          : s,
+      ),
     )
   }
 
@@ -285,21 +306,32 @@ export function AgendaPage() {
                 setDefaultModalDate(undefined)
                 setModalOpen(true)
               }}
-              disabled={pacientes.length === 0}
+              disabled={loading || (!error && pacientes.length === 0)}
               title={
-                pacientes.length === 0
-                  ? 'Cadastre ao menos um paciente antes de agendar'
-                  : 'Agendar nova sessão'
+                loading
+                  ? 'Carregando pacientes...'
+                  : !error && pacientes.length === 0
+                    ? 'Cadastre ao menos um paciente antes de agendar'
+                    : 'Agendar nova sessão'
               }
             >
-              <CalendarPlus className="h-4 w-4" />
-              Agendar Sessão
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Carregando...
+                </>
+              ) : (
+                <>
+                  <CalendarPlus className="h-4 w-4" />
+                  Agendar Sessão
+                </>
+              )}
             </Button>
           </div>
         </CardContent>
       </Card>
 
-      {pacientes.length === 0 && !loading && (
+      {hasLoadedOnce && !loading && !error && pacientes.length === 0 && (
         <Alert tone="info" title="Nenhum paciente cadastrado ainda">
           Para começar a agendar sessões, cadastre primeiro um paciente em{' '}
           <Link to="/pacientes/novo" className="font-semibold underline">

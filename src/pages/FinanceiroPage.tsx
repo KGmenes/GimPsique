@@ -39,6 +39,12 @@ import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
 import { printReciboSessao } from '@/lib/printDocuments'
+import {
+  isAbsenceStatus,
+  shouldCountSessionAsPending,
+  shouldCountSessionAsRecebido,
+  shouldIncludeSessionInFinanceiro,
+} from '@/lib/sessionBilling'
 import { cn, formatCurrency, formatShortDatePtBr } from '@/lib/utils'
 import type {
   FormaPagamentoTransacao,
@@ -146,21 +152,25 @@ export function FinanceiroPage() {
     let despesas = 0
 
     for (const s of sessoes) {
-      if (s.status === 'cancelada' || linkedSessionIds.has(s.id)) continue
+      if (linkedSessionIds.has(s.id) || !shouldIncludeSessionInFinanceiro(s)) continue
       const dt = new Date(s.data_hora)
       if (dt.getMonth() !== selectedMonth || dt.getFullYear() !== selectedYear) continue
 
       const val = Number(s.valor ?? 0)
       const pac = pacientesById.get(s.paciente_id)
-      if (s.status_pagamento === 'pago') recebido += val
-      if (s.status_pagamento === 'pendente') aReceber += val
+      if (shouldCountSessionAsRecebido(s)) recebido += val
+      if (shouldCountSessionAsPending(s)) aReceber += val
+
+      const isChargedAbsence = isAbsenceStatus(s.status) && Boolean(s.cobrar_falta)
 
       items.push({
         id: s.id,
         source: 'sessao',
         tipo: 'receita',
-        descricao: `Sessão de psicoterapia`,
-        categoria: 'Sessão',
+        descricao: isChargedAbsence
+          ? 'Sessão de psicoterapia (Falta cobrada)'
+          : 'Sessão de psicoterapia',
+        categoria: isChargedAbsence ? 'Falta cobrada' : 'Sessão',
         pacienteNome: pac?.nome ?? 'Paciente',
         valor: val,
         status: s.status_pagamento,
@@ -238,7 +248,7 @@ export function FinanceiroPage() {
       let desp = 0
 
       for (const s of sessoes) {
-        if (s.status === 'cancelada' || linkedSessionIds.has(s.id) || s.status_pagamento !== 'pago') {
+        if (linkedSessionIds.has(s.id) || !shouldCountSessionAsRecebido(s)) {
           continue
         }
         const dt = new Date(s.data_hora)
@@ -425,14 +435,21 @@ export function FinanceiroPage() {
               </p>
               <ArrowUpRight className="h-4.5 w-4.5 text-emerald-600" />
             </div>
-            <p
-              className={cn(
-                'mt-2 font-display text-2xl sm:text-3xl font-bold text-emerald-700',
-                privacyMode && 'privacy-blur',
-              )}
-            >
-              {formatCurrency(monthData.recebido)}
-            </p>
+            {loading ? (
+              <div
+                className="mt-2.5 h-8 w-32 animate-pulse rounded-lg bg-slate-200/80"
+                aria-label="Carregando"
+              />
+            ) : (
+              <p
+                className={cn(
+                  'mt-2 font-display text-2xl sm:text-3xl font-bold text-emerald-700',
+                  privacyMode && 'privacy-blur',
+                )}
+              >
+                {formatCurrency(monthData.recebido)}
+              </p>
+            )}
           </CardContent>
         </Card>
 
@@ -444,14 +461,21 @@ export function FinanceiroPage() {
               </p>
               <Wallet className="h-4.5 w-4.5 text-amber-600" />
             </div>
-            <p
-              className={cn(
-                'mt-2 font-display text-2xl sm:text-3xl font-bold text-amber-700',
-                privacyMode && 'privacy-blur',
-              )}
-            >
-              {formatCurrency(monthData.aReceber)}
-            </p>
+            {loading ? (
+              <div
+                className="mt-2.5 h-8 w-32 animate-pulse rounded-lg bg-slate-200/80"
+                aria-label="Carregando"
+              />
+            ) : (
+              <p
+                className={cn(
+                  'mt-2 font-display text-2xl sm:text-3xl font-bold text-amber-700',
+                  privacyMode && 'privacy-blur',
+                )}
+              >
+                {formatCurrency(monthData.aReceber)}
+              </p>
+            )}
           </CardContent>
         </Card>
 
@@ -463,14 +487,21 @@ export function FinanceiroPage() {
               </p>
               <ArrowDownRight className="h-4.5 w-4.5 text-rose-600" />
             </div>
-            <p
-              className={cn(
-                'mt-2 font-display text-2xl sm:text-3xl font-bold text-rose-700',
-                privacyMode && 'privacy-blur',
-              )}
-            >
-              {formatCurrency(monthData.despesas)}
-            </p>
+            {loading ? (
+              <div
+                className="mt-2.5 h-8 w-32 animate-pulse rounded-lg bg-slate-200/80"
+                aria-label="Carregando"
+              />
+            ) : (
+              <p
+                className={cn(
+                  'mt-2 font-display text-2xl sm:text-3xl font-bold text-rose-700',
+                  privacyMode && 'privacy-blur',
+                )}
+              >
+                {formatCurrency(monthData.despesas)}
+              </p>
+            )}
           </CardContent>
         </Card>
 
@@ -482,15 +513,22 @@ export function FinanceiroPage() {
               </p>
               <TrendingUp className="h-4.5 w-4.5 text-blue-700" />
             </div>
-            <p
-              className={cn(
-                'mt-2 font-display text-2xl sm:text-3xl font-bold',
-                monthData.saldoLiquido >= 0 ? 'text-blue-900' : 'text-rose-700',
-                privacyMode && 'privacy-blur',
-              )}
-            >
-              {formatCurrency(monthData.saldoLiquido)}
-            </p>
+            {loading ? (
+              <div
+                className="mt-2.5 h-8 w-32 animate-pulse rounded-lg bg-blue-200/70"
+                aria-label="Carregando"
+              />
+            ) : (
+              <p
+                className={cn(
+                  'mt-2 font-display text-2xl sm:text-3xl font-bold',
+                  monthData.saldoLiquido >= 0 ? 'text-blue-900' : 'text-rose-700',
+                  privacyMode && 'privacy-blur',
+                )}
+              >
+                {formatCurrency(monthData.saldoLiquido)}
+              </p>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -502,7 +540,10 @@ export function FinanceiroPage() {
           <CardDescription>Comparativo mensal do fluxo de caixa do consultório</CardDescription>
         </CardHeader>
         <CardContent className="pt-6">
-          <div className={cn('h-64 w-full', privacyMode && 'privacy-blur')}>
+          {loading ? (
+            <div className="h-64 w-full animate-pulse rounded-2xl bg-slate-100" />
+          ) : (
+            <div className={cn('h-64 w-full', privacyMode && 'privacy-blur')}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartSeries} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
@@ -539,6 +580,7 @@ export function FinanceiroPage() {
               </BarChart>
             </ResponsiveContainer>
           </div>
+          )}
         </CardContent>
       </Card>
 
@@ -547,7 +589,8 @@ export function FinanceiroPage() {
         <CardHeader className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <CardTitle className="text-base sm:text-lg">
-              Lançamentos de {monthTitle} ({filteredItems.length})
+              Lançamentos de {monthTitle}
+              {!loading && ` (${filteredItems.length})`}
             </CardTitle>
             <CardDescription>Sessões registradas e movimentações extras do consultório</CardDescription>
           </div>

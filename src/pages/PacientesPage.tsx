@@ -47,6 +47,7 @@ export function PacientesPage() {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos')
   const [loading, setLoading] = useState(true)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const loadPacientes = useCallback(async () => {
@@ -78,6 +79,7 @@ export function PacientesPage() {
 
       setPacientes(list)
       setLastSessionMap(latestByPatient)
+      setHasLoadedOnce(true)
     } catch (err) {
       setError(
         err instanceof Error
@@ -184,14 +186,24 @@ export function PacientesPage() {
                   )}
                 >
                   <span>{btn.label}</span>
-                  <span
-                    className={cn(
-                      'rounded-full px-1.5 py-0.2 text-[11px]',
-                      active ? 'bg-white/20 text-white' : 'bg-white text-slate-500',
-                    )}
-                  >
-                    {counts[btn.id]}
-                  </span>
+                  {loading || !hasLoadedOnce ? (
+                    <span
+                      className={cn(
+                        'inline-block h-3.5 w-5 animate-pulse rounded-full',
+                        active ? 'bg-white/30' : 'bg-slate-200',
+                      )}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <span
+                      className={cn(
+                        'rounded-full px-1.5 py-0.2 text-[11px]',
+                        active ? 'bg-white/20 text-white' : 'bg-white text-slate-500',
+                      )}
+                    >
+                      {counts[btn.id]}
+                    </span>
+                  )}
                 </button>
               )
             })}
@@ -201,12 +213,24 @@ export function PacientesPage() {
 
       {/* Listagem */}
       {loading ? (
-        <div className="space-y-3 animate-pulse">
+        <div className="space-y-3 animate-pulse" aria-busy="true" aria-label="Carregando pacientes">
           {[1, 2, 3, 4].map((item) => (
-            <div key={item} className="h-24 rounded-2xl border border-slate-200 bg-white" />
+            <div
+              key={item}
+              className="flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5"
+            >
+              <div className="flex items-center gap-3.5 flex-1">
+                <div className="h-12 w-12 shrink-0 rounded-2xl bg-slate-100" />
+                <div className="space-y-2 flex-1 max-w-md">
+                  <div className="h-4 w-48 rounded-md bg-slate-200" />
+                  <div className="h-3 w-72 rounded-md bg-slate-100" />
+                </div>
+              </div>
+              <div className="hidden sm:block h-4 w-32 rounded-md bg-slate-100" />
+            </div>
           ))}
         </div>
-      ) : pacientes.length === 0 ? (
+      ) : error && !hasLoadedOnce ? null : pacientes.length === 0 ? (
         <Card className="border-dashed border-blue-200 bg-white">
           <CardContent className="flex flex-col items-center justify-center py-16 text-center">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 ring-1 ring-blue-100">

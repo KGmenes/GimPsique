@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   Calendar,
   Check,
@@ -21,7 +21,8 @@ import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { estruturarEvolucaoIA } from '@/lib/assistenteClinico'
 import { neon } from '@/lib/neon'
-import { cn } from '@/lib/utils'
+import { isAbsenceStatus, isNonBillableStatus } from '@/lib/sessionBilling'
+import { cn, formatShortDatePtBr } from '@/lib/utils'
 import {
   EMOCOES_OPTIONS,
   type FormaPagamentoSessao,
@@ -57,6 +58,18 @@ function toLocalDateTimeInput(isoOrDate: string | Date): string {
   )}:${pad(date.getMinutes())}`
 }
 
+function toLocalDateInput(date: Date): string {
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+function addDays(date: Date, days: number): Date {
+  const next = new Date(date)
+  next.setDate(next.getDate() + days)
+  return next
+}
+
 const EMPTY_PACIENTES: Paciente[] = []
 
 export function SessaoModal({
@@ -81,7 +94,9 @@ export function SessaoModal({
 
   // Recorrência semanal
   const [recorrente, setRecorrente] = useState(false)
-  const [semanasRecorrencia, setSemanasRecorrencia] = useState('4')
+  const [recorrenciaModo, setRecorrenciaModo] = useState<'quantidade' | 'ate_data'>('quantidade')
+  const [quantidadeSessoes, setQuantidadeSessoes] = useState('4')
+  const [repetirAte, setRepetirAte] = useState('')
 
   // Evolução Emocional & Prontuário CFP
   const [humorEscala, setHumorEscala] = useState<number | null>(null)
@@ -95,6 +110,7 @@ export function SessaoModal({
 
   // Financeiro da sessão
   const [valor, setValor] = useState('')
+  const [cobrarFalta, setCobrarFalta] = useState(false)
   const [statusPagamento, setStatusPagamento] = useState<StatusPagamentoSessao>('pendente')
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamentoSessao | ''>('')
   const [dataPagamento, setDataPagamento] = useState('')
@@ -144,6 +160,7 @@ export function SessaoModal({
         sessaoInicial.proxima_sessao ? toLocalDateTimeInput(sessaoInicial.proxima_sessao) : '',
       )
       setValor(sessaoInicial.valor !== null && sessaoInicial.valor !== undefined ? String(sessaoInicial.valor) : '')
+      setCobrarFalta(Boolean(sessaoInicial.cobrar_falta))
       setStatusPagamento(sessaoInicial.status_pagamento)
       setFormaPagamento(sessaoInicial.forma_pagamento ?? '')
       setDataPagamento(sessaoInicial.data_pagamento ?? '')
@@ -151,16 +168,19 @@ export function SessaoModal({
     }
 
     const selectedPatient = pacienteFixo ?? pacientes[0]
+    const initialDate = defaultDateIso ? new Date(defaultDateIso) : new Date()
     setPacienteId(selectedPatient?.id ?? '')
-    setDataHora(defaultDateIso ? toLocalDateTimeInput(defaultDateIso) : toLocalDateTimeInput(new Date()))
+    setDataHora(toLocalDateTimeInput(initialDate))
     setDuracaoMinutos(String(psicologo?.duracao_sessao_padrao ?? 50))
     setModalidade(
       selectedPatient?.modalidade_preferida === 'presencial' ? 'presencial' : 'online',
     )
     setLinkTeleconsulta('')
-    setStatus(allowRecurrence ? 'agendada' : 'realizada')
+    setStatus(pacienteFixo ? 'realizada' : 'agendada')
     setRecorrente(false)
-    setSemanasRecorrencia('4')
+    setRecorrenciaModo('quantidade')
+    setQuantidadeSessoes('4')
+    setRepetirAte(toLocalDateInput(addDays(initialDate, 21)))
     setHumorEscala(null)
     setAnsiedadeEscala(null)
     setEmocoes([])
@@ -173,10 +193,41 @@ export function SessaoModal({
     const defaultPrice =
       selectedPatient?.valor_sessao ?? psicologo?.valor_sessao_padrao ?? null
     setValor(defaultPrice !== null && defaultPrice !== undefined ? String(defaultPrice) : '')
+    setCobrarFalta(false)
     setStatusPagamento('pendente')
     setFormaPagamento('')
     setDataPagamento('')
   }, [open, initKey, sessaoInicial, pacienteFixo, pacientes, defaultDateIso, psicologo, allowRecurrence])
+
+  const selectedPatientForDisplay = useMemo(() => {
+    if (pacienteFixo) return pacienteFixo
+    return pacientes.find((p) => p.id === pacienteId) ?? null
+  }, [pacienteFixo, pacientes, pacienteId])
+
+  const recurrenceDates = useMemo(() => {
+    if (!allowRecurrence || isEditing || !recorrente || !dataHora) return [] as Date[]
+    const base = new Date(dataHora)
+    if (Number.isNaN(base.getTime())) return [] as Date[]
+
+    if (recorrenciaModo === 'quantidade') {
+      const parsed = Number.parseInt(quantidadeSessoes, 10)
+      if (!Number.isFinite(parsed) || parsed < 1) return [] as Date[]
+      const count = Math.min(52, Math.max(1, parsed))
+      return Array.from({ length: count }, (_, idx) => addDays(base, idx * 7))
+    }
+
+    if (!repetirAte) return [] as Date[]
+    const endLimit = new Date(`${repetirAte}T23:59:59`)
+    if (Number.isNaN(endLimit.getTime()) || endLimit < base) return [] as Date[]
+
+    const dates: Date[] = []
+    for (let idx = 0; idx < 52; idx += 1) {
+      const candidate = addDays(base, idx * 7)
+      if (candidate > endLimit) break
+      dates.push(candidate)
+    }
+    return dates
+  }, [allowRecurrence, isEditing, recorrente, dataHora, recorrenciaModo, quantidadeSessoes, repetirAte])
 
   if (!open) return null
 
@@ -186,14 +237,29 @@ export function SessaoModal({
     if (found) {
       if (found.valor_sessao !== null && found.valor_sessao !== undefined) {
         setValor(String(found.valor_sessao))
-      } else if (psicologo?.valor_sessao_padrao) {
+      } else if (
+        psicologo?.valor_sessao_padrao !== null &&
+        psicologo?.valor_sessao_padrao !== undefined
+      ) {
         setValor(String(psicologo.valor_sessao_padrao))
+      } else {
+        setValor('')
       }
       if (found.modalidade_preferida === 'presencial') {
         setModalidade('presencial')
       } else if (found.modalidade_preferida === 'online') {
         setModalidade('online')
       }
+    }
+  }
+
+  function handleStatusChange(nextStatus: SessaoStatus) {
+    setStatus(nextStatus)
+    if (!isAbsenceStatus(nextStatus)) {
+      setCobrarFalta(false)
+    } else if (!isAbsenceStatus(status)) {
+      // Ao marcar como falta, cobrança começa sempre desligada por padrão
+      setCobrarFalta(false)
     }
   }
 
@@ -274,6 +340,17 @@ export function SessaoModal({
     const parsedValor =
       valor.trim() === '' ? null : Number.parseFloat(valor.replace(',', '.'))
 
+    if (!isEditing && allowRecurrence && recorrente) {
+      if (recurrenceDates.length < 2) {
+        setError(
+          'Para repetir semanalmente, informe ao menos 2 sessões ou uma data final com pelo menos 7 dias após a primeira sessão.',
+        )
+        return
+      }
+    }
+
+    const effectiveCobrarFalta = isAbsenceStatus(status) ? cobrarFalta : false
+
     const baseRecord = {
       ...(psicologo?.id ? { psicologo_id: psicologo.id } : {}),
       paciente_id: targetPacienteId,
@@ -282,6 +359,7 @@ export function SessaoModal({
       modalidade,
       link_teleconsulta: modalidade === 'online' ? linkTeleconsulta.trim() || null : null,
       status,
+      cobrar_falta: effectiveCobrarFalta,
       humor_escala: humorEscala,
       ansiedade_escala: ansiedadeEscala,
       emocoes,
@@ -308,23 +386,19 @@ export function SessaoModal({
           .eq('id', sessaoInicial.id)
         if (updateErr) throw new Error(updateErr.message)
       } else if (allowRecurrence && recorrente) {
-        const count = Math.min(12, Math.max(2, Number.parseInt(semanasRecorrencia, 10) || 4))
-        const rows = Array.from({ length: count }, (_, idx) => {
-          const d = new Date(baseDate)
-          d.setDate(d.getDate() + idx * 7)
-          return {
-            ...baseRecord,
-            data_hora: d.toISOString(),
-            status: idx === 0 ? status : 'agendada',
-            humor_escala: idx === 0 ? humorEscala : null,
-            ansiedade_escala: idx === 0 ? ansiedadeEscala : null,
-            emocoes: idx === 0 ? emocoes : [],
-            evolucao_prontuario: idx === 0 ? baseRecord.evolucao_prontuario : null,
-            anotacoes_privadas: idx === 0 ? baseRecord.anotacoes_privadas : null,
-            status_pagamento: idx === 0 ? statusPagamento : 'pendente',
-            data_pagamento: idx === 0 ? baseRecord.data_pagamento : null,
-          }
-        })
+        const rows = recurrenceDates.map((d, idx) => ({
+          ...baseRecord,
+          data_hora: d.toISOString(),
+          status: idx === 0 ? status : 'agendada',
+          cobrar_falta: idx === 0 ? effectiveCobrarFalta : false,
+          humor_escala: idx === 0 ? humorEscala : null,
+          ansiedade_escala: idx === 0 ? ansiedadeEscala : null,
+          emocoes: idx === 0 ? emocoes : [],
+          evolucao_prontuario: idx === 0 ? baseRecord.evolucao_prontuario : null,
+          anotacoes_privadas: idx === 0 ? baseRecord.anotacoes_privadas : null,
+          status_pagamento: idx === 0 ? statusPagamento : 'pendente',
+          data_pagamento: idx === 0 ? baseRecord.data_pagamento : null,
+        }))
         const { error: batchErr } = await neon.from('sessoes').insert(rows)
         if (batchErr) throw new Error(batchErr.message)
       } else {
@@ -452,7 +526,7 @@ export function SessaoModal({
                 <Select
                   id="ses-status"
                   value={status}
-                  onChange={(e) => setStatus(e.target.value as SessaoStatus)}
+                  onChange={(e) => handleStatusChange(e.target.value as SessaoStatus)}
                   disabled={submitting}
                 >
                   <option value="agendada">Agendada</option>
@@ -496,14 +570,50 @@ export function SessaoModal({
               )}
             </div>
 
-            {/* Recorrência Semanal (apenas novos agendamentos na Agenda) */}
+            {/* Opção explícita de cobrança quando status for Falta */}
+            {isAbsenceStatus(status) && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    id="ses-cobrar-falta"
+                    type="checkbox"
+                    checked={cobrarFalta}
+                    onChange={(e) => setCobrarFalta(e.target.checked)}
+                    disabled={submitting}
+                    className="mt-0.5 h-4 w-4 rounded border-amber-400 text-blue-700 focus:ring-blue-600"
+                  />
+                  <div>
+                    <span className="block text-sm font-semibold text-amber-950">
+                      Cobrar esta falta
+                    </span>
+                    <span className="block text-xs text-amber-900/80 mt-0.5">
+                      Desligado por padrão. Faltas não cobradas não entram no total &ldquo;A
+                      receber&rdquo; do Financeiro.
+                    </span>
+                  </div>
+                </label>
+              </div>
+            )}
+
+            {/* Recorrência Semanal (apenas novos agendamentos) */}
             {allowRecurrence && !isEditing && (
-              <div className="flex flex-col gap-3 rounded-2xl border border-blue-100 bg-blue-50/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4 space-y-3">
                 <label className="flex items-center gap-2.5 cursor-pointer">
                   <input
+                    id="ses-recorrente"
                     type="checkbox"
                     checked={recorrente}
-                    onChange={(e) => setRecorrente(e.target.checked)}
+                    onChange={(e) => {
+                      const checked = e.target.checked
+                      setRecorrente(checked)
+                      if (checked && !repetirAte && dataHora) {
+                        const base = new Date(dataHora)
+                        if (!Number.isNaN(base.getTime())) {
+                          setRepetirAte(toLocalDateInput(addDays(base, 21)))
+                        }
+                      }
+                    }}
+                    disabled={submitting}
                     className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
                   />
                   <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-950">
@@ -513,19 +623,121 @@ export function SessaoModal({
                 </label>
 
                 {recorrente && (
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-slate-600">Total de semanas:</span>
-                    <Select
-                      value={semanasRecorrencia}
-                      onChange={(e) => setSemanasRecorrencia(e.target.value)}
-                      className="h-9 w-24 text-xs"
-                    >
-                      {[2, 3, 4, 6, 8, 12].map((n) => (
-                        <option key={n} value={String(n)}>
-                          {n}x
-                        </option>
-                      ))}
-                    </Select>
+                  <div className="space-y-3 border-t border-blue-100 pt-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex rounded-xl bg-white p-1 border border-blue-100">
+                        <button
+                          type="button"
+                          onClick={() => setRecorrenciaModo('quantidade')}
+                          className={cn(
+                            'rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                            recorrenciaModo === 'quantidade'
+                              ? 'bg-blue-700 text-white shadow-xs'
+                              : 'text-slate-600 hover:text-blue-900',
+                          )}
+                        >
+                          Quantidade de sessões
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRecorrenciaModo('ate_data')
+                            if (!repetirAte && dataHora) {
+                              const base = new Date(dataHora)
+                              if (!Number.isNaN(base.getTime())) {
+                                const qtd = Math.max(2, Number.parseInt(quantidadeSessoes, 10) || 4)
+                                setRepetirAte(toLocalDateInput(addDays(base, (qtd - 1) * 7)))
+                              }
+                            }
+                          }}
+                          className={cn(
+                            'rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                            recorrenciaModo === 'ate_data'
+                              ? 'bg-blue-700 text-white shadow-xs'
+                              : 'text-slate-600 hover:text-blue-900',
+                          )}
+                        >
+                          Repetir até
+                        </button>
+                      </div>
+
+                      {recorrenciaModo === 'quantidade' ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label
+                            htmlFor="ses-recorrencia-qtd"
+                            className="text-xs font-medium text-slate-700"
+                          >
+                            Quantidade:
+                          </label>
+                          <Input
+                            id="ses-recorrencia-qtd"
+                            type="number"
+                            min={2}
+                            max={52}
+                            value={quantidadeSessoes}
+                            onChange={(e) => setQuantidadeSessoes(e.target.value)}
+                            disabled={submitting}
+                            className="h-9 w-24 text-xs bg-white"
+                          />
+                          <div className="flex items-center gap-1">
+                            {[4, 8, 12].map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => setQuantidadeSessoes(String(preset))}
+                                className={cn(
+                                  'rounded-lg px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                                  quantidadeSessoes === String(preset)
+                                    ? 'bg-blue-700 text-white'
+                                    : 'bg-white text-blue-800 ring-1 ring-blue-200 hover:bg-blue-100',
+                                )}
+                              >
+                                {preset}x
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <label
+                            htmlFor="ses-recorrencia-ate"
+                            className="text-xs font-medium text-slate-700"
+                          >
+                            Data final:
+                          </label>
+                          <Input
+                            id="ses-recorrencia-ate"
+                            type="date"
+                            min={dataHora ? dataHora.slice(0, 10) : undefined}
+                            value={repetirAte}
+                            onChange={(e) => setRepetirAte(e.target.value)}
+                            disabled={submitting}
+                            className="h-9 w-40 text-xs bg-white"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {recurrenceDates.length >= 2 ? (
+                      <div className="rounded-xl border border-blue-200 bg-white/90 px-3.5 py-2.5 text-xs font-medium text-blue-950">
+                        Serão criadas <strong>{recurrenceDates.length} sessões</strong>, de{' '}
+                        <strong>
+                          {formatShortDatePtBr(recurrenceDates[0].toISOString())}
+                        </strong>{' '}
+                        a{' '}
+                        <strong>
+                          {formatShortDatePtBr(
+                            recurrenceDates[recurrenceDates.length - 1].toISOString(),
+                          )}
+                        </strong>
+                        .
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+                        Informe ao menos 2 sessões ou uma data final pelo menos 7 dias após a
+                        primeira sessão.
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -772,12 +984,30 @@ export function SessaoModal({
 
             {/* Financeiro da Sessão */}
             <div className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 sm:p-5 space-y-4">
-              <div className="flex items-center gap-2">
-                <Wallet className="h-4 w-4 text-blue-700" />
-                <h3 className="font-display text-sm font-bold text-slate-900">
-                  Pagamento da Sessão
-                </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Wallet className="h-4 w-4 text-blue-700" />
+                  <h3 className="font-display text-sm font-bold text-slate-900">
+                    Pagamento da Sessão
+                  </h3>
+                </div>
+                {isNonBillableStatus(status) && (
+                  <Badge tone="slate">Não entra no &ldquo;A receber&rdquo;</Badge>
+                )}
+                {isAbsenceStatus(status) && !cobrarFalta && (
+                  <Badge tone="slate">Falta não cobrada</Badge>
+                )}
+                {isAbsenceStatus(status) && cobrarFalta && (
+                  <Badge tone="amber">Falta com cobrança ativa</Badge>
+                )}
               </div>
+
+              {isNonBillableStatus(status) && (
+                <p className="text-xs text-slate-600">
+                  Sessões marcadas como canceladas ou remarcadas não geram lançamento a receber no
+                  Financeiro.
+                </p>
+              )}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
@@ -787,11 +1017,22 @@ export function SessaoModal({
                     type="number"
                     step="0.01"
                     min="0"
-                    placeholder="180.00"
+                    placeholder="Ex.: 150,00"
                     value={valor}
                     onChange={(e) => setValor(e.target.value)}
                     disabled={submitting}
                   />
+                  {!isEditing && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      {selectedPatientForDisplay?.valor_sessao !== null &&
+                      selectedPatientForDisplay?.valor_sessao !== undefined
+                        ? 'Valor do cadastro do paciente'
+                        : psicologo?.valor_sessao_padrao !== null &&
+                            psicologo?.valor_sessao_padrao !== undefined
+                          ? 'Valor padrão das Configurações'
+                          : 'Defina aqui ou nas Configurações'}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -878,7 +1119,11 @@ export function SessaoModal({
                 ) : (
                   <>
                     <Save className="h-4 w-4" />
-                    {isEditing ? 'Salvar alterações' : 'Salvar sessão'}
+                    {isEditing
+                      ? 'Salvar alterações'
+                      : allowRecurrence && recorrente && recurrenceDates.length >= 2
+                        ? `Salvar ${recurrenceDates.length} sessões`
+                        : 'Salvar sessão'}
                   </>
                 )}
               </Button>

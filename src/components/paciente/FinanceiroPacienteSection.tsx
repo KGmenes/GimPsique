@@ -5,6 +5,12 @@ import { Badge, Card, CardContent, CardHeader, CardTitle } from '@/components/ui
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { printReciboSessao } from '@/lib/printDocuments'
+import {
+  isAbsenceStatus,
+  shouldCountSessionAsPending,
+  shouldCountSessionAsRecebido,
+  shouldIncludeSessionInFinanceiro,
+} from '@/lib/sessionBilling'
 import { cn, formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
 import type { Paciente, Sessao } from '@/types/database'
 
@@ -23,7 +29,7 @@ export function FinanceiroPacienteSection({
   const { privacyMode } = usePrivacy()
 
   const billableSessions = useMemo(
-    () => sessoes.filter((s) => s.status !== 'cancelada'),
+    () => sessoes.filter((s) => shouldIncludeSessionInFinanceiro(s)),
     [sessoes],
   )
 
@@ -32,8 +38,8 @@ export function FinanceiroPacienteSection({
     let totalPendente = 0
     for (const s of billableSessions) {
       const val = Number(s.valor ?? 0)
-      if (s.status_pagamento === 'pago') totalPago += val
-      if (s.status_pagamento === 'pendente') totalPendente += val
+      if (shouldCountSessionAsRecebido(s)) totalPago += val
+      if (shouldCountSessionAsPending(s)) totalPendente += val
     }
     return { totalPago, totalPendente, count: billableSessions.length }
   }, [billableSessions])
@@ -107,6 +113,11 @@ export function FinanceiroPacienteSection({
                     <p className="text-sm font-semibold text-slate-900">
                       Sessão em {formatShortDatePtBr(sessao.data_hora)} às{' '}
                       {formatTimePtBr(sessao.data_hora)}
+                      {isAbsenceStatus(sessao.status) && sessao.cobrar_falta && (
+                        <span className="ml-2 inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                          Falta cobrada
+                        </span>
+                      )}
                     </p>
                     <p className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
                       <Clock className="h-3.5 w-3.5" />
@@ -143,7 +154,7 @@ export function FinanceiroPacienteSection({
                             : 'Isento'}
                     </Badge>
 
-                    {sessao.status_pagamento === 'pendente' && (
+                    {shouldCountSessionAsPending(sessao) && (
                       <Button
                         size="sm"
                         variant="outline"

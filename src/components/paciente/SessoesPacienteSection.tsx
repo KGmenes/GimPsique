@@ -36,6 +36,11 @@ import {
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { printDeclaracaoComparecimento, printReciboSessao } from '@/lib/printDocuments'
+import {
+  isAbsenceStatus,
+  isSessaoCobravel,
+  shouldCountSessionAsPending,
+} from '@/lib/sessionBilling'
 import { cn, formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
 import type { Paciente, Sessao, SessaoStatus } from '@/types/database'
 
@@ -260,29 +265,42 @@ export function SessoesPacienteSection({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        {sessao.valor !== null && (
-                          <Badge
-                            tone={
-                              sessao.status_pagamento === 'pago'
-                                ? 'emerald'
-                                : sessao.status_pagamento === 'pendente'
-                                  ? 'amber'
-                                  : 'slate'
-                            }
-                            className={cn(privacyMode && 'privacy-blur')}
-                          >
-                            {formatCurrency(Number(sessao.valor))} •{' '}
-                            {sessao.status_pagamento === 'pago'
-                              ? 'Pago'
-                              : sessao.status_pagamento === 'pendente'
-                                ? 'Pendente'
-                                : sessao.status_pagamento === 'pacote'
-                                  ? 'Pacote'
-                                  : 'Isento'}
+                        {!isSessaoCobravel(sessao) && sessao.status_pagamento !== 'pago' ? (
+                          <Badge tone="slate">
+                            {isAbsenceStatus(sessao.status)
+                              ? 'Falta não cobrada'
+                              : 'Não entra no Financeiro'}
                           </Badge>
+                        ) : (
+                          <>
+                            {isAbsenceStatus(sessao.status) && sessao.cobrar_falta && (
+                              <Badge tone="amber">Falta cobrada</Badge>
+                            )}
+                            {sessao.valor !== null && (
+                              <Badge
+                                tone={
+                                  sessao.status_pagamento === 'pago'
+                                    ? 'emerald'
+                                    : sessao.status_pagamento === 'pendente'
+                                      ? 'amber'
+                                      : 'slate'
+                                }
+                                className={cn(privacyMode && 'privacy-blur')}
+                              >
+                                {formatCurrency(Number(sessao.valor))} •{' '}
+                                {sessao.status_pagamento === 'pago'
+                                  ? 'Pago'
+                                  : sessao.status_pagamento === 'pendente'
+                                    ? 'Pendente'
+                                    : sessao.status_pagamento === 'pacote'
+                                      ? 'Pacote'
+                                      : 'Isento'}
+                              </Badge>
+                            )}
+                          </>
                         )}
 
-                        {sessao.status_pagamento === 'pendente' && (
+                        {shouldCountSessionAsPending(sessao) && (
                           <Button
                             size="sm"
                             variant="outline"

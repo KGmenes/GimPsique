@@ -411,6 +411,7 @@ export function PacienteDetalhesPage() {
         }}
         pacienteFixo={paciente}
         sessaoInicial={editingSessao}
+        allowRecurrence
       />
     </div>
   )

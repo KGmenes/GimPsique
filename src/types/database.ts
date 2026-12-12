@@ -126,6 +126,7 @@ export interface Sessao {
   plano_acao_casa: string | null
   proxima_sessao: string | null
   valor: number | null
+  cobrar_falta?: boolean
   status_pagamento: StatusPagamentoSessao
   forma_pagamento: FormaPagamentoSessao | null
   data_pagamento: string | null

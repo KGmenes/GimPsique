@@ -204,8 +204,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { error: 'Sessão não inicializada após o login. Tente novamente.' }
       }
 
-      setUser(loggedUser)
       const profile = await fetchOrCreatePsicologo(loggedUser)
+      setUser(loggedUser)
       setPsicologo(profile)
       return { error: null }
     } catch (err) {
@@ -258,22 +258,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!retryUser) {
           return { error: 'Conta criada, mas não foi possível iniciar a sessão. Faça login.' }
         }
-        setUser(retryUser)
         const profile = await fetchOrCreatePsicologo(retryUser, {
           nome,
           crp: input.crp,
           abordagem: input.abordagem,
         })
+        setUser(retryUser)
         setPsicologo(profile)
         return { error: null }
       }
 
-      setUser(createdUser)
       const profile = await fetchOrCreatePsicologo(createdUser, {
         nome,
         crp: input.crp,
         abordagem: input.abordagem,
       })
+      setUser(createdUser)
       setPsicologo(profile)
       return { error: null }
     } catch (err) {
