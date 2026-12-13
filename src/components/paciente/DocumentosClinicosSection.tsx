@@ -31,12 +31,17 @@ import { Input, Label, Select } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import {
+  AiLimitReachedError,
   buildContextoClinicoAnonimizado,
+  consultarUsoMensalIA,
   createEmptyPlanoTerapeutico,
   gerarAtividadeTerapeuticaIA,
   gerarPlanoTerapeuticoIA,
+  getCachedUsoMensalIA,
   parseAtividadeTerapeutica,
   parsePlanoTerapeutico,
+  subscribeUsoMensalIA,
+  type UsoMensalIA,
 } from '@/lib/assistenteClinico'
 import {
   printAtividadeTerapeutica,
@@ -109,11 +114,42 @@ export function DocumentosClinicosSection({
   >(null)
   const [loadingMsgIndex, setLoadingMsgIndex] = useState(0)
   const [aiError, setAiError] = useState<string | null>(null)
+  const [usoIA, setUsoIA] = useState<UsoMensalIA | null>(() => getCachedUsoMensalIA())
+  const [loadingUsoIA, setLoadingUsoIA] = useState(() => !getCachedUsoMensalIA())
+  const [aiLimitMessage, setAiLimitMessage] = useState<string | null>(null)
   const generatingLockRef = useRef(false)
+
+  const isAiLimitReached = usoIA !== null && usoIA.restantes <= 0
 
   // Editor modal
   const [editorOpen, setEditorOpen] = useState(false)
   const [editorDraft, setEditorDraft] = useState<EditorDraftState | null>(null)
+
+  useEffect(() => {
+    let active = true
+    const unsubscribe = subscribeUsoMensalIA((nextUso) => {
+      if (!active) return
+      setUsoIA(nextUso)
+      setLoadingUsoIA(false)
+      if (nextUso.restantes > 0) {
+        setAiLimitMessage(null)
+      }
+    })
+
+    void consultarUsoMensalIA().then((res) => {
+      if (!active) return
+      if (res) {
+        setUsoIA(res)
+        if (res.restantes > 0) setAiLimitMessage(null)
+      }
+      setLoadingUsoIA(false)
+    })
+
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [psicologo?.id])
 
   useEffect(() => {
     if (!generatingAction) {
@@ -151,8 +187,18 @@ export function DocumentosClinicosSection({
 
   async function handleGenerateWithAI(action: 'plano_terapeutico' | 'atividade_terapeutica') {
     if (generatingLockRef.current || generatingAction) return
+    if (isAiLimitReached && usoIA) {
+      setAiError(null)
+      setAiLimitMessage(
+        usoIA.limite <= 0
+          ? 'O uso do Assistente Clínico com IA está temporariamente desativado para esta conta. Fale com o administrador se precisar liberar novas gerações.'
+          : `Você atingiu o limite de ${usoIA.limite} gerações do Assistente IA neste mês. Seu contador renova automaticamente no dia 1º (${usoIA.proximaRenovacao}).`,
+      )
+      return
+    }
     generatingLockRef.current = true
     setAiError(null)
+    setAiLimitMessage(null)
     setLastFailedAction(null)
     setGeneratingAction(action)
 
@@ -181,12 +227,19 @@ export function DocumentosClinicosSection({
       }
       setEditorOpen(true)
     } catch (err) {
-      setLastFailedAction(action)
-      setAiError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível gerar com IA no momento.',
-      )
+      if (err instanceof AiLimitReachedError) {
+        if (err.uso) setUsoIA(err.uso)
+        setAiLimitMessage(err.message)
+        setAiError(null)
+        setLastFailedAction(null)
+      } else {
+        setLastFailedAction(action)
+        setAiError(
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível gerar com IA no momento.',
+        )
+      }
     } finally {
       generatingLockRef.current = false
       setGeneratingAction(null)
@@ -385,11 +438,31 @@ export function DocumentosClinicosSection({
         <Card className="lg:col-span-2 border-blue-200/80 bg-gradient-to-br from-blue-950 via-blue-800 to-blue-700 text-white">
           <CardContent className="p-6 flex flex-col justify-between h-full gap-5">
             <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <Badge className="bg-white/15 text-blue-50 ring-white/25">
                   <Sparkles className="h-3.5 w-3.5" />
                   Gemini Clínico Anonimizado • LGPD & CFP
                 </Badge>
+                {usoIA ? (
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1',
+                      isAiLimitReached
+                        ? 'bg-amber-400/20 text-amber-100 ring-amber-300/50'
+                        : usoIA.restantes <= 5
+                          ? 'bg-amber-400/15 text-amber-100 ring-amber-300/35'
+                          : 'bg-white/15 text-blue-50 ring-white/25',
+                    )}
+                    data-testid="ai-usage-counter"
+                  >
+                    Você usou {usoIA.usadas} de {usoIA.limite} gerações este mês
+                  </span>
+                ) : loadingUsoIA ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs text-blue-100/80 ring-1 ring-white/15">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Carregando limite mensal...
+                  </span>
+                ) : null}
               </div>
               <h3 className="font-display text-xl font-bold">Assistente Clínico com IA</h3>
               <p className="text-sm text-blue-100/90 leading-relaxed">
@@ -461,11 +534,33 @@ export function DocumentosClinicosSection({
               </div>
             )}
 
+            {(isAiLimitReached || aiLimitMessage) && (
+              <div
+                className="rounded-2xl border border-amber-300/50 bg-amber-400/15 px-4 py-3.5 text-sm text-amber-50 space-y-1.5"
+                role="status"
+                aria-live="polite"
+              >
+                <p className="font-semibold text-amber-100">
+                  Limite mensal do Assistente IA atingido
+                </p>
+                <p className="text-xs sm:text-sm text-amber-50/95 leading-relaxed">
+                  {aiLimitMessage ??
+                    (usoIA && usoIA.limite <= 0
+                      ? 'O uso do Assistente Clínico com IA está temporariamente desativado para esta conta.'
+                      : `Você usou todas as ${usoIA?.limite ?? 30} gerações disponíveis neste mês. O contador renova automaticamente no dia 1º${usoIA?.proximaRenovacao ? ` (${usoIA.proximaRenovacao})` : ''}.`)}
+                </p>
+                <p className="text-xs text-amber-100/85">
+                  O texto que você digitou foi mantido — você também pode usar &ldquo;Criar Documento
+                  Manual&rdquo; normalmente.
+                </p>
+              </div>
+            )}
+
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2.5">
                 <Button
                   variant="secondary"
-                  disabled={Boolean(generatingAction)}
+                  disabled={Boolean(generatingAction) || isAiLimitReached}
                   onClick={() => void handleGenerateWithAI('plano_terapeutico')}
                   className="bg-white text-blue-950 hover:bg-blue-50 font-semibold"
                 >
@@ -479,7 +574,7 @@ export function DocumentosClinicosSection({
 
                 <Button
                   variant="secondary"
-                  disabled={Boolean(generatingAction)}
+                  disabled={Boolean(generatingAction) || isAiLimitReached}
                   onClick={() => void handleGenerateWithAI('atividade_terapeutica')}
                   className="bg-blue-600/80 text-white border border-white/20 hover:bg-blue-600 font-semibold"
                 >

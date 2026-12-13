@@ -231,6 +231,103 @@ export function parseAtividadeTerapeutica(raw: unknown): AtividadeTerapeuticaCon
   }
 }
 
+export interface UsoMensalIA {
+  ano: number
+  mes: number
+  usadas: number
+  limite: number
+  restantes: number
+  proximaRenovacao: string
+}
+
+export class AiLimitReachedError extends Error {
+  readonly isLimitReached = true
+  readonly uso?: UsoMensalIA
+
+  constructor(message: string, uso?: UsoMensalIA) {
+    super(message)
+    this.name = 'AiLimitReachedError'
+    this.uso = uso
+  }
+}
+
+let cachedUsoMensal: UsoMensalIA | null = null
+const usoListeners = new Set<(uso: UsoMensalIA) => void>()
+
+function parseUsoMensal(raw: unknown): UsoMensalIA | null {
+  if (!raw || typeof raw !== 'object') return null
+  const obj = raw as Record<string, unknown>
+  const ano = Number(obj.ano)
+  const mes = Number(obj.mes)
+  const usadas = Number(obj.usadas)
+  const limite = Number(obj.limite)
+  const restantes = Number(obj.restantes)
+  const proximaRenovacao = typeof obj.proximaRenovacao === 'string' ? obj.proximaRenovacao : ''
+  if (
+    !Number.isFinite(ano) ||
+    !Number.isFinite(mes) ||
+    !Number.isFinite(usadas) ||
+    !Number.isFinite(limite) ||
+    !Number.isFinite(restantes)
+  ) {
+    return null
+  }
+  return {
+    ano,
+    mes,
+    usadas: Math.max(0, Math.floor(usadas)),
+    limite: Math.max(0, Math.floor(limite)),
+    restantes: Math.max(0, Math.floor(restantes)),
+    proximaRenovacao,
+  }
+}
+
+function notifyUsoMensal(uso: UsoMensalIA | null) {
+  if (!uso) return
+  cachedUsoMensal = uso
+  for (const listener of usoListeners) {
+    listener(uso)
+  }
+}
+
+export function getCachedUsoMensalIA(): UsoMensalIA | null {
+  return cachedUsoMensal
+}
+
+export function clearCachedUsoMensalIA() {
+  cachedUsoMensal = null
+}
+
+export function subscribeUsoMensalIA(listener: (uso: UsoMensalIA) => void): () => void {
+  usoListeners.add(listener)
+  return () => {
+    usoListeners.delete(listener)
+  }
+}
+
+export async function consultarUsoMensalIA(): Promise<UsoMensalIA | null> {
+  const token = await getAuthBearerToken()
+  if (!token) return null
+
+  try {
+    const response = await fetch('/api/assistente-clinico', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ acao: 'consultar_uso' }),
+    })
+    if (!response.ok) return null
+    const parsed = (await response.json()) as { uso?: unknown }
+    const uso = parseUsoMensal(parsed?.uso)
+    notifyUsoMensal(uso)
+    return uso
+  } catch {
+    return null
+  }
+}
+
 async function callAssistenteApi<T>(body: Record<string, unknown>): Promise<T> {
   const token = await getAuthBearerToken()
   if (!token) {
@@ -254,11 +351,11 @@ async function callAssistenteApi<T>(body: Record<string, unknown>): Promise<T> {
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new Error(
-        'A geração com IA demorou mais do que o esperado (cerca de 2 minutos). Seu texto foi mantido — clique em "Tentar novamente".',
+        'A geração com IA demorou mais do que o esperado (cerca de 2 minutos). Esta tentativa não foi descontada do seu limite mensal e seu texto foi mantido — clique em "Tentar novamente".',
       )
     }
     throw new Error(
-      'Falha de conexão ao comunicar com o Assistente Clínico. Verifique sua internet e tente novamente.',
+      'Falha de conexão ao comunicar com o Assistente Clínico. Esta tentativa não foi descontada do seu limite mensal — verifique sua internet e tente novamente.',
     )
   } finally {
     window.clearTimeout(timeoutId)
@@ -272,14 +369,26 @@ async function callAssistenteApi<T>(body: Record<string, unknown>): Promise<T> {
     throw new Error('Resposta inválida recebida do servidor de IA.')
   }
 
+  const usoFromResponse =
+    parsed && typeof parsed === 'object' && 'uso' in parsed
+      ? parseUsoMensal((parsed as { uso?: unknown }).uso)
+      : null
+  if (usoFromResponse) {
+    notifyUsoMensal(usoFromResponse)
+  }
+
   if (!response.ok) {
+    const errObj =
+      parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null
     const errMsg =
-      parsed &&
-      typeof parsed === 'object' &&
-      'error' in parsed &&
-      typeof (parsed as { error?: unknown }).error === 'string'
-        ? (parsed as { error: string }).error
+      typeof errObj?.error === 'string'
+        ? errObj.error
         : 'Não foi possível comunicar com o Assistente Clínico no momento.'
+
+    if (response.status === 429 && errObj?.code === 'AI_MONTHLY_LIMIT_REACHED') {
+      throw new AiLimitReachedError(errMsg, usoFromResponse ?? undefined)
+    }
+
     throw new Error(errMsg)
   }
 

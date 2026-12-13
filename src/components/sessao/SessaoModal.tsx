@@ -24,7 +24,14 @@ import { Badge } from '@/components/ui/card'
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
-import { estruturarEvolucaoIA } from '@/lib/assistenteClinico'
+import {
+  AiLimitReachedError,
+  consultarUsoMensalIA,
+  estruturarEvolucaoIA,
+  getCachedUsoMensalIA,
+  subscribeUsoMensalIA,
+  type UsoMensalIA,
+} from '@/lib/assistenteClinico'
 import { registrarAuditoriaFinanceira } from '@/lib/auditoriaFinanceira'
 import { neon } from '@/lib/neon'
 import {
@@ -221,9 +228,33 @@ export function SessaoModal({
   const [aiStructuring, setAiStructuring] = useState(false)
   const [aiNotice, setAiNotice] = useState<string | null>(null)
   const [aiError, setAiError] = useState<string | null>(null)
+  const [aiLimitMessage, setAiLimitMessage] = useState<string | null>(null)
+  const [usoIA, setUsoIA] = useState<UsoMensalIA | null>(() => getCachedUsoMensalIA())
+  const aiStructuringLockRef = useRef(false)
   const initializedKeyRef = useRef<string | null>(null)
   const initialSnapshotRef = useRef<string>('')
   const bodyScrollRef = useRef<HTMLDivElement | null>(null)
+
+  const isAiLimitReached = usoIA !== null && usoIA.restantes <= 0
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    const unsubscribe = subscribeUsoMensalIA((nextUso) => {
+      if (!active) return
+      setUsoIA(nextUso)
+      if (nextUso.restantes > 0) setAiLimitMessage(null)
+    })
+    void consultarUsoMensalIA().then((res) => {
+      if (!active || !res) return
+      setUsoIA(res)
+      if (res.restantes > 0) setAiLimitMessage(null)
+    })
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [open, psicologo?.id])
 
   const initKey = open
     ? `${sessaoInicial?.id ?? 'new'}|${pacienteFixo?.id ?? ''}|${defaultDateIso ?? ''}|${allowRecurrence ? '1' : '0'}`
@@ -259,6 +290,7 @@ export function SessaoModal({
     setConfirmDeleteOpen(false)
     setAiNotice(null)
     setAiError(null)
+    setAiLimitMessage(null)
 
     if (sessaoInicial) {
       const existingDate = new Date(sessaoInicial.data_hora)
@@ -513,9 +545,19 @@ export function SessaoModal({
   }
 
   async function handleEstruturarEvolucaoIA() {
-    if (aiStructuring) return
+    if (aiStructuring || aiStructuringLockRef.current) return
+    if (isAiLimitReached && usoIA) {
+      setAiError(null)
+      setAiLimitMessage(
+        usoIA.limite <= 0
+          ? 'O uso do Assistente Clínico com IA está temporariamente desativado para esta conta.'
+          : `Você atingiu o limite de ${usoIA.limite} gerações do Assistente IA neste mês. O contador renova automaticamente no dia 1º (${usoIA.proximaRenovacao}).`,
+      )
+      return
+    }
     setAiError(null)
     setAiNotice(null)
+    setAiLimitMessage(null)
 
     const rascunho = evolucaoProntuario.trim() || temasAbordados.trim()
     if (!rascunho) {
@@ -525,6 +567,7 @@ export function SessaoModal({
       return
     }
 
+    aiStructuringLockRef.current = true
     setAiStructuring(true)
     try {
       const parsedDuracao = Math.min(240, Math.max(15, Number.parseInt(duracaoMinutos, 10) || 50))
@@ -551,12 +594,19 @@ export function SessaoModal({
       }
       setAiNotice(res.aviso_etico)
     } catch (err) {
-      setAiError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível estruturar a evolução com IA no momento.',
-      )
+      if (err instanceof AiLimitReachedError) {
+        if (err.uso) setUsoIA(err.uso)
+        setAiLimitMessage(err.message)
+        setAiError(null)
+      } else {
+        setAiError(
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível estruturar a evolução com IA no momento.',
+        )
+      }
     } finally {
+      aiStructuringLockRef.current = false
       setAiStructuring(false)
     }
   }
@@ -2263,27 +2313,52 @@ export function SessaoModal({
                       Registro Oficial — CFP nº 001/2009
                     </Badge>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={submitting || aiStructuring}
-                    onClick={() => void handleEstruturarEvolucaoIA()}
-                    className="h-8 text-xs border-blue-200 bg-blue-50/70 text-blue-800 hover:bg-blue-100"
-                  >
-                    {aiStructuring ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        Estruturando CFP...
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="h-3.5 w-3.5 text-blue-700" />
-                        Estruturar com IA (Rascunho CFP)
-                      </>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {usoIA && (
+                      <span
+                        className={cn(
+                          'rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                          isAiLimitReached
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-slate-100 text-slate-600',
+                        )}
+                      >
+                        Você usou {usoIA.usadas} de {usoIA.limite} gerações este mês
+                      </span>
                     )}
-                  </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={submitting || aiStructuring || isAiLimitReached}
+                      onClick={() => void handleEstruturarEvolucaoIA()}
+                      className="h-8 text-xs border-blue-200 bg-blue-50/70 text-blue-800 hover:bg-blue-100"
+                    >
+                      {aiStructuring ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Estruturando CFP...
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="h-3.5 w-3.5 text-blue-700" />
+                          Estruturar com IA (Rascunho CFP)
+                        </>
+                      )}
+                    </Button>
+                  </div>
                 </div>
+
+                {(isAiLimitReached || aiLimitMessage) && (
+                  <Alert tone="warning" title="Limite mensal do Assistente IA atingido">
+                    {aiLimitMessage ??
+                      (usoIA && usoIA.limite <= 0
+                        ? 'O uso do Assistente Clínico com IA está temporariamente desativado para esta conta.'
+                        : `Você usou todas as ${usoIA?.limite ?? 30} gerações disponíveis neste mês. O contador renova automaticamente no dia 1º${usoIA?.proximaRenovacao ? ` (${usoIA.proximaRenovacao})` : ''}.`)}{' '}
+                    O texto que você digitou foi mantido — você pode continuar redigindo a evolução
+                    manualmente abaixo.
+                  </Alert>
+                )}
 
                 {aiError && (
                   <Alert tone="error" title="Assistente IA indisponível">

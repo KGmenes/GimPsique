@@ -19,7 +19,10 @@ function createProtectedLocalPostRoute(
   routePath: string,
   neonDataApiUrl: string,
   unauthorizedMessage: string,
-  executor: (body: unknown) => Promise<{ status: number; payload: Record<string, unknown> }>,
+  executor: (
+    body: unknown,
+    authHeader: string | string[] | undefined,
+  ) => Promise<{ status: number; payload: Record<string, unknown> }>,
 ) {
   return async (
     req: import('node:http').IncomingMessage,
@@ -76,7 +79,7 @@ function createProtectedLocalPostRoute(
       const raw = Buffer.concat(chunks).toString('utf8').trim()
       const body = raw ? (JSON.parse(raw) as unknown) : null
 
-      const result = await executor(body)
+      const result = await executor(body, req.headers.authorization)
       res.statusCode = result.status
       res.setHeader('Content-Type', 'application/json; charset=utf-8')
       res.end(JSON.stringify(result.payload))
@@ -111,7 +114,12 @@ function localApiPlugin(
           '/api/assistente-clinico',
           neonDataApiUrl,
           'Acesso não autorizado. Faça login no GimPsique para utilizar o Assistente Clínico.',
-          (body) => executarAssistenteClinico(body, geminiApiKey),
+          (body, authHeader) =>
+            executarAssistenteClinico(body, geminiApiKey, {
+              authHeader,
+              neonDataApiUrl,
+              databaseUrl,
+            }),
         ),
       )
 

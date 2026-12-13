@@ -48,6 +48,9 @@ export interface AdminPsicologoRow {
   paid_until: string | null
   desconto_proxima_fatura_percent: number | string | null
   asaas_customer_id: string | null
+  ia_limite_mensal: number | null
+  ia_uso_mes_atual: number | null
+  ia_uso_total: number | null
   created_at: string
   total_pacientes: number
   total_sessoes: number
@@ -98,6 +101,18 @@ export interface AdminAuditLogRow {
   created_at: string
 }
 
+export interface AdminIaUsoMensalRow {
+  id: string
+  psicologo_id: string
+  psicologo_nome: string
+  psicologo_email: string
+  ia_limite_mensal: number | null
+  ano: number
+  mes: number
+  geracoes_usadas: number
+  ultima_geracao_em: string | null
+}
+
 export interface AdminPainelResponse {
   ok: true
   actor: AdminActorInfo
@@ -105,6 +120,8 @@ export interface AdminPainelResponse {
   colaboradores: AdminColaboradorRow[]
   cobrancasAssinatura: AdminCobrancaAssinaturaRow[]
   auditLogs: AdminAuditLogRow[]
+  iaLimitePadrao: number
+  iaHistoricoMensal: AdminIaUsoMensalRow[]
 }
 
 async function callAdminApi<T>(payload: Record<string, unknown>): Promise<T> {
@@ -325,5 +342,22 @@ export function listarHistoricoConta(targetId: string) {
   }>({
     acao: 'listar_historico_conta',
     targetId,
+  })
+}
+
+export function atualizarLimiteIaPsicologo(params: { targetId: string; limite: number }) {
+  return callAdminApi<{ ok: true; ia_limite_mensal: number }>({
+    acao: 'atualizar_limite_ia_psicologo',
+    ...params,
+  })
+}
+
+export function atualizarLimiteIaPadrao(params: {
+  limite: number
+  aplicar_em_todas_contas?: boolean
+}) {
+  return callAdminApi<{ ok: true; ia_limite_padrao: number; contas_atualizadas: number }>({
+    acao: 'atualizar_limite_ia_padrao',
+    ...params,
   })
 }

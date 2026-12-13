@@ -40,6 +40,8 @@ import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import {
   alterarStatusPsicologo,
   atualizarColaborador,
+  atualizarLimiteIaPadrao,
+  atualizarLimiteIaPsicologo,
   criarColaborador,
   definirDescontoProximaFatura,
   editarPerfilSuporte,
@@ -53,6 +55,7 @@ import {
   type AdminAuditLogRow,
   type AdminCobrancaAssinaturaRow,
   type AdminColaboradorRow,
+  type AdminIaUsoMensalRow,
   type AdminPsicologoRow,
 } from '@/lib/adminApi'
 import { evaluateSubscriptionAccess } from '@/lib/subscriptionAccess'
@@ -64,7 +67,7 @@ import {
   type StatusConta,
 } from '@/types/database'
 
-type AdminTab = 'psicologos' | 'financeiro_saas' | 'colaboradores' | 'auditoria'
+type AdminTab = 'psicologos' | 'financeiro_saas' | 'uso_ia' | 'colaboradores' | 'auditoria'
 type AccessFilter = 'todos' | 'trial' | 'pago' | 'vencendo' | 'bloqueado'
 
 const statusLabels: Record<
@@ -93,6 +96,8 @@ const auditActionLabels: Record<string, string> = {
   excluir_cobranca_assinatura: 'Excluiu cobrança SaaS',
   liberar_acesso_dias: 'Liberou dias de acesso manualmente',
   definir_desconto_proxima_fatura: 'Definiu desconto para próxima fatura',
+  atualizar_limite_ia_psicologo: 'Alterou limite mensal de IA da conta',
+  atualizar_limite_ia_padrao: 'Alterou limite mensal padrão de IA',
 }
 
 const eventoTipoMeta: Record<string, { label: string; tone: 'blue' | 'emerald' | 'amber' | 'rose' | 'slate' }> = {
@@ -118,14 +123,21 @@ export function AdminPage() {
   const [colaboradores, setColaboradores] = useState<AdminColaboradorRow[]>([])
   const [cobrancasAssinatura, setCobrancasAssinatura] = useState<AdminCobrancaAssinaturaRow[]>([])
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogRow[]>([])
+  const [iaLimitePadrao, setIaLimitePadrao] = useState<number>(30)
+  const [iaLimitePadraoInput, setIaLimitePadraoInput] = useState<string>('30')
+  const [iaAplicarTodasContas, setIaAplicarTodasContas] = useState(false)
+  const [savingIaPadrao, setSavingIaPadrao] = useState(false)
+  const [iaHistoricoMensal, setIaHistoricoMensal] = useState<AdminIaUsoMensalRow[]>([])
+  const [iaMesFilter, setIaMesFilter] = useState<string>('todos')
 
   const [activeTab, setActiveTab] = useState<AdminTab>('psicologos')
   const [search, setSearch] = useState('')
   const [accessFilter, setAccessFilter] = useState<AccessFilter>('todos')
 
-  // Controles rápidos por conta (liberar X dias e desconto %)
+  // Controles rápidos por conta (liberar X dias, desconto % e limite mensal de IA)
   const [releaseDaysById, setReleaseDaysById] = useState<Record<string, string>>({})
   const [discountPctById, setDiscountPctById] = useState<Record<string, string>>({})
+  const [iaLimitById, setIaLimitById] = useState<Record<string, string>>({})
 
   // Modal de Histórico da Conta
   const [historyModalOpen, setHistoryModalOpen] = useState(false)
@@ -187,6 +199,10 @@ export function AdminPage() {
       setColaboradores(data.colaboradores)
       setCobrancasAssinatura(data.cobrancasAssinatura ?? [])
       setAuditLogs(data.auditLogs)
+      const nextDefault = typeof data.iaLimitePadrao === 'number' ? data.iaLimitePadrao : 30
+      setIaLimitePadrao(nextDefault)
+      setIaLimitePadraoInput(String(nextDefault))
+      setIaHistoricoMensal(data.iaHistoricoMensal ?? [])
     } catch (err) {
       setError(
         err instanceof Error
@@ -311,6 +327,62 @@ export function AdminPage() {
       setError(err instanceof Error ? err.message : 'Erro ao configurar desconto.')
     } finally {
       setBusyId(null)
+    }
+  }
+
+  async function handleSalvarLimiteIaConta(item: AdminPsicologoRow) {
+    const raw = (iaLimitById[item.id] ?? String(item.ia_limite_mensal ?? iaLimitePadrao)).trim()
+    const limite = Number.parseInt(raw, 10)
+    if (!Number.isFinite(limite) || limite < 0 || limite > 10000 || String(limite) !== raw) {
+      setError('Informe um limite mensal inteiro entre 0 e 10.000 gerações.')
+      return
+    }
+    setError(null)
+    setSuccess(null)
+    setBusyId(item.id)
+    try {
+      await atualizarLimiteIaPsicologo({ targetId: item.id, limite })
+      setSuccess(`Limite mensal do Assistente IA de ${item.nome} atualizado para ${limite} gerações/mês.`)
+      setIaLimitById((prev) => {
+        const next = { ...prev }
+        delete next[item.id]
+        return next
+      })
+      await loadPainel()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao atualizar limite mensal de IA.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleSalvarLimiteIaPadrao(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const raw = iaLimitePadraoInput.trim()
+    const limite = Number.parseInt(raw, 10)
+    if (!Number.isFinite(limite) || limite < 0 || limite > 10000 || String(limite) !== raw) {
+      setError('Informe um limite mensal padrão inteiro entre 0 e 10.000 gerações.')
+      return
+    }
+    setError(null)
+    setSuccess(null)
+    setSavingIaPadrao(true)
+    try {
+      const res = await atualizarLimiteIaPadrao({
+        limite,
+        aplicar_em_todas_contas: iaAplicarTodasContas,
+      })
+      setSuccess(
+        iaAplicarTodasContas
+          ? `Limite padrão alterado para ${res.ia_limite_padrao} gerações/mês e aplicado a ${res.contas_atualizadas} conta(s) existente(s).`
+          : `Limite padrão para novas contas alterado para ${res.ia_limite_padrao} gerações/mês.`,
+      )
+      setIaAplicarTodasContas(false)
+      await loadPainel()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao salvar limite padrão global de IA.')
+    } finally {
+      setSavingIaPadrao(false)
     }
   }
 
@@ -751,6 +823,20 @@ export function AdminPage() {
 
             <button
               type="button"
+              onClick={() => setActiveTab('uso_ia')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+                activeTab === 'uso_ia'
+                  ? 'bg-blue-700 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-800',
+              )}
+            >
+              <Sparkles className="h-4 w-4" />
+              Assistente IA & Limites
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('colaboradores')}
               className={cn(
                 'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
@@ -922,6 +1008,21 @@ export function AdminPage() {
                               <Badge tone="emerald">
                                 <Percent className="h-3 w-3" />
                                 Desconto ativo: {access.discountPercent}% ({formatCurrency(access.finalPrice)})
+                              </Badge>
+                            )}
+
+                            {isSuperAdmin && (
+                              <Badge
+                                tone={
+                                  (item.ia_uso_mes_atual ?? 0) >=
+                                  (item.ia_limite_mensal ?? iaLimitePadrao)
+                                    ? 'amber'
+                                    : 'blue'
+                                }
+                              >
+                                <Sparkles className="h-3 w-3" />
+                                IA no mês: {item.ia_uso_mes_atual ?? 0}/
+                                {item.ia_limite_mensal ?? iaLimitePadrao}
                               </Badge>
                             )}
                           </div>
@@ -1117,6 +1218,41 @@ export function AdminPage() {
                               </Button>
                             )}
                           </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-semibold text-slate-700">
+                              Limite IA/mês:
+                            </span>
+                            <Input
+                              type="number"
+                              min={0}
+                              max={10000}
+                              step="1"
+                              value={
+                                iaLimitById[item.id] ??
+                                String(item.ia_limite_mensal ?? iaLimitePadrao)
+                              }
+                              onChange={(e) =>
+                                setIaLimitById((prev) => ({
+                                  ...prev,
+                                  [item.id]: e.target.value,
+                                }))
+                              }
+                              aria-label={`Limite mensal de gerações de IA para ${item.nome}`}
+                              className="h-8 w-20 text-xs"
+                              disabled={isBusy}
+                            />
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={isBusy}
+                              onClick={() => void handleSalvarLimiteIaConta(item)}
+                              className="h-8 px-3 text-xs border-blue-200 text-blue-800 hover:bg-blue-50"
+                            >
+                              <Sparkles className="h-3 w-3" />
+                              Salvar limite IA
+                            </Button>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -1127,6 +1263,245 @@ export function AdminPage() {
           </CardContent>
         </Card>
       )}
+
+      {/* ABA EXCLUSIVA SUPER ADMIN: ASSISTENTE IA & LIMITES */}
+      {activeTab === 'uso_ia' && isSuperAdmin && (() => {
+        const mesesMap = new Map<
+          string,
+          { ano: number; mes: number; totalGeracoes: number; contasAtivas: number }
+        >()
+        for (const row of iaHistoricoMensal) {
+          const key = `${row.ano}-${String(row.mes).padStart(2, '0')}`
+          const cur = mesesMap.get(key) ?? {
+            ano: row.ano,
+            mes: row.mes,
+            totalGeracoes: 0,
+            contasAtivas: 0,
+          }
+          cur.totalGeracoes += Number(row.geracoes_usadas || 0)
+          if (Number(row.geracoes_usadas || 0) > 0) cur.contasAtivas += 1
+          mesesMap.set(key, cur)
+        }
+        const mesesOrdenados = [...mesesMap.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+        const totalGeracoesMesAtual = psicologos.reduce(
+          (acc, p) => acc + Number(p.ia_uso_mes_atual ?? 0),
+          0,
+        )
+        const totalGeracoesHistorico = iaHistoricoMensal.reduce(
+          (acc, row) => acc + Number(row.geracoes_usadas ?? 0),
+          0,
+        )
+        const historicoFiltrado =
+          iaMesFilter === 'todos'
+            ? iaHistoricoMensal
+            : iaHistoricoMensal.filter(
+                (row) => `${row.ano}-${String(row.mes).padStart(2, '0')}` === iaMesFilter,
+              )
+
+        return (
+          <div className="space-y-6">
+            {/* Configuração global do limite padrão */}
+            <Card>
+              <CardHeader className="border-b border-slate-100 pb-4">
+                <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+                  <Sparkles className="h-5 w-5 text-blue-700" />
+                  Limite Mensal do Assistente Clínico com IA
+                </CardTitle>
+                <CardDescription>
+                  Defina o limite padrão de gerações por mês (renova automaticamente no dia 1º de
+                  cada mês). Você também pode personalizar o limite individual de cada psicólogo na
+                  aba Psicólogos.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-5 space-y-5">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="rounded-2xl border border-blue-100 bg-blue-50/40 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">
+                      Limite padrão atual
+                    </p>
+                    <p className="mt-1 font-display text-2xl font-bold text-blue-950">
+                      {iaLimitePadrao} <span className="text-sm font-medium text-blue-700">gerações/mês</span>
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Total usado neste mês
+                    </p>
+                    <p className="mt-1 font-display text-2xl font-bold text-slate-900">
+                      {totalGeracoesMesAtual} <span className="text-sm font-medium text-slate-500">gerações</span>
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Total acumulado registrado
+                    </p>
+                    <p className="mt-1 font-display text-2xl font-bold text-emerald-700">
+                      {totalGeracoesHistorico} <span className="text-sm font-medium text-slate-500">gerações</span>
+                    </p>
+                  </div>
+                </div>
+
+                <form
+                  onSubmit={(e) => void handleSalvarLimiteIaPadrao(e)}
+                  className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-3"
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <div className="w-full sm:w-56">
+                      <Label htmlFor="admin-ia-limite-padrao">
+                        Limite padrão para novas contas (gerações/mês)
+                      </Label>
+                      <Input
+                        id="admin-ia-limite-padrao"
+                        type="number"
+                        min={0}
+                        max={10000}
+                        step="1"
+                        value={iaLimitePadraoInput}
+                        onChange={(e) => setIaLimitePadraoInput(e.target.value)}
+                        disabled={savingIaPadrao}
+                      />
+                    </div>
+                    <Button type="submit" disabled={savingIaPadrao}>
+                      {savingIaPadrao ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Check className="h-4 w-4" />
+                      )}
+                      Salvar limite padrão
+                    </Button>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={iaAplicarTodasContas}
+                      onChange={(e) => setIaAplicarTodasContas(e.target.checked)}
+                      disabled={savingIaPadrao}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                    />
+                    <span>
+                      Aplicar este novo limite também a todas as contas de psicólogos já cadastradas
+                    </span>
+                  </label>
+                </form>
+              </CardContent>
+            </Card>
+
+            {/* Resumo mensal consolidado */}
+            <Card>
+              <CardHeader className="border-b border-slate-100 pb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <CardTitle className="text-base sm:text-lg">
+                    Histórico Mensal de Uso da IA (Controle de Custo)
+                  </CardTitle>
+                  <CardDescription>
+                    Gerações concluídas com sucesso por mês e por conta. Falhas da API ou tempo
+                    esgotado não entram na contagem.
+                  </CardDescription>
+                </div>
+                {mesesOrdenados.length > 0 && (
+                  <div className="w-full sm:w-52">
+                    <Select
+                      aria-label="Filtrar histórico de IA por mês"
+                      value={iaMesFilter}
+                      onChange={(e) => setIaMesFilter(e.target.value)}
+                      className="h-9 text-xs"
+                    >
+                      <option value="todos">Todos os meses ({iaHistoricoMensal.length})</option>
+                      {mesesOrdenados.map(([key, info]) => (
+                        <option key={key} value={key}>
+                          {String(info.mes).padStart(2, '0')}/{info.ano} — {info.totalGeracoes}{' '}
+                          geração(ões)
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                )}
+              </CardHeader>
+
+              <CardContent className="pt-5 space-y-5">
+                {mesesOrdenados.length > 0 && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {mesesOrdenados.slice(0, 8).map(([key, info]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setIaMesFilter(iaMesFilter === key ? 'todos' : key)}
+                        className={cn(
+                          'rounded-2xl border p-3.5 text-left transition-all cursor-pointer',
+                          iaMesFilter === key
+                            ? 'border-blue-600 bg-blue-50/70 shadow-xs'
+                            : 'border-slate-200/80 bg-white hover:border-blue-300',
+                        )}
+                      >
+                        <p className="text-xs font-semibold text-slate-500">
+                          {String(info.mes).padStart(2, '0')}/{info.ano}
+                        </p>
+                        <p className="mt-1 font-display text-xl font-bold text-slate-900">
+                          {info.totalGeracoes}{' '}
+                          <span className="text-xs font-medium text-slate-500">gerações</span>
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {info.contasAtivas} conta(s) utilizaram IA
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {historicoFiltrado.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 py-10 text-center text-sm text-slate-500">
+                    Nenhuma geração de IA registrada neste período ainda.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200/80">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        <tr>
+                          <th className="px-4 py-3">Mês/Ano</th>
+                          <th className="px-4 py-3">Psicólogo</th>
+                          <th className="px-4 py-3">Gerações no mês</th>
+                          <th className="px-4 py-3">Limite atual</th>
+                          <th className="px-4 py-3">Última geração</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {historicoFiltrado.map((row) => {
+                          const lim = row.ia_limite_mensal ?? iaLimitePadrao
+                          const atingiu = row.geracoes_usadas >= lim
+                          return (
+                            <tr key={row.id} className="hover:bg-blue-50/30">
+                              <td className="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">
+                                {String(row.mes).padStart(2, '0')}/{row.ano}
+                              </td>
+                              <td className="px-4 py-3">
+                                <p className="font-semibold text-slate-900">{row.psicologo_nome}</p>
+                                <p className="text-[11px] text-slate-500">{row.psicologo_email}</p>
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap">
+                                <Badge tone={atingiu ? 'amber' : 'blue'}>
+                                  {row.geracoes_usadas} geração(ões)
+                                </Badge>
+                              </td>
+                              <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                                {lim}/mês
+                              </td>
+                              <td className="px-4 py-3 text-slate-500 whitespace-nowrap">
+                                {row.ultima_geracao_em
+                                  ? `${formatShortDatePtBr(row.ultima_geracao_em)} às ${formatTimePtBr(row.ultima_geracao_em)}`
+                                  : '—'}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        )
+      })()}
 
       {/* ABA 2: COLABORADORES (EXCLUSIVO DO SUPER ADMIN KEVIN) */}
       {activeTab === 'colaboradores' && isSuperAdmin && (

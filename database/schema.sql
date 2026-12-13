@@ -448,3 +448,59 @@ ALTER TABLE public.cobrancas_assinatura ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.cobrancas_assinatura FROM PUBLIC, anonymous, authenticated;
 CREATE INDEX IF NOT EXISTS idx_cobrancas_assinatura_comp ON public.cobrancas_assinatura (competencia DESC, data_vencimento DESC);
 CREATE INDEX IF NOT EXISTS idx_cobrancas_assinatura_psicologo ON public.cobrancas_assinatura (psicologo_id, competencia DESC);
+
+-- ----------------------------------------------------------------------------
+-- 8. Controle de Limite Mensal e Histórico do Assistente Clínico com IA
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.psicologos
+  ADD COLUMN IF NOT EXISTS ia_limite_mensal integer NOT NULL DEFAULT 30
+    CHECK (ia_limite_mensal >= 0 AND ia_limite_mensal <= 10000);
+
+CREATE TABLE IF NOT EXISTS public.configuracoes_sistema (
+  chave text PRIMARY KEY,
+  valor_texto text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+INSERT INTO public.configuracoes_sistema (chave, valor_texto)
+VALUES ('ia_limite_mensal_padrao', '30')
+ON CONFLICT (chave) DO NOTHING;
+
+ALTER TABLE public.configuracoes_sistema ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.configuracoes_sistema FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT ON public.configuracoes_sistema TO authenticated;
+
+DROP POLICY IF EXISTS configuracoes_sistema_read_ia_default ON public.configuracoes_sistema;
+CREATE POLICY configuracoes_sistema_read_ia_default ON public.configuracoes_sistema
+  FOR SELECT TO authenticated
+  USING (chave = 'ia_limite_mensal_padrao');
+
+CREATE TABLE IF NOT EXISTS public.ia_uso_mensal (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id uuid NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  ano integer NOT NULL CHECK (ano >= 2024 AND ano <= 2100),
+  mes integer NOT NULL CHECK (mes >= 1 AND mes <= 12),
+  geracoes_usadas integer NOT NULL DEFAULT 0 CHECK (geracoes_usadas >= 0),
+  ultima_geracao_em timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (psicologo_id, ano, mes)
+);
+
+ALTER TABLE public.ia_uso_mensal ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.ia_uso_mensal FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT ON public.ia_uso_mensal TO authenticated;
+
+DROP POLICY IF EXISTS ia_uso_mensal_own_select ON public.ia_uso_mensal;
+CREATE POLICY ia_uso_mensal_own_select ON public.ia_uso_mensal
+  FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = ia_uso_mensal.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+CREATE INDEX IF NOT EXISTS idx_ia_uso_mensal_periodo ON public.ia_uso_mensal (ano DESC, mes DESC);
+CREATE INDEX IF NOT EXISTS idx_ia_uso_mensal_psicologo ON public.ia_uso_mensal (psicologo_id, ano DESC, mes DESC);

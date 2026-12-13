@@ -95,6 +95,7 @@ export interface Psicologo {
   backup_email_ativo?: boolean
   backup_email_destino?: string | null
   ultimo_backup_em?: string | null
+  ia_limite_mensal?: number | null
   // Parte 1 — Personalização visual
   logo_url?: string | null
   logo_formato?: LogoFormato | null

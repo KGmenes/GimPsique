@@ -1,10 +1,29 @@
 import { GoogleGenAI, Type, type Schema } from '@google/genai'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { Pool } from 'pg'
 
 type AcaoAssistente =
   | 'plano_terapeutico'
   | 'estruturar_evolucao'
   | 'atividade_terapeutica'
+
+type AcaoEndpoint = AcaoAssistente | 'consultar_uso'
+
+export interface UsoMensalIA {
+  ano: number
+  mes: number
+  usadas: number
+  limite: number
+  restantes: number
+  proximaRenovacao: string
+}
+
+export interface AssistenteExecOptions {
+  authHeader?: string | string[]
+  neonDataApiUrl?: string
+  databaseUrl?: string
+  resolvedAuth?: { psicologoId: string; authUserId: string } | null
+}
 
 interface VercelLikeRequest extends IncomingMessage {
   body?: unknown
@@ -17,6 +36,63 @@ interface VercelLikeResponse extends ServerResponse {
 
 const FLASH_MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'] as const
 const MAX_BODY_BYTES = 32 * 1024
+const DEFAULT_AI_MONTHLY_LIMIT = 30
+
+let cachedPool: Pool | null = null
+let cachedConnectionString = ''
+const inFlightByPsicologo = new Set<string>()
+
+function getPool(databaseUrl: string): Pool {
+  if (cachedPool && cachedConnectionString === databaseUrl) {
+    return cachedPool
+  }
+  cachedConnectionString = databaseUrl
+  cachedPool = new Pool({
+    connectionString: databaseUrl,
+    max: 5,
+    idleTimeoutMillis: 15000,
+    connectionTimeoutMillis: 10000,
+  })
+  return cachedPool
+}
+
+function getCurrentSaoPauloPeriod(): {
+  ano: number
+  mes: number
+  proximaRenovacao: string
+} {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(new Date())
+
+  const ano = Number(parts.find((p) => p.type === 'year')?.value ?? new Date().getFullYear())
+  const mes = Number(parts.find((p) => p.type === 'month')?.value ?? new Date().getMonth() + 1)
+  const nextAno = mes === 12 ? ano + 1 : ano
+  const nextMes = mes === 12 ? 1 : mes + 1
+  const proximaRenovacao = `01/${String(nextMes).padStart(2, '0')}/${nextAno}`
+
+  return { ano, mes, proximaRenovacao }
+}
+
+function isValidParsedResponse(acao: AcaoAssistente, parsed: unknown): boolean {
+  if (!parsed || typeof parsed !== 'object') return false
+  const data = parsed as Record<string, unknown>
+  if (acao === 'plano_terapeutico') {
+    return (
+      typeof data.titulo === 'string' &&
+      data.titulo.trim().length > 0 &&
+      typeof data.resumo_clinico === 'string'
+    )
+  }
+  if (acao === 'atividade_terapeutica') {
+    return typeof data.titulo === 'string' && data.titulo.trim().length > 0
+  }
+  return (
+    typeof data.evolucao_prontuario === 'string' && data.evolucao_prontuario.trim().length > 0
+  )
+}
 
 function redactAccidentalPii(text: string): string {
   return text
@@ -302,46 +378,154 @@ export interface AssistenteExecResult {
   payload: Record<string, unknown>
 }
 
-export async function verificarTokenSessaoNeon(
+export async function resolveAuthenticatedPsicologo(
   authHeader: string | string[] | undefined,
   neonDataApiUrl: string | undefined,
-): Promise<boolean> {
+): Promise<{ psicologoId: string; authUserId: string } | null> {
   const rawHeader = Array.isArray(authHeader) ? authHeader[0] : authHeader
-  if (!rawHeader || !rawHeader.startsWith('Bearer ')) return false
+  if (!rawHeader || !rawHeader.startsWith('Bearer ')) return null
   const token = rawHeader.slice('Bearer '.length).trim()
-  if (!token || token.split('.').length !== 3) return false
+  if (!token || token.split('.').length !== 3) return null
 
   const baseUrl = neonDataApiUrl?.trim().replace(/\/+$/, '')
-  if (!baseUrl) return false
+  if (!baseUrl) return null
 
   try {
-    const response = await fetch(`${baseUrl}/psicologos?select=id&limit=1`, {
+    const response = await fetch(`${baseUrl}/psicologos?select=id,auth_user_id&limit=1`, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
       },
     })
-    return response.ok
+    if (!response.ok) return null
+    const rows = (await response.json()) as { id?: string; auth_user_id?: string }[]
+    if (!Array.isArray(rows) || rows.length === 0 || !rows[0]?.id || !rows[0]?.auth_user_id) {
+      return null
+    }
+    return {
+      psicologoId: rows[0].id,
+      authUserId: rows[0].auth_user_id,
+    }
   } catch {
-    return false
+    return null
   }
+}
+
+export async function verificarTokenSessaoNeon(
+  authHeader: string | string[] | undefined,
+  neonDataApiUrl: string | undefined,
+): Promise<boolean> {
+  const resolved = await resolveAuthenticatedPsicologo(authHeader, neonDataApiUrl)
+  return resolved !== null
+}
+
+async function fetchUsoMensalPsicologo(
+  pool: Pool,
+  authUserId: string,
+): Promise<{ psicologoId: string; uso: UsoMensalIA } | null> {
+  const { ano, mes, proximaRenovacao } = getCurrentSaoPauloPeriod()
+  const { rows } = await pool.query<{
+    id: string
+    ia_limite_mensal: number | null
+    geracoes_usadas: number | null
+    limite_padrao: string | null
+  }>(
+    `SELECT
+       p.id,
+       p.ia_limite_mensal,
+       u.geracoes_usadas,
+       (
+         SELECT c.valor_texto
+         FROM public.configuracoes_sistema c
+         WHERE c.chave = 'ia_limite_mensal_padrao'
+         LIMIT 1
+       ) AS limite_padrao
+     FROM public.psicologos p
+     LEFT JOIN public.ia_uso_mensal u
+       ON u.psicologo_id = p.id
+      AND u.ano = $2
+      AND u.mes = $3
+     WHERE p.auth_user_id = $1
+     LIMIT 1`,
+    [authUserId, ano, mes],
+  )
+
+  const row = rows[0]
+  if (!row) return null
+
+  const fallbackDefault =
+    row.limite_padrao && /^\d+$/.test(row.limite_padrao.trim())
+      ? Number(row.limite_padrao.trim())
+      : DEFAULT_AI_MONTHLY_LIMIT
+
+  const limite =
+    typeof row.ia_limite_mensal === 'number' && Number.isFinite(row.ia_limite_mensal)
+      ? Math.max(0, Math.floor(row.ia_limite_mensal))
+      : fallbackDefault
+
+  const usadas =
+    typeof row.geracoes_usadas === 'number' && Number.isFinite(row.geracoes_usadas)
+      ? Math.max(0, Math.floor(row.geracoes_usadas))
+      : 0
+
+  return {
+    psicologoId: row.id,
+    uso: {
+      ano,
+      mes,
+      usadas,
+      limite,
+      restantes: Math.max(0, limite - usadas),
+      proximaRenovacao,
+    },
+  }
+}
+
+async function incrementUsoMensalPsicologo(
+  pool: Pool,
+  psicologoId: string,
+  ano: number,
+  mes: number,
+  limite: number,
+  proximaRenovacao: string,
+): Promise<UsoMensalIA> {
+  const { rows } = await pool.query<{ geracoes_usadas: number }>(
+    `INSERT INTO public.ia_uso_mensal
+       (psicologo_id, ano, mes, geracoes_usadas, ultima_geracao_em, created_at, updated_at)
+     VALUES ($1, $2, $3, 1, NOW(), NOW(), NOW())
+     ON CONFLICT (psicologo_id, ano, mes)
+     DO UPDATE SET
+       geracoes_usadas = public.ia_uso_mensal.geracoes_usadas + 1,
+       ultima_geracao_em = NOW(),
+       updated_at = NOW()
+     RETURNING geracoes_usadas`,
+    [psicologoId, ano, mes],
+  )
+
+  const usadas = Math.max(1, Number(rows[0]?.geracoes_usadas ?? 1))
+  return {
+    ano,
+    mes,
+    usadas,
+    limite,
+    restantes: Math.max(0, limite - usadas),
+    proximaRenovacao,
+  }
+}
+
+function buildLimitReachedMessage(uso: UsoMensalIA): string {
+  if (uso.limite <= 0) {
+    return 'O uso do Assistente Clínico com IA está temporariamente desativado para esta conta. Fale com o administrador se precisar liberar novas gerações.'
+  }
+  return `Você atingiu o limite de ${uso.limite} gerações do Assistente IA neste mês. Seu contador renova automaticamente no dia 1º (${uso.proximaRenovacao}).`
 }
 
 export async function executarAssistenteClinico(
   body: unknown,
   apiKey: string | undefined,
+  options?: AssistenteExecOptions,
 ): Promise<AssistenteExecResult> {
-  if (!apiKey || !apiKey.trim()) {
-    return {
-      status: 503,
-      payload: {
-        error:
-          'GEMINI_API_KEY não configurada no servidor. Configure a variável no .env local ou nas variáveis de ambiente da Vercel.',
-      },
-    }
-  }
-
   if (!body || typeof body !== 'object') {
     return {
       status: 400,
@@ -350,99 +534,217 @@ export async function executarAssistenteClinico(
   }
 
   const { acao, contexto } = body as { acao?: unknown; contexto?: unknown }
+  const acaoTyped = acao as AcaoEndpoint
   if (
-    acao !== 'plano_terapeutico' &&
-    acao !== 'estruturar_evolucao' &&
-    acao !== 'atividade_terapeutica'
+    acaoTyped !== 'consultar_uso' &&
+    acaoTyped !== 'plano_terapeutico' &&
+    acaoTyped !== 'estruturar_evolucao' &&
+    acaoTyped !== 'atividade_terapeutica'
   ) {
     return {
       status: 400,
       payload: {
         error:
-          'Ação inválida. Utilize "plano_terapeutico", "estruturar_evolucao" ou "atividade_terapeutica".',
+          'Ação inválida. Utilize "consultar_uso", "plano_terapeutico", "estruturar_evolucao" ou "atividade_terapeutica".',
       },
     }
   }
 
-  const { prompt, schema } = buildPromptAndSchema(acao, contexto)
-  const ai = new GoogleGenAI({ apiKey: apiKey.trim() })
-
-  let lastErrorMessage = 'Falha ao gerar resposta com o Gemini.'
-
-  for (const model of FLASH_MODELS) {
-    try {
-      const modelConfig: Record<string, unknown> = {
-        systemInstruction: SYSTEM_INSTRUCTION,
-        responseMimeType: 'application/json',
-        responseSchema: schema,
-        temperature: acao === 'estruturar_evolucao' ? 0.35 : 0.55,
-      }
-      // gemini-3.5-flash com thinkingBudget=0 reduz a latência de >2 min para ~3-6s mantendo JSON estruturado
-      if (model === 'gemini-3.5-flash') {
-        modelConfig.thinkingConfig = { thinkingBudget: 0 }
-      }
-
-      const timeoutMs = 45_000
-      let timeoutHandle: ReturnType<typeof setTimeout> | undefined
-      const response = await Promise.race([
-        ai.models.generateContent({
-          model,
-          contents: prompt,
-          config: modelConfig,
-        }),
-        new Promise<never>((_, reject) => {
-          timeoutHandle = setTimeout(
-            () => reject(new Error(`Tempo limite excedido ao aguardar o modelo ${model}.`)),
-            timeoutMs,
-          )
-        }),
-      ]).finally(() => {
-        if (timeoutHandle) clearTimeout(timeoutHandle)
-      })
-
-      const rawText = response.text?.trim() ?? ''
-      if (!rawText) {
-        lastErrorMessage = 'O modelo retornou uma resposta vazia.'
-        continue
-      }
-
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(rawText) as unknown
-      } catch {
-        const cleaned = rawText
-          .replace(/^```json\s*/i, '')
-          .replace(/^```\s*/i, '')
-          .replace(/\s*```$/i, '')
-          .trim()
-        parsed = JSON.parse(cleaned) as unknown
-      }
-
-      return {
-        status: 200,
-        payload: {
-          ok: true,
-          acao,
-          model,
-          data: parsed,
-        },
-      }
-    } catch (err) {
-      lastErrorMessage = err instanceof Error ? err.message : String(err)
-      // Se erro de autenticação/chave inválida, não precisa tentar outro modelo
-      if (lastErrorMessage.includes('API_KEY') || lastErrorMessage.includes('401')) {
-        break
-      }
+  const authInfo =
+    options?.resolvedAuth ??
+    (await resolveAuthenticatedPsicologo(options?.authHeader, options?.neonDataApiUrl))
+  if (!authInfo) {
+    return {
+      status: 401,
+      payload: {
+        error: 'Acesso não autorizado. Faça login no GimPsique para utilizar o Assistente Clínico.',
+      },
     }
   }
 
-  console.error('[GimPsique /api/assistente-clinico] Erro Gemini:', lastErrorMessage)
-  return {
-    status: 502,
-    payload: {
-      error:
-        'Não foi possível gerar com IA no momento. Verifique a chave GEMINI_API_KEY ou tente novamente em instantes.',
-    },
+  const databaseUrl = options?.databaseUrl?.trim()
+  if (!databaseUrl) {
+    return {
+      status: 503,
+      payload: {
+        error: 'Banco de dados não configurado no servidor para controle de uso do Assistente IA.',
+      },
+    }
+  }
+
+  const pool = getPool(databaseUrl)
+  let quotaInfo: { psicologoId: string; uso: UsoMensalIA } | null = null
+  try {
+    quotaInfo = await fetchUsoMensalPsicologo(pool, authInfo.authUserId)
+  } catch (err) {
+    console.error('[GimPsique /api/assistente-clinico] Erro ao consultar limite mensal:', err)
+    return {
+      status: 500,
+      payload: {
+        error: 'Não foi possível verificar seu limite mensal do Assistente IA agora. Tente novamente.',
+      },
+    }
+  }
+
+  if (!quotaInfo) {
+    return {
+      status: 403,
+      payload: {
+        error: 'Conta profissional não localizada para utilizar o Assistente Clínico.',
+      },
+    }
+  }
+
+  if (acaoTyped === 'consultar_uso') {
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        acao: 'consultar_uso',
+        uso: quotaInfo.uso,
+      },
+    }
+  }
+
+  if (quotaInfo.uso.usadas >= quotaInfo.uso.limite) {
+    return {
+      status: 429,
+      payload: {
+        code: 'AI_MONTHLY_LIMIT_REACHED',
+        error: buildLimitReachedMessage(quotaInfo.uso),
+        uso: quotaInfo.uso,
+      },
+    }
+  }
+
+  if (!apiKey || !apiKey.trim()) {
+    return {
+      status: 503,
+      payload: {
+        error:
+          'GEMINI_API_KEY não configurada no servidor. Configure a variável no .env local ou nas variáveis de ambiente da Vercel.',
+        uso: quotaInfo.uso,
+      },
+    }
+  }
+
+  if (inFlightByPsicologo.has(quotaInfo.psicologoId)) {
+    return {
+      status: 429,
+      payload: {
+        code: 'AI_GENERATION_IN_PROGRESS',
+        error: 'Já existe uma geração do Assistente IA em andamento. Aguarde a conclusão.',
+        uso: quotaInfo.uso,
+      },
+    }
+  }
+
+  inFlightByPsicologo.add(quotaInfo.psicologoId)
+  try {
+    const { prompt, schema } = buildPromptAndSchema(acaoTyped, contexto)
+    const ai = new GoogleGenAI({ apiKey: apiKey.trim() })
+
+    let lastErrorMessage = 'Falha ao gerar resposta com o Gemini.'
+
+    for (const model of FLASH_MODELS) {
+      try {
+        const modelConfig: Record<string, unknown> = {
+          systemInstruction: SYSTEM_INSTRUCTION,
+          responseMimeType: 'application/json',
+          responseSchema: schema,
+          temperature: acaoTyped === 'estruturar_evolucao' ? 0.35 : 0.55,
+        }
+        // gemini-3.5-flash com thinkingBudget=0 reduz a latência de >2 min para ~3-6s mantendo JSON estruturado
+        if (model === 'gemini-3.5-flash') {
+          modelConfig.thinkingConfig = { thinkingBudget: 0 }
+        }
+
+        const timeoutMs = 45_000
+        let timeoutHandle: ReturnType<typeof setTimeout> | undefined
+        const response = await Promise.race([
+          ai.models.generateContent({
+            model,
+            contents: prompt,
+            config: modelConfig,
+          }),
+          new Promise<never>((_, reject) => {
+            timeoutHandle = setTimeout(
+              () => reject(new Error(`Tempo limite excedido ao aguardar o modelo ${model}.`)),
+              timeoutMs,
+            )
+          }),
+        ]).finally(() => {
+          if (timeoutHandle) clearTimeout(timeoutHandle)
+        })
+
+        const rawText = response.text?.trim() ?? ''
+        if (!rawText) {
+          lastErrorMessage = 'O modelo retornou uma resposta vazia.'
+          continue
+        }
+
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(rawText) as unknown
+        } catch {
+          const cleaned = rawText
+            .replace(/^```json\s*/i, '')
+            .replace(/^```\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim()
+          parsed = JSON.parse(cleaned) as unknown
+        }
+
+        if (!isValidParsedResponse(acaoTyped, parsed)) {
+          lastErrorMessage = 'A resposta estruturada do modelo veio incompleta.'
+          continue
+        }
+
+        // Só contabiliza a geração após sucesso confirmado da API de IA e validação do conteúdo
+        let usoAtualizado = quotaInfo.uso
+        try {
+          usoAtualizado = await incrementUsoMensalPsicologo(
+            pool,
+            quotaInfo.psicologoId,
+            quotaInfo.uso.ano,
+            quotaInfo.uso.mes,
+            quotaInfo.uso.limite,
+            quotaInfo.uso.proximaRenovacao,
+          )
+        } catch (incErr) {
+          console.error('[GimPsique /api/assistente-clinico] Erro ao registrar uso mensal:', incErr)
+        }
+
+        return {
+          status: 200,
+          payload: {
+            ok: true,
+            acao: acaoTyped,
+            model,
+            data: parsed,
+            uso: usoAtualizado,
+          },
+        }
+      } catch (err) {
+        lastErrorMessage = err instanceof Error ? err.message : String(err)
+        // Se erro de autenticação/chave inválida, não precisa tentar outro modelo
+        if (lastErrorMessage.includes('API_KEY') || lastErrorMessage.includes('401')) {
+          break
+        }
+      }
+    }
+
+    console.error('[GimPsique /api/assistente-clinico] Erro Gemini:', lastErrorMessage)
+    return {
+      status: 502,
+      payload: {
+        error:
+          'Não foi possível gerar com IA no momento. Esta tentativa não foi descontada do seu limite mensal — tente novamente em instantes.',
+        uso: quotaInfo.uso,
+      },
+    }
+  } finally {
+    inFlightByPsicologo.delete(quotaInfo.psicologoId)
   }
 }
 
@@ -500,11 +802,11 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     return
   }
 
-  const isAuthenticated = await verificarTokenSessaoNeon(
+  const resolvedAuth = await resolveAuthenticatedPsicologo(
     req.headers.authorization,
     process.env.VITE_NEON_DATA_API_URL,
   )
-  if (!isAuthenticated) {
+  if (!resolvedAuth) {
     sendJson(res, 401, {
       error: 'Acesso não autorizado. Faça login no GimPsique para utilizar o Assistente Clínico.',
     })
@@ -523,6 +825,11 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     return
   }
 
-  const result = await executarAssistenteClinico(body, process.env.GEMINI_API_KEY)
+  const result = await executarAssistenteClinico(body, process.env.GEMINI_API_KEY, {
+    authHeader: req.headers.authorization,
+    neonDataApiUrl: process.env.VITE_NEON_DATA_API_URL,
+    databaseUrl: process.env.DATABASE_URL,
+    resolvedAuth,
+  })
   sendJson(res, result.status, result.payload)
 }

@@ -97,6 +97,17 @@ function sanitizePermissoes(raw: unknown): PermissoesColaborador {
   }
 }
 
+function getCurrentSaoPauloYearMonth(): { ano: number; mes: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(new Date())
+  const ano = Number(parts.find((p) => p.type === 'year')?.value ?? new Date().getFullYear())
+  const mes = Number(parts.find((p) => p.type === 'month')?.value ?? new Date().getMonth() + 1)
+  return { ano, mes }
+}
+
 function asTrimmed(value: unknown, maxLen = 200): string | null {
   if (typeof value !== 'string') return null
   const clean = value.trim()
@@ -256,6 +267,7 @@ export async function executarAdminAction(params: {
     // 1. LISTAR PAINEL (psicólogos, colaboradores [só super_admin], financeiro SaaS [só super_admin] e auditoria)
     // ------------------------------------------------------------------------
     if (acao === 'listar_painel') {
+      const { ano: anoAtual, mes: mesAtual } = getCurrentSaoPauloYearMonth()
       const { rows: psicologosRaw } = await pool.query(
         `SELECT
            p.id,
@@ -281,17 +293,25 @@ export async function executarAdminAction(params: {
            p.paid_until,
            p.desconto_proxima_fatura_percent,
            p.asaas_customer_id,
+           p.ia_limite_mensal,
            p.created_at,
+           COALESCE(u_cur.geracoes_usadas, 0)::int AS ia_uso_mes_atual,
+           (SELECT COALESCE(SUM(u_all.geracoes_usadas), 0)::int FROM public.ia_uso_mensal u_all WHERE u_all.psicologo_id = p.id) AS ia_uso_total,
            (SELECT count(*)::int FROM public.pacientes pac WHERE pac.psicologo_id = p.id) AS total_pacientes,
            (SELECT count(*)::int FROM public.sessoes ses WHERE ses.psicologo_id = p.id) AS total_sessoes
          FROM public.psicologos p
+         LEFT JOIN public.ia_uso_mensal u_cur
+           ON u_cur.psicologo_id = p.id
+          AND u_cur.ano = $1
+          AND u_cur.mes = $2
          WHERE p.role = 'psicologo'
          ORDER BY
            CASE p.status_conta WHEN 'bloqueado' THEN 2 WHEN 'pendente' THEN 0 ELSE 1 END,
            p.created_at DESC`,
+        [anoAtual, mesAtual],
       )
 
-      // Oculta dados financeiros/assinatura para colaboradores (somente super_admin vê)
+      // Oculta dados financeiros/assinatura e consumo de IA para colaboradores (somente super_admin vê)
       const psicologos = actorIsSuperAdmin
         ? psicologosRaw
         : psicologosRaw.map((row) => ({
@@ -305,11 +325,16 @@ export async function executarAdminAction(params: {
             paid_until: null,
             desconto_proxima_fatura_percent: null,
             asaas_customer_id: null,
+            ia_limite_mensal: null,
+            ia_uso_mes_atual: null,
+            ia_uso_total: null,
           }))
 
       let colaboradores: unknown[] = []
       let auditLogs: unknown[] = []
       let cobrancasAssinatura: unknown[] = []
+      let iaLimitePadrao = 30
+      let iaHistoricoMensal: unknown[] = []
 
       if (actorIsSuperAdmin) {
         const colabRes = await pool.query(
@@ -349,6 +374,34 @@ export async function executarAdminAction(params: {
         )
         cobrancasAssinatura = cobrancasRes.rows
 
+        const iaCfgRes = await pool.query<{ valor_texto: string }>(
+          `SELECT valor_texto
+           FROM public.configuracoes_sistema
+           WHERE chave = 'ia_limite_mensal_padrao'
+           LIMIT 1`,
+        )
+        if (iaCfgRes.rows[0]?.valor_texto && /^\d+$/.test(iaCfgRes.rows[0].valor_texto.trim())) {
+          iaLimitePadrao = Number(iaCfgRes.rows[0].valor_texto.trim())
+        }
+
+        const iaHistRes = await pool.query(
+          `SELECT
+             u.id,
+             u.psicologo_id,
+             p.nome AS psicologo_nome,
+             p.email AS psicologo_email,
+             p.ia_limite_mensal,
+             u.ano,
+             u.mes,
+             u.geracoes_usadas,
+             u.ultima_geracao_em
+           FROM public.ia_uso_mensal u
+           JOIN public.psicologos p ON p.id = u.psicologo_id
+           ORDER BY u.ano DESC, u.mes DESC, u.geracoes_usadas DESC, p.nome ASC
+           LIMIT 500`,
+        )
+        iaHistoricoMensal = iaHistRes.rows
+
         const logsRes = await pool.query(
           `SELECT id, actor_email, actor_role, acao, alvo_email, detalhes, created_at
            FROM public.admin_audit_logs
@@ -380,6 +433,8 @@ export async function executarAdminAction(params: {
           colaboradores,
           cobrancasAssinatura,
           auditLogs,
+          iaLimitePadrao,
+          iaHistoricoMensal,
         },
       }
     }
@@ -1951,6 +2006,134 @@ export async function executarAdminAction(params: {
           ok: true,
           conta: profRes.rows[0],
           eventos: eventosRes.rows,
+        },
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 17. ATUALIZAR LIMITE MENSAL DE IA DE UM PSICÓLOGO (EXCLUSIVO SUPER ADMIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'atualizar_limite_ia_psicologo') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: {
+            error: 'Somente o administrador principal pode alterar o limite de gerações de IA.',
+          },
+        }
+      }
+
+      const targetId = asTrimmed(reqData.targetId, 80)
+      const limiteRaw = Number(reqData.limite)
+      if (!targetId) {
+        return { status: 400, payload: { error: 'Informe a conta do psicólogo.' } }
+      }
+      if (!Number.isInteger(limiteRaw) || limiteRaw < 0 || limiteRaw > 10000) {
+        return {
+          status: 400,
+          payload: { error: 'Informe um limite mensal inteiro entre 0 e 10.000 gerações.' },
+        }
+      }
+
+      const targetRes = await pool.query<{
+        id: string
+        email: string
+        ia_limite_mensal: number | null
+      }>(
+        `SELECT id, email, ia_limite_mensal
+         FROM public.psicologos
+         WHERE id = $1 AND role = 'psicologo'
+         LIMIT 1`,
+        [targetId],
+      )
+      const target = targetRes.rows[0]
+      if (!target) {
+        return { status: 404, payload: { error: 'Psicólogo não encontrado.' } }
+      }
+
+      await pool.query(
+        `UPDATE public.psicologos
+         SET ia_limite_mensal = $1, updated_at = NOW()
+         WHERE id = $2`,
+        [limiteRaw, target.id],
+      )
+
+      await logAudit(
+        pool,
+        actor,
+        'atualizar_limite_ia_psicologo',
+        { id: target.id, email: target.email },
+        {
+          limite_anterior: target.ia_limite_mensal ?? 30,
+          limite_novo: limiteRaw,
+        },
+      )
+
+      return {
+        status: 200,
+        payload: { ok: true, ia_limite_mensal: limiteRaw },
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 18. ATUALIZAR LIMITE PADRÃO GLOBAL DE IA (EXCLUSIVO SUPER ADMIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'atualizar_limite_ia_padrao') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: {
+            error: 'Somente o administrador principal pode alterar o limite padrão global de IA.',
+          },
+        }
+      }
+
+      const limiteRaw = Number(reqData.limite)
+      const aplicarEmTodas = Boolean(reqData.aplicar_em_todas_contas)
+      if (!Number.isInteger(limiteRaw) || limiteRaw < 0 || limiteRaw > 10000) {
+        return {
+          status: 400,
+          payload: { error: 'Informe um limite mensal inteiro entre 0 e 10.000 gerações.' },
+        }
+      }
+
+      await pool.query(
+        `INSERT INTO public.configuracoes_sistema (chave, valor_texto, updated_at)
+         VALUES ('ia_limite_mensal_padrao', $1, NOW())
+         ON CONFLICT (chave)
+         DO UPDATE SET valor_texto = EXCLUDED.valor_texto, updated_at = NOW()`,
+        [String(limiteRaw)],
+      )
+
+      let contasAtualizadas = 0
+      if (aplicarEmTodas) {
+        const updRes = await pool.query(
+          `UPDATE public.psicologos
+           SET ia_limite_mensal = $1, updated_at = NOW()
+           WHERE role = 'psicologo'`,
+          [limiteRaw],
+        )
+        contasAtualizadas = updRes.rowCount ?? 0
+      }
+
+      await logAudit(
+        pool,
+        actor,
+        'atualizar_limite_ia_padrao',
+        { id: null, email: null },
+        {
+          limite_novo: limiteRaw,
+          aplicar_em_todas_contas: aplicarEmTodas,
+          contas_atualizadas: contasAtualizadas,
+        },
+      )
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          ia_limite_padrao: limiteRaw,
+          contas_atualizadas: contasAtualizadas,
         },
       }
     }
