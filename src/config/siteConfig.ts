@@ -10,9 +10,10 @@ export const SITE_CONFIG = {
   supportWhatsAppNumber: '5511917115620',
   supportWhatsAppDisplay: '(11) 91711-5620',
   supportWhatsAppMessage: 'Olá! Quero saber mais sobre o GimPsique.',
-  // Controle de selos "Em breve" para funcionalidades ainda em desenvolvimento
+  supportEmail: 'gimeneskevin@gmail.com',
+  // Controle de status de funcionalidades
   featuresStatus: {
-    receitaSaudeReady: false,
+    receitaSaudeReady: true,
     agendamentoOnlineReady: false,
   },
 } as const
