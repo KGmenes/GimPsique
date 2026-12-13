@@ -76,7 +76,18 @@ export function PacienteDetalhesPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(initialMessage)
-  const [activeTab, setActiveTab] = useState<ProfileTab>('sessoes')
+  const [activeTab, setActiveTab] = useState<ProfileTab>(() => {
+    const tabParam = new URLSearchParams(location.search).get('tab')
+    if (
+      tabParam === 'dados' ||
+      tabParam === 'sessoes' ||
+      tabParam === 'documentos' ||
+      tabParam === 'financeiro'
+    ) {
+      return tabParam
+    }
+    return 'sessoes'
+  })
 
   // Modal de sessão
   const [modalOpen, setModalOpen] = useState(false)

@@ -425,10 +425,10 @@ export function SessoesPacienteSection({
                                 privacyMode,
                               })
                             }
-                            title="Imprimir Recibo de Pagamento"
+                            title="Imprimir Comprovante de Pagamento para o paciente (diferente do recibo oficial Receita Saúde)"
                           >
                             <Receipt className="h-3.5 w-3.5" />
-                            Recibo
+                            Comprovante
                           </Button>
                         )}
 

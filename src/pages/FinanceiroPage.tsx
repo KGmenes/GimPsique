@@ -32,6 +32,7 @@ import {
   YAxis,
 } from 'recharts'
 import { ConfirmPaymentModal } from '@/components/financeiro/ConfirmPaymentModal'
+import { ReceitaSaudeSection } from '@/components/financeiro/ReceitaSaudeSection'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -56,6 +57,7 @@ import {
   getClinicDisplayName,
 } from '@/lib/personalizacao'
 import { maskClinicalText, maskCurrency, maskPatientName } from '@/lib/privacy'
+import { getPendingReceitaSaudeMonths } from '@/lib/receitaSaude'
 import { emitirReciboSessaoComRegistro } from '@/lib/recibos'
 import {
   canEmitirReciboSessao,
@@ -88,6 +90,7 @@ import type {
   AuditoriaFinanceira,
   FormaPagamentoTransacao,
   Paciente,
+  ReceitaSaudeCompetencia,
   ReciboEmitido,
   Sessao,
   StatusTransacao,
@@ -128,12 +131,16 @@ export function FinanceiroPage() {
   const now = new Date()
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth())
   const [selectedYear, setSelectedYear] = useState(now.getFullYear())
+  const [activeSection, setActiveSection] = useState<'fluxo' | 'receita_saude'>('fluxo')
   const [filter, setFilter] = useState<LedgerFilter>('todos')
 
   const [pacientes, setPacientes] = useState<Paciente[]>([])
   const [sessoes, setSessoes] = useState<Sessao[]>([])
   const [transacoes, setTransacoes] = useState<TransacaoFinanceira[]>([])
   const [recibos, setRecibos] = useState<ReciboEmitido[]>([])
+  const [competenciasReceitaSaude, setCompetenciasReceitaSaude] = useState<
+    ReceitaSaudeCompetencia[]
+  >([])
   const [auditoria, setAuditoria] = useState<AuditoriaFinanceira[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -171,7 +178,7 @@ export function FinanceiroPage() {
     setLoading(true)
     setError(null)
     try {
-      const [pacRes, sesRes, txRes, recRes, auditRows] = await Promise.all([
+      const [pacRes, sesRes, txRes, recRes, rsCompRes, auditRows] = await Promise.all([
         neon.from('pacientes').select('*').order('nome', { ascending: true }),
         neon.from('sessoes').select('*').order('data_hora', { ascending: false }),
         neon
@@ -179,6 +186,11 @@ export function FinanceiroPage() {
           .select('*')
           .order('data_vencimento', { ascending: false }),
         neon.from('recibos_emitidos').select('*').order('emitido_em', { ascending: false }),
+        neon
+          .from('receita_saude_competencias')
+          .select('*')
+          .order('ano', { ascending: false })
+          .order('mes', { ascending: false }),
         listarAuditoriaFinanceira(30),
       ])
 
@@ -190,6 +202,9 @@ export function FinanceiroPage() {
       setSessoes((sesRes.data as Sessao[] | null) ?? [])
       setTransacoes((txRes.data as TransacaoFinanceira[] | null) ?? [])
       setRecibos((recRes.data as ReciboEmitido[] | null) ?? [])
+      setCompetenciasReceitaSaude(
+        (rsCompRes.data as ReceitaSaudeCompetencia[] | null) ?? [],
+      )
       setAuditoria(auditRows)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar dados financeiros.')
@@ -640,6 +655,66 @@ export function FinanceiroPage() {
         </Alert>
       )}
 
+      {/* Alternador de seção: Movimentações vs Receita Saúde */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setActiveSection('fluxo')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+            activeSection === 'fluxo'
+              ? 'bg-blue-700 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+          )}
+        >
+          <Wallet className="h-4 w-4" />
+          Movimentações e Fluxo
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSection('receita_saude')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+            activeSection === 'receita_saude'
+              ? 'bg-blue-700 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+          )}
+        >
+          <Receipt className="h-4 w-4" />
+          Receita Saúde (Recibo oficial e-CAC)
+          {!loading &&
+            getPendingReceitaSaudeMonths(sessoes, competenciasReceitaSaude).length > 0 && (
+              <span
+                className={cn(
+                  'rounded-full px-2 py-0.5 text-[10px] font-bold',
+                  activeSection === 'receita_saude'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-amber-100 text-amber-800',
+                )}
+              >
+                {getPendingReceitaSaudeMonths(sessoes, competenciasReceitaSaude).length}
+              </span>
+            )}
+        </button>
+      </div>
+
+      {activeSection === 'receita_saude' ? (
+        <ReceitaSaudeSection
+          sessoes={sessoes}
+          pacientesById={pacientesById}
+          competencias={competenciasReceitaSaude}
+          selectedMonth0={selectedMonth}
+          selectedYear={selectedYear}
+          loading={loading}
+          onSelectPeriod={(year, month0) => {
+            setSelectedYear(year)
+            setSelectedMonth(month0)
+          }}
+          onCompetenciasUpdated={loadFinanceiro}
+        />
+      ) : (
+        <>
       {/* Barra de período e CTA */}
       <Card>
         <CardContent className="p-4 sm:p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -1168,6 +1243,7 @@ export function FinanceiroPage() {
                         <Button
                           size="sm"
                           variant="outline"
+                          title="Emitir comprovante de pagamento do GimPsique para o paciente (diferente do recibo oficial do Receita Saúde)"
                           onClick={() =>
                             void emitirReciboSessaoComRegistro({
                               psicologo,
@@ -1181,8 +1257,8 @@ export function FinanceiroPage() {
                         >
                           <Receipt className="h-3.5 w-3.5" />
                           {(recibosBySessao.get(item.id)?.length ?? 0) > 0
-                            ? 'Reemitir Recibo'
-                            : 'Recibo'}
+                            ? 'Reemitir Comprovante'
+                            : 'Comprovante'}
                         </Button>
                       )}
 
@@ -1617,6 +1693,8 @@ export function FinanceiroPage() {
             </form>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   )

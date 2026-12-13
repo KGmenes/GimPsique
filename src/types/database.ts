@@ -334,6 +334,18 @@ export const QUALIDADE_SONO_OPTIONS = [
   'Insônia / Ruim',
 ] as const
 
+export interface ReceitaSaudeCompetencia {
+  id: string
+  psicologo_id: string
+  ano: number
+  mes: number
+  emitido: boolean
+  emitido_em: string
+  quantidade_recibos: number
+  valor_total: number
+  updated_at: string
+}
+
 export const EMOCOES_OPTIONS = [
   'Calmo',
   'Ansioso',
