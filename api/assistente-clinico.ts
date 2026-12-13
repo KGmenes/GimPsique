@@ -6,6 +6,8 @@ type AcaoAssistente =
   | 'plano_terapeutico'
   | 'estruturar_evolucao'
   | 'atividade_terapeutica'
+  | 'mapa_mental'
+  | 'folha_exercicio'
 
 type AcaoEndpoint = AcaoAssistente | 'consultar_uso'
 
@@ -88,6 +90,24 @@ function isValidParsedResponse(acao: AcaoAssistente, parsed: unknown): boolean {
   }
   if (acao === 'atividade_terapeutica') {
     return typeof data.titulo === 'string' && data.titulo.trim().length > 0
+  }
+  if (acao === 'mapa_mental') {
+    return (
+      typeof data.titulo === 'string' &&
+      data.titulo.trim().length > 0 &&
+      typeof data.centro === 'string' &&
+      data.centro.trim().length > 0 &&
+      Array.isArray(data.ramificacoes) &&
+      data.ramificacoes.length > 0
+    )
+  }
+  if (acao === 'folha_exercicio') {
+    return (
+      typeof data.titulo === 'string' &&
+      data.titulo.trim().length > 0 &&
+      typeof data.instrucao_simples === 'string' &&
+      data.instrucao_simples.trim().length > 0
+    )
   }
   return (
     typeof data.evolucao_prontuario === 'string' && data.evolucao_prontuario.trim().length > 0
@@ -259,6 +279,95 @@ const ESTRUTURAR_EVOLUCAO_SCHEMA: Schema = {
   ],
 }
 
+const MAPA_MENTAL_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    titulo: {
+      type: Type.STRING,
+      description: 'Título curto, amigável e acolhedor para o mapa mental psicoeducativo.',
+    },
+    centro: {
+      type: Type.STRING,
+      description: 'Frase central curta que fica no meio do mapa mental.',
+    },
+    subtitulo_acolhedor: {
+      type: Type.STRING,
+      description: 'Uma frase curta e empática introduzindo o mapa para o paciente.',
+    },
+    ramificacoes: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          titulo: {
+            type: Type.STRING,
+            description: 'Nome curto da ramificação (ex.: Sinais no corpo, Pensamentos, O que me ajuda, O que fazer em casa).',
+          },
+          itens: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: '3 a 5 itens curtos e simples em linguagem acessível para a faixa etária.',
+          },
+        },
+        required: ['titulo', 'itens'],
+      },
+      description: '4 ramificações claras e equilibradas ao redor do centro.',
+    },
+  },
+  required: ['titulo', 'centro', 'subtitulo_acolhedor', 'ramificacoes'],
+}
+
+const FOLHA_EXERCICIO_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    titulo: {
+      type: Type.STRING,
+      description: 'Título acolhedor da folha de exercício para casa (ex.: Minha tarefa da semana).',
+    },
+    subtitulo_acolhedor: {
+      type: Type.STRING,
+      description: 'Subtítulo curto e gentil explicando o objetivo da prática.',
+    },
+    instrucao_simples: {
+      type: Type.STRING,
+      description: 'Instrução curta, clara e empática em linguagem adaptada à faixa etária.',
+    },
+    passos_praticos: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '3 a 5 passos curtos e práticos para o paciente experimentar durante a semana.',
+    },
+    dias_checklist: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: 'Dias da semana curtos para o paciente marcar (Seg, Ter, Qua, Qui, Sex, Sáb, Dom).',
+    },
+    espaco_reflexao_titulo: {
+      type: Type.STRING,
+      description: 'Título do espaço para o paciente anotar como foi (ex.: Como foi praticar nesta semana?).',
+    },
+    perguntas_como_foi: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '2 a 3 perguntas leves e gentis para o paciente responder com suas próprias palavras.',
+    },
+    frase_incentivo: {
+      type: Type.STRING,
+      description: 'Frase curta e encorajadora para encerrar a folha.',
+    },
+  },
+  required: [
+    'titulo',
+    'subtitulo_acolhedor',
+    'instrucao_simples',
+    'passos_praticos',
+    'dias_checklist',
+    'espaco_reflexao_titulo',
+    'perguntas_como_foi',
+    'frase_incentivo',
+  ],
+}
+
 function asCleanString(value: unknown, maxLen = 700): string | null {
   if (typeof value !== 'string') return null
   const trimmed = redactAccidentalPii(value.trim())
@@ -331,10 +440,66 @@ function sanitizeContextoEvolucao(raw: unknown): Record<string, unknown> {
   }
 }
 
+function sanitizeContextoMaterialLudico(raw: unknown): Record<string, unknown> {
+  const ctx = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const faixaRaw = String(ctx.faixa_etaria ?? 'adolescente')
+  const faixa_etaria =
+    faixaRaw === 'crianca' || faixaRaw === 'adulto' ? faixaRaw : 'adolescente'
+
+  // Recebe ESTRITAMENTE tema, faixa etária, abordagem e instrução explícita — nunca prontuário/queixa/nome
+  return {
+    tema: asCleanString(ctx.tema, 160) ?? 'Ansiedade e calma no dia a dia',
+    faixa_etaria,
+    abordagem_psicologo:
+      asCleanString(ctx.abordagem_psicologo, 120) ?? 'Psicologia Clínica',
+    instrucao_extra: asCleanString(ctx.instrucao_extra, 400),
+  }
+}
+
 function buildPromptAndSchema(
   acao: AcaoAssistente,
   contextoRaw: unknown,
 ): { prompt: string; schema: Schema } {
+  if (acao === 'mapa_mental') {
+    const contexto = sanitizeContextoMaterialLudico(contextoRaw)
+    const tomPorFaixa =
+      contexto.faixa_etaria === 'crianca'
+        ? 'Linguagem bem simples, carinhosa, concreta e lúdica para crianças (frases bem curtas, sem termos difíceis).'
+        : contexto.faixa_etaria === 'adulto'
+          ? 'Linguagem clara, acolhedora, respeitosa e prática para adultos (sem jargões pesados).'
+          : 'Linguagem leve, empática, direta e sem infantilizar, pensada para adolescentes e jovens.'
+    return {
+      schema: MAPA_MENTAL_SCHEMA,
+      prompt: [
+        'Monte um rascunho de Mapa Mental psicoeducativo visual para um(a) psicólogo(a) revisar e entregar ao paciente.',
+        tomPorFaixa,
+        'Regras obrigatórias: material 100% psicoeducativo e acolhedor; NUNCA fazer diagnóstico, laudo, rótulo patológico nem mencionar dados pessoais ou de prontuário. Crie exatamente 4 ramificações bem organizadas (por exemplo: Sinais no corpo, Pensamentos, O que me ajuda, O que fazer em casa — adaptadas ao tema).',
+        'Solicitação do(a) psicólogo(a) (JSON):',
+        JSON.stringify(contexto, null, 2),
+      ].join('\n\n'),
+    }
+  }
+
+  if (acao === 'folha_exercicio') {
+    const contexto = sanitizeContextoMaterialLudico(contextoRaw)
+    const tomPorFaixa =
+      contexto.faixa_etaria === 'crianca'
+        ? 'Linguagem bem simples, carinhosa, concreta e divertida para crianças.'
+        : contexto.faixa_etaria === 'adulto'
+          ? 'Linguagem acolhedora, clara e prática para adultos.'
+          : 'Linguagem leve, próxima, empática e prática para adolescentes e jovens.'
+    return {
+      schema: FOLHA_EXERCICIO_SCHEMA,
+      prompt: [
+        'Monte um rascunho de Folha de Exercício para Casa ("minha tarefa da semana") psicoeducativa para um(a) psicólogo(a) revisar e entregar ao paciente.',
+        tomPorFaixa,
+        'Regras obrigatórias: instrução curta e simples, 3 a 4 passos práticos leves, checklist com os 7 dias da semana (Seg, Ter, Qua, Qui, Sex, Sáb, Dom), 2 a 3 perguntas gentis para o paciente anotar como foi e uma frase curta de incentivo. NUNCA fazer diagnóstico, laudo nem incluir dado clínico sigiloso.',
+        'Solicitação do(a) psicólogo(a) (JSON):',
+        JSON.stringify(contexto, null, 2),
+      ].join('\n\n'),
+    }
+  }
+
   if (acao === 'plano_terapeutico') {
     const contexto = sanitizeContextoClinico(contextoRaw)
     return {
@@ -539,13 +704,15 @@ export async function executarAssistenteClinico(
     acaoTyped !== 'consultar_uso' &&
     acaoTyped !== 'plano_terapeutico' &&
     acaoTyped !== 'estruturar_evolucao' &&
-    acaoTyped !== 'atividade_terapeutica'
+    acaoTyped !== 'atividade_terapeutica' &&
+    acaoTyped !== 'mapa_mental' &&
+    acaoTyped !== 'folha_exercicio'
   ) {
     return {
       status: 400,
       payload: {
         error:
-          'Ação inválida. Utilize "consultar_uso", "plano_terapeutico", "estruturar_evolucao" ou "atividade_terapeutica".',
+          'Ação inválida. Utilize "consultar_uso", "plano_terapeutico", "estruturar_evolucao", "atividade_terapeutica", "mapa_mental" ou "folha_exercicio".',
       },
     }
   }

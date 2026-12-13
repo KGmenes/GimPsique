@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   CalendarClock,
   CalendarPlus,
   FileText,
@@ -17,6 +18,7 @@ import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { ConfirmPaymentModal } from '@/components/financeiro/ConfirmPaymentModal'
 import { DocumentosClinicosSection } from '@/components/paciente/DocumentosClinicosSection'
 import { FinanceiroPacienteSection } from '@/components/paciente/FinanceiroPacienteSection'
+import { MateriaisPacienteSection } from '@/components/paciente/MateriaisPacienteSection'
 import {
   PacienteForm,
   type PacienteFormPayload,
@@ -46,9 +48,15 @@ import {
   formatShortDatePtBr,
   formatTimePtBr,
 } from '@/lib/utils'
-import type { DocumentoClinico, Paciente, PacienteStatus, Sessao } from '@/types/database'
+import type {
+  DocumentoClinico,
+  MaterialPaciente,
+  Paciente,
+  PacienteStatus,
+  Sessao,
+} from '@/types/database'
 
-type ProfileTab = 'sessoes' | 'documentos' | 'dados' | 'financeiro'
+type ProfileTab = 'sessoes' | 'documentos' | 'materiais' | 'dados' | 'financeiro'
 
 const statusMeta: Record<
   PacienteStatus,
@@ -72,6 +80,7 @@ export function PacienteDetalhesPage() {
   const [paciente, setPaciente] = useState<Paciente | null>(null)
   const [sessoes, setSessoes] = useState<Sessao[]>([])
   const [documentos, setDocumentos] = useState<DocumentoClinico[]>([])
+  const [materiais, setMateriais] = useState<MaterialPaciente[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -82,6 +91,7 @@ export function PacienteDetalhesPage() {
       tabParam === 'dados' ||
       tabParam === 'sessoes' ||
       tabParam === 'documentos' ||
+      tabParam === 'materiais' ||
       tabParam === 'financeiro'
     ) {
       return tabParam
@@ -144,7 +154,7 @@ export function PacienteDetalhesPage() {
     setError(null)
 
     try {
-      const [pacRes, sesRes, docRes] = await Promise.all([
+      const [pacRes, sesRes, docRes, matRes] = await Promise.all([
         neon.from('pacientes').select('*').eq('id', id).maybeSingle(),
         neon
           .from('sessoes')
@@ -156,15 +166,22 @@ export function PacienteDetalhesPage() {
           .select('*')
           .eq('paciente_id', id)
           .order('created_at', { ascending: false }),
+        neon
+          .from('materiais_paciente')
+          .select('*')
+          .eq('paciente_id', id)
+          .order('created_at', { ascending: false }),
       ])
 
       if (pacRes.error) throw new Error(pacRes.error.message)
       if (sesRes.error) throw new Error(sesRes.error.message)
       if (docRes.error) throw new Error(docRes.error.message)
+      if (matRes.error) throw new Error(matRes.error.message)
 
       setPaciente((pacRes.data as Paciente | null) ?? null)
       setSessoes((sesRes.data as Sessao[] | null) ?? [])
       setDocumentos((docRes.data as DocumentoClinico[] | null) ?? [])
+      setMateriais((matRes.data as MaterialPaciente[] | null) ?? [])
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Não foi possível carregar o perfil do paciente.',
@@ -461,6 +478,11 @@ export function PacienteDetalhesPage() {
                   label: `Assistente IA & Documentos (${documentos.length})`,
                   icon: Sparkles,
                 },
+                {
+                  id: 'materiais',
+                  label: `Materiais do Paciente (${materiais.length})`,
+                  icon: BookOpen,
+                },
                 { id: 'dados', label: 'Dados & Anamnese', icon: User },
                 { id: 'financeiro', label: 'Financeiro do Paciente', icon: Wallet },
               ] as const
@@ -514,6 +536,14 @@ export function PacienteDetalhesPage() {
             setSuccessMessage('Documento clínico salvo no histórico do paciente!')
             void loadAll()
           }}
+        />
+      )}
+
+      {activeTab === 'materiais' && (
+        <MateriaisPacienteSection
+          paciente={paciente}
+          materiais={materiais}
+          onMaterialsChanged={loadAll}
         />
       )}
 

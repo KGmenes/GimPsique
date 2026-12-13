@@ -826,3 +826,91 @@ CREATE POLICY lista_espera_own_delete ON public.lista_espera
 
 CREATE INDEX IF NOT EXISTS idx_lista_espera_psicologo_ordem
   ON public.lista_espera (psicologo_id, status, ordem ASC, created_at ASC);
+
+-- ----------------------------------------------------------------------------
+-- 14. Materiais Lúdicos para o Paciente (Mapa Mental e Folha de Exercício)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.materiais_paciente (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id uuid NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  paciente_id uuid NOT NULL REFERENCES public.pacientes(id) ON DELETE CASCADE,
+  tipo text NOT NULL CHECK (tipo IN ('mapa_mental', 'folha_exercicio')),
+  tema text NOT NULL,
+  titulo text NOT NULL,
+  faixa_etaria text NOT NULL DEFAULT 'adolescente'
+    CHECK (faixa_etaria IN ('crianca', 'adolescente', 'adulto')),
+  cor_tema text NOT NULL DEFAULT 'azul',
+  conteudo jsonb NOT NULL DEFAULT '{}'::jsonb,
+  gerado_por_ia boolean NOT NULL DEFAULT false,
+  entregue_em timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.materiais_paciente ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.materiais_paciente FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.materiais_paciente TO authenticated;
+
+DROP POLICY IF EXISTS materiais_paciente_own_select ON public.materiais_paciente;
+CREATE POLICY materiais_paciente_own_select ON public.materiais_paciente
+  FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = materiais_paciente.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+DROP POLICY IF EXISTS materiais_paciente_own_insert ON public.materiais_paciente;
+CREATE POLICY materiais_paciente_own_insert ON public.materiais_paciente
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = materiais_paciente.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+    AND EXISTS (
+      SELECT 1 FROM public.pacientes pac
+      WHERE pac.id = materiais_paciente.paciente_id
+        AND pac.psicologo_id = materiais_paciente.psicologo_id
+    )
+  );
+
+DROP POLICY IF EXISTS materiais_paciente_own_update ON public.materiais_paciente;
+CREATE POLICY materiais_paciente_own_update ON public.materiais_paciente
+  FOR UPDATE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = materiais_paciente.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = materiais_paciente.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+    AND EXISTS (
+      SELECT 1 FROM public.pacientes pac
+      WHERE pac.id = materiais_paciente.paciente_id
+        AND pac.psicologo_id = materiais_paciente.psicologo_id
+    )
+  );
+
+DROP POLICY IF EXISTS materiais_paciente_own_delete ON public.materiais_paciente;
+CREATE POLICY materiais_paciente_own_delete ON public.materiais_paciente
+  FOR DELETE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = materiais_paciente.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+CREATE INDEX IF NOT EXISTS idx_materiais_paciente_busca
+  ON public.materiais_paciente (psicologo_id, paciente_id, created_at DESC);

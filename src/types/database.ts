@@ -34,6 +34,8 @@ export type ConfirmacaoPacienteStatus = 'confirmada' | 'remarcacao_solicitada'
 export type CanalCobrancaGentil = 'whatsapp' | 'email'
 export type PeriodoListaEspera = 'manha' | 'tarde' | 'noite'
 export type StatusListaEspera = 'aguardando' | 'atendido' | 'removido'
+export type TipoMaterialPaciente = 'mapa_mental' | 'folha_exercicio'
+export type FaixaEtariaMaterial = 'crianca' | 'adolescente' | 'adulto'
 
 export interface EvolucaoHistoricoEntry {
   texto: string
@@ -372,6 +374,45 @@ export const QUALIDADE_SONO_OPTIONS = [
   'Irregular',
   'Insônia / Ruim',
 ] as const
+
+export interface MapaMentalRamificacao {
+  titulo: string
+  itens: string[]
+}
+
+export interface MapaMentalConteudo {
+  titulo: string
+  centro: string
+  subtitulo_acolhedor: string
+  ramificacoes: MapaMentalRamificacao[]
+}
+
+export interface FolhaExercicioConteudo {
+  titulo: string
+  subtitulo_acolhedor: string
+  instrucao_simples: string
+  passos_praticos: string[]
+  dias_checklist: string[]
+  espaco_reflexao_titulo: string
+  perguntas_como_foi: string[]
+  frase_incentivo: string
+}
+
+export interface MaterialPaciente {
+  id: string
+  psicologo_id: string
+  paciente_id: string
+  tipo: TipoMaterialPaciente
+  tema: string
+  titulo: string
+  faixa_etaria: FaixaEtariaMaterial
+  cor_tema: CorPrincipal | string
+  conteudo: Record<string, unknown>
+  gerado_por_ia: boolean
+  entregue_em: string | null
+  created_at: string
+  updated_at: string
+}
 
 export interface ListaEsperaItem {
   id: string

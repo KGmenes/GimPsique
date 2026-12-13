@@ -7,7 +7,14 @@ import type {
   EvolucaoEstruturadaResposta,
   PlanoTerapeuticoConteudo,
 } from '@/types/assistente'
-import type { Paciente, Psicologo, Sessao } from '@/types/database'
+import type {
+  FaixaEtariaMaterial,
+  FolhaExercicioConteudo,
+  MapaMentalConteudo,
+  Paciente,
+  Psicologo,
+  Sessao,
+} from '@/types/database'
 
 function getFaixaEtaria(dataNascimento: string | null): string | null {
   const age = calculateAge(dataNascimento)
@@ -455,5 +462,86 @@ export async function estruturarEvolucaoIA(
     aviso_etico:
       String(data.aviso_etico ?? '').trim() ||
       'Rascunho gerado por IA como apoio à organização clínica. Revise e valide antes de salvar no prontuário.',
+  }
+}
+
+export async function gerarMapaMentalIA(params: {
+  tema: string
+  faixa_etaria: FaixaEtariaMaterial
+  abordagem_psicologo?: string | null
+  instrucao_extra?: string | null
+}): Promise<MapaMentalConteudo> {
+  const raw = await callAssistenteApi<unknown>({
+    acao: 'mapa_mental',
+    contexto: {
+      tema: truncateText(params.tema, 160) ?? 'Ansiedade',
+      faixa_etaria: params.faixa_etaria,
+      abordagem_psicologo: params.abordagem_psicologo?.trim() || 'Psicologia Clínica',
+      instrucao_extra: truncateText(params.instrucao_extra, 400),
+    },
+  })
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Não foi possível validar o rascunho do mapa mental.')
+  }
+  const obj = raw as Record<string, unknown>
+  const ramRaw = Array.isArray(obj.ramificacoes) ? obj.ramificacoes : []
+  const ramificacoes = ramRaw
+    .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
+    .map((r) => ({
+      titulo: String(r.titulo ?? '').trim(),
+      itens: normalizeStringArray(r.itens),
+    }))
+    .filter((r) => r.titulo || r.itens.length > 0)
+
+  if (!String(obj.titulo ?? '').trim() || ramificacoes.length === 0) {
+    throw new Error('O mapa mental retornado veio incompleto.')
+  }
+
+  return {
+    titulo: String(obj.titulo).trim(),
+    centro: String(obj.centro ?? obj.titulo).trim(),
+    subtitulo_acolhedor: String(obj.subtitulo_acolhedor ?? '').trim(),
+    ramificacoes,
+  }
+}
+
+export async function gerarFolhaExercicioIA(params: {
+  tema: string
+  faixa_etaria: FaixaEtariaMaterial
+  abordagem_psicologo?: string | null
+  instrucao_extra?: string | null
+}): Promise<FolhaExercicioConteudo> {
+  const raw = await callAssistenteApi<unknown>({
+    acao: 'folha_exercicio',
+    contexto: {
+      tema: truncateText(params.tema, 160) ?? 'Tarefa da semana',
+      faixa_etaria: params.faixa_etaria,
+      abordagem_psicologo: params.abordagem_psicologo?.trim() || 'Psicologia Clínica',
+      instrucao_extra: truncateText(params.instrucao_extra, 400),
+    },
+  })
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Não foi possível validar o rascunho da folha de exercício.')
+  }
+  const obj = raw as Record<string, unknown>
+  const titulo = String(obj.titulo ?? '').trim()
+  const instrucao = String(obj.instrucao_simples ?? '').trim()
+  if (!titulo || !instrucao) {
+    throw new Error('A folha de exercício retornada veio incompleta.')
+  }
+
+  const dias = normalizeStringArray(obj.dias_checklist)
+  return {
+    titulo,
+    subtitulo_acolhedor: String(obj.subtitulo_acolhedor ?? '').trim(),
+    instrucao_simples: instrucao,
+    passos_praticos: normalizeStringArray(obj.passos_praticos),
+    dias_checklist: dias.length > 0 ? dias : ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'],
+    espaco_reflexao_titulo:
+      String(obj.espaco_reflexao_titulo ?? '').trim() || 'Como foi praticar nesta semana?',
+    perguntas_como_foi: normalizeStringArray(obj.perguntas_como_foi),
+    frase_incentivo:
+      String(obj.frase_incentivo ?? '').trim() ||
+      'Um pequeno passo por dia já faz muita diferença!',
   }
 }
