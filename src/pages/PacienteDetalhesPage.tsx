@@ -6,7 +6,6 @@ import {
   CalendarClock,
   CalendarPlus,
   FileText,
-  MessageCircle,
   Printer,
   ShieldAlert,
   Sparkles,
@@ -14,6 +13,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
+import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { ConfirmPaymentModal } from '@/components/financeiro/ConfirmPaymentModal'
 import { DocumentosClinicosSection } from '@/components/paciente/DocumentosClinicosSection'
 import { FinanceiroPacienteSection } from '@/components/paciente/FinanceiroPacienteSection'
@@ -441,8 +441,8 @@ export function PacienteDetalhesPage() {
                   rel="noreferrer"
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
                 >
-                  <MessageCircle className="h-4 w-4" />
-                  WhatsApp
+                  <WhatsAppLogo variant="color" className="h-4 w-4" />
+                  {nextUpcomingSession ? 'Lembrar no WhatsApp' : 'WhatsApp'}
                 </a>
               )}
             </div>

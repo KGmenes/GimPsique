@@ -16,6 +16,10 @@ import {
   executarAgendamentoPublicoGet,
   executarAgendamentoPublicoPost,
 } from './api/agendamento-publico'
+import {
+  executarLembreteSessoesCron,
+  executarLembreteSessoesPost,
+} from './api/lembrete-sessoes'
 
 const MAX_BODY_BYTES = 32 * 1024
 
@@ -107,6 +111,7 @@ function localApiPlugin(
   appUrl: string,
   resendApiKey: string,
   backupEmailFrom: string,
+  reminderEmailFrom: string,
   cronSecret: string,
 ): Plugin {
   return {
@@ -433,6 +438,64 @@ function localApiPlugin(
           res.end(JSON.stringify({ error: 'Erro interno na API local de agendamento público.' }))
         }
       })
+
+      server.middlewares.use('/api/lembrete-sessoes', async (req, res, next) => {
+        if (req.url && req.url !== '/' && !req.url.startsWith('/?')) {
+          next()
+          return
+        }
+        res.setHeader('Cache-Control', 'no-store, max-age=0')
+        res.setHeader('Pragma', 'no-cache')
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        if (req.method === 'OPTIONS') {
+          res.statusCode = 204
+          res.end()
+          return
+        }
+        try {
+          if (req.method === 'GET') {
+            const result = await executarLembreteSessoesCron({
+              authHeader: req.headers.authorization,
+              cronSecret,
+              databaseUrl,
+              resendApiKey,
+              reminderEmailFrom,
+            })
+            res.statusCode = result.status
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify(result.payload))
+            return
+          }
+          if (req.method === 'POST') {
+            const chunks: Buffer[] = []
+            for await (const chunk of req) {
+              chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer))
+            }
+            const raw = Buffer.concat(chunks).toString('utf8').trim()
+            const body = raw ? (JSON.parse(raw) as unknown) : null
+            const result = await executarLembreteSessoesPost({
+              authHeader: req.headers.authorization,
+              body,
+              databaseUrl,
+              neonDataApiUrl,
+              resendApiKey,
+              reminderEmailFrom,
+            })
+            res.statusCode = result.status
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify(result.payload))
+            return
+          }
+          res.statusCode = 405
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Método não permitido. Use GET ou POST.' }))
+        } catch (err) {
+          console.error('[GimPsique dev middleware /api/lembrete-sessoes]', err)
+          res.statusCode = 500
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Erro interno na API local de lembretes.' }))
+        }
+      })
     },
   }
 }
@@ -449,6 +512,8 @@ export default defineConfig(({ mode }) => {
   const appUrl = env.APP_URL ?? process.env.APP_URL ?? 'https://gim-psique.vercel.app'
   const resendApiKey = env.RESEND_API_KEY ?? process.env.RESEND_API_KEY ?? ''
   const backupEmailFrom = env.BACKUP_EMAIL_FROM ?? process.env.BACKUP_EMAIL_FROM ?? ''
+  const reminderEmailFrom =
+    env.LEMBRETE_EMAIL_FROM ?? process.env.LEMBRETE_EMAIL_FROM ?? backupEmailFrom
   const cronSecret = env.CRON_SECRET ?? process.env.CRON_SECRET ?? ''
 
   return {
@@ -466,6 +531,7 @@ export default defineConfig(({ mode }) => {
         appUrl,
         resendApiKey,
         backupEmailFrom,
+        reminderEmailFrom,
         cronSecret,
       ),
     ],

@@ -569,3 +569,39 @@ CREATE INDEX IF NOT EXISTS idx_agendamento_tentativas_ip
 CREATE INDEX IF NOT EXISTS idx_agendamento_tentativas_tel
   ON public.agendamento_publico_tentativas (telefone_hash, created_at DESC)
   WHERE telefone_hash IS NOT NULL;
+
+-- ----------------------------------------------------------------------------
+-- 10. Lembrete Automático de Sessão por E-mail (24h antes)
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.psicologos
+  ADD COLUMN IF NOT EXISTS lembrete_email_ativo boolean NOT NULL DEFAULT false;
+
+ALTER TABLE public.pacientes
+  ADD COLUMN IF NOT EXISTS receber_lembrete_email boolean NOT NULL DEFAULT true;
+
+ALTER TABLE public.sessoes
+  ADD COLUMN IF NOT EXISTS lembrete_email_enviado_em timestamptz,
+  ADD COLUMN IF NOT EXISTS lembrete_email_para_data_hora timestamptz;
+
+CREATE INDEX IF NOT EXISTS idx_sessoes_lembrete_pendente
+  ON public.sessoes (data_hora)
+  WHERE status IN ('agendada', 'confirmada') AND lembrete_email_enviado_em IS NULL;
+
+CREATE OR REPLACE FUNCTION public.reset_sessao_lembrete_on_reschedule()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.data_hora IS DISTINCT FROM OLD.data_hora THEN
+    NEW.lembrete_email_enviado_em := NULL;
+    NEW.lembrete_email_para_data_hora := NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_sessoes_reset_lembrete_reschedule ON public.sessoes;
+CREATE TRIGGER trg_sessoes_reset_lembrete_reschedule
+  BEFORE UPDATE ON public.sessoes
+  FOR EACH ROW
+  EXECUTE FUNCTION public.reset_sessao_lembrete_on_reschedule();

@@ -18,7 +18,6 @@ import {
   KeyRound,
   Loader2,
   Mail,
-  MessageCircle,
   PenTool,
   RefreshCw,
   Save,
@@ -29,6 +28,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react'
+import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import {
   PersonalizacaoSection,
   type PersonalizacaoDraftState,
@@ -238,6 +238,12 @@ export function ConfiguracoesPage() {
   const [agendamentoOnlineAtivo, setAgendamentoOnlineAtivo] = useState(false)
   const [agendamentoSlug, setAgendamentoSlug] = useState('')
   const [copiedBookingLink, setCopiedBookingLink] = useState(false)
+  const [lembreteEmailAtivo, setLembreteEmailAtivo] = useState(false)
+  const [sendingRemindersNow, setSendingRemindersNow] = useState(false)
+  const [reminderNotice, setReminderNotice] = useState<{
+    tone: 'success' | 'error'
+    text: string
+  } | null>(null)
 
   const [saving, setSaving] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -346,6 +352,7 @@ export function ConfiguracoesPage() {
       (psicologo.agendamento_slug ?? '').trim() ||
         slugifyBookingAddress(psicologo.clinica_nome || psicologo.nome || ''),
     )
+    setLembreteEmailAtivo(Boolean(psicologo.lembrete_email_ativo))
 
     setBackupEmailAtivo(Boolean(psicologo.backup_email_ativo))
     const savedDest = (psicologo.backup_email_destino ?? '').trim()
@@ -767,6 +774,56 @@ export function ConfiguracoesPage() {
     }
   }
 
+  async function handleEnviarLembretesAgora() {
+    if (sendingRemindersNow) return
+    setSendingRemindersNow(true)
+    setReminderNotice(null)
+    try {
+      const token = await getAuthBearerToken()
+      if (!token) throw new Error('Sessão expirada. Faça login novamente.')
+      const res = await fetch('/api/lembrete-sessoes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ acao: 'processar_meus_pendentes' }),
+      })
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean
+        enviados?: number
+        ignoradosSemEmail?: number
+        error?: string
+      } | null
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || 'Não foi possível enviar os lembretes por e-mail agora.')
+      }
+      const enviados = Number(data.enviados ?? 0)
+      const semEmail = Number(data.ignoradosSemEmail ?? 0)
+      if (enviados === 0) {
+        setReminderNotice({
+          tone: 'success',
+          text:
+            semEmail > 0
+              ? `Nenhuma sessão com e-mail pendente de lembrete para amanhã (${semEmail} paciente(s) sem e-mail cadastrado foram ignorados silenciosamente).`
+              : 'Nenhuma sessão agendada pendente de lembrete por e-mail para as próximas 24 horas.',
+        })
+      } else {
+        setReminderNotice({
+          tone: 'success',
+          text: `${enviados} lembrete(s) enviado(s) por e-mail com sucesso!${semEmail > 0 ? ` (${semEmail} paciente(s) sem e-mail cadastrado não receberam.)` : ''}`,
+        })
+      }
+    } catch (err) {
+      setReminderNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Erro ao processar lembretes por e-mail.',
+      })
+    } finally {
+      setSendingRemindersNow(false)
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!psicologo) return
@@ -866,6 +923,7 @@ export function ConfiguracoesPage() {
           horario_atendimento_fim: normFim,
           agendamento_online_ativo: agendamentoOnlineAtivo,
           agendamento_slug: slugParaSalvar,
+          lembrete_email_ativo: lembreteEmailAtivo,
         })
         .eq('id', psicologo.id)
 
@@ -1580,17 +1638,93 @@ export function ConfiguracoesPage() {
             </div>
           </div>
 
+          {/* Lembrete automático de sessão por e-mail (24h antes) */}
+          <div className="border-t border-slate-100 pt-5 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <Mail className="h-4 w-4 text-blue-700" />
+                  Lembrete automático de sessão por e-mail (24h antes)
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Envia um e-mail curto apenas com dia, horário, modalidade e seu nome (sem nenhum
+                  dado clínico) para pacientes com e-mail cadastrado.
+                </p>
+              </div>
+              <Badge tone={lembreteEmailAtivo ? 'emerald' : 'slate'}>
+                {lembreteEmailAtivo ? 'Ativado' : 'Desativado'}
+              </Badge>
+            </div>
+
+            <label className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50/40 p-4 cursor-pointer">
+              <input
+                id="cfg-lembrete-email-ativo"
+                type="checkbox"
+                checked={lembreteEmailAtivo}
+                onChange={(e) => setLembreteEmailAtivo(e.target.checked)}
+                disabled={saving}
+                className="mt-0.5 h-4 w-4 rounded border-blue-300 text-blue-700 focus:ring-blue-600"
+              />
+              <div>
+                <span className="block text-sm font-semibold text-slate-900">
+                  Ativar envio automático de lembrete por e-mail 24h antes da sessão
+                </span>
+                <span className="block text-xs text-slate-600 mt-0.5">
+                  Não envia para sessões canceladas, faltas ou já realizadas. Se uma sessão for
+                  remarcada, o lembrete vale para a nova data. Pacientes sem e-mail são ignorados
+                  silenciosamente e você também pode desligar individualmente na ficha do paciente.
+                </span>
+              </div>
+            </label>
+
+            {reminderNotice && (
+              <Alert
+                tone={reminderNotice.tone === 'success' ? 'success' : 'error'}
+                title={reminderNotice.tone === 'success' ? 'Lembretes por e-mail' : 'Atenção'}
+              >
+                {reminderNotice.text}
+              </Alert>
+            )}
+
+            {psicologo?.lembrete_email_ativo && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={sendingRemindersNow || saving}
+                  onClick={() => void handleEnviarLembretesAgora()}
+                >
+                  {sendingRemindersNow ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Verificando e enviando...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-3.5 w-3.5" />
+                      Enviar lembretes pendentes (24h) agora
+                    </>
+                  )}
+                </Button>
+                <span className="text-[11px] text-slate-500">
+                  Cada lembrete fica registrado na sessão para nunca ser enviado duas vezes.
+                </span>
+              </div>
+            )}
+          </div>
+
           {/* Mensagem padrão de WhatsApp */}
           <div className="border-t border-slate-100 pt-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <MessageCircle className="h-4 w-4 text-emerald-600" />
-                  Mensagem padrão de WhatsApp (lembrete / confirmação)
+                  <WhatsAppLogo variant="color" className="h-4 w-4" />
+                  Mensagem padrão de WhatsApp (botão &ldquo;Lembrar no WhatsApp&rdquo;)
                 </p>
                 <p className="text-xs text-slate-500">
-                  Usada automaticamente nos botões de WhatsApp da Agenda, Dashboard e perfil do
-                  paciente.
+                  Abre o WhatsApp do paciente com a mensagem pronta para você conferir e enviar — o
+                  sistema não envia mensagens automáticas pelo WhatsApp.
                 </p>
               </div>
               <button

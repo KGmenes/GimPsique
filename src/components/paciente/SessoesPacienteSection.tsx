@@ -11,10 +11,12 @@ import {
   FileText,
   History,
   Lock,
+  Mail,
   MapPin,
   Receipt,
   Video,
 } from 'lucide-react'
+import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import {
   CartesianGrid,
   Legend,
@@ -37,6 +39,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { useThemePreferences } from '@/contexts/ThemeContext'
+import { formatWhatsAppReminderMessage } from '@/lib/personalizacao'
 import { maskClinicalText, maskCurrency } from '@/lib/privacy'
 import { printDeclaracaoComparecimento } from '@/lib/printDocuments'
 import { emitirReciboSessaoComRegistro } from '@/lib/recibos'
@@ -50,7 +53,7 @@ import {
   isSessaoCobravel,
   shouldCountSessionAsPending,
 } from '@/lib/sessionBilling'
-import { cn, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
+import { buildWhatsAppUrl, cn, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
 import type { Paciente, Sessao, SessaoStatus } from '@/types/database'
 
 interface SessoesPacienteSectionProps {
@@ -283,6 +286,21 @@ export function SessoesPacienteSection({
               const info = statusMeta[sessao.status]
               const privateOpen = Boolean(revealedPrivateIds[sessao.id])
               const effectivePayStatus = getEffectivePaymentStatus(sessao)
+              const canWhatsRemind =
+                !privacyMode &&
+                (sessao.status === 'agendada' ||
+                  sessao.status === 'confirmada' ||
+                  sessao.status === 'aguardando_confirmacao')
+              const sessaoWhatsUrl = canWhatsRemind
+                ? buildWhatsAppUrl(
+                    paciente.whatsapp || paciente.telefone,
+                    formatWhatsAppReminderMessage({
+                      template: psicologo?.mensagem_whatsapp_padrao,
+                      patientName: paciente.nome,
+                      dataHoraIso: sessao.data_hora,
+                    }),
+                  )
+                : null
 
               return (
                 <Card key={sessao.id} className="overflow-hidden transition-shadow hover:shadow-sm">
@@ -313,6 +331,14 @@ export function SessoesPacienteSection({
                               </>
                             )}
                           </span>
+                          {sessao.lembrete_email_enviado_em && (
+                            <Badge tone="blue">
+                              <Mail className="h-3 w-3" />
+                              Lembrete e-mail enviado em{' '}
+                              {formatShortDatePtBr(sessao.lembrete_email_enviado_em)} às{' '}
+                              {formatTimePtBr(sessao.lembrete_email_enviado_em)}
+                            </Badge>
+                          )}
                         </div>
 
                         {/* Escalas e emoções */}
@@ -380,6 +406,18 @@ export function SessoesPacienteSection({
                               </Badge>
                             )}
                           </>
+                        )}
+
+                        {sessaoWhatsUrl && (
+                          <a
+                            href={sessaoWhatsUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                          >
+                            <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
+                            Lembrar no WhatsApp
+                          </a>
                         )}
 
                         {shouldCountSessionAsPending(sessao) && (

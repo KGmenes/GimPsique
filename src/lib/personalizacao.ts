@@ -136,7 +136,7 @@ export const ACCENT_PALETTE_LIST: AccentPalette[] = [
 ]
 
 export const DEFAULT_WHATSAPP_TEMPLATE =
-  'Olá {nome}! Passando para confirmar nossa sessão no dia {data} às {hora}. Qualquer imprevisto, pode me avisar por aqui.'
+  'Olá, {nome}! Passando para lembrar da nossa sessão {data}, às {hora}. Qualquer imprevisto, me avise por aqui.'
 
 export const DEFAULT_DIAS_ATENDIMENTO = [1, 2, 3, 4, 5] // Seg a Sex
 export const DEFAULT_HORARIO_INICIO = '08:00'
@@ -232,6 +232,19 @@ export function formatChavePixTipoLabel(tipo: string | null | undefined): string
   return found ? found.label.replace(' (recomendado)', '') : 'Pix'
 }
 
+function getSaoPauloYmd(date: Date): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  const y = parts.find((p) => p.type === 'year')?.value ?? '2026'
+  const m = parts.find((p) => p.type === 'month')?.value ?? '01'
+  const d = parts.find((p) => p.type === 'day')?.value ?? '01'
+  return `${y}-${m}-${d}`
+}
+
 /**
  * Formata a mensagem padrão de lembrete/confirmação de WhatsApp substituindo {nome}, {data} e {hora}.
  */
@@ -241,18 +254,39 @@ export function formatWhatsAppReminderMessage(params: {
   dataHoraIso?: string | null
 }): string {
   const firstName = params.patientName.trim().split(/\s+/)[0] || 'Paciente'
-  const rawTemplate = (params.template ?? '').trim() || DEFAULT_WHATSAPP_TEMPLATE
+  const customTemplate = (params.template ?? '').trim()
+  const rawTemplate = customTemplate || DEFAULT_WHATSAPP_TEMPLATE
 
   if (!params.dataHoraIso) {
     // Quando não há sessão específica (ex.: botão geral no perfil do paciente), usa saudação educada
     if (rawTemplate.includes('{data}') || rawTemplate.includes('{hora}')) {
-      return `Olá ${firstName}! Tudo bem? Aqui é do consultório, passando para falar com você.`
+      return `Olá, ${firstName}! Tudo bem? Aqui é do consultório, passando para falar com você.`
     }
     return rawTemplate.replace(/\{nome\}/gi, firstName)
   }
 
   const dataStr = formatShortDatePtBr(params.dataHoraIso)
   const horaStr = formatTimePtBr(params.dataHoraIso)
+
+  const sessionDate = new Date(params.dataHoraIso)
+  const isDefaultTemplate =
+    !customTemplate || customTemplate === DEFAULT_WHATSAPP_TEMPLATE
+  if (isDefaultTemplate && !Number.isNaN(sessionDate.getTime())) {
+    const todayYmd = getSaoPauloYmd(new Date())
+    const sessionYmd = getSaoPauloYmd(sessionDate)
+    const [ty, tm, td] = todayYmd.split('-').map((n) => Number.parseInt(n, 10))
+    const tomDate = new Date(Date.UTC(ty, tm - 1, td + 1, 12, 0, 0))
+    const tomorrowYmd = `${tomDate.getUTCFullYear()}-${String(tomDate.getUTCMonth() + 1).padStart(2, '0')}-${String(tomDate.getUTCDate()).padStart(2, '0')}`
+
+    const whenLabel =
+      sessionYmd === tomorrowYmd
+        ? `amanhã, ${dataStr}`
+        : sessionYmd === todayYmd
+          ? `hoje, ${dataStr}`
+          : `no dia ${dataStr}`
+
+    return `Olá, ${firstName}! Passando para lembrar da nossa sessão ${whenLabel}, às ${horaStr}. Qualquer imprevisto, me avise por aqui.`
+  }
 
   return rawTemplate
     .replace(/\{nome\}/gi, firstName)

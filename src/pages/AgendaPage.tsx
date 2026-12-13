@@ -9,11 +9,12 @@ import {
   Clock,
   ExternalLink,
   Loader2,
+  Mail,
   MapPin,
-  MessageCircle,
   RefreshCw,
   Video,
 } from 'lucide-react'
+import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { SessaoModal } from '@/components/sessao/SessaoModal'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -577,16 +578,21 @@ export function AgendaPage() {
                         sessao.data_hora,
                         psicologo,
                       )
-                      const whatsUrl = privacyMode
-                        ? null
-                        : buildWhatsAppUrl(
-                            patient?.whatsapp || patient?.telefone,
-                            formatWhatsAppReminderMessage({
-                              template: psicologo?.mensagem_whatsapp_padrao,
-                              patientName,
-                              dataHoraIso: sessao.data_hora,
-                            }),
-                          )
+                      const canSendWhatsappReminder =
+                        sessao.status === 'agendada' ||
+                        sessao.status === 'confirmada' ||
+                        sessao.status === 'aguardando_confirmacao'
+                      const whatsUrl =
+                        privacyMode || !canSendWhatsappReminder
+                          ? null
+                          : buildWhatsAppUrl(
+                              patient?.whatsapp || patient?.telefone,
+                              formatWhatsAppReminderMessage({
+                                template: psicologo?.mensagem_whatsapp_padrao,
+                                patientName,
+                                dataHoraIso: sessao.data_hora,
+                              }),
+                            )
 
                       return (
                         <div
@@ -717,15 +723,25 @@ export function AgendaPage() {
                                 Sala
                               </a>
                             )}
+                            {sessao.lembrete_email_enviado_em && (
+                              <span
+                                title={`Lembrete por e-mail enviado em ${formatShortDatePtBr(sessao.lembrete_email_enviado_em)} às ${formatTimePtBr(sessao.lembrete_email_enviado_em)}`}
+                                className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-800 ring-1 ring-blue-100"
+                              >
+                                <Mail className="h-3 w-3" />
+                                E-mail enviado
+                              </span>
+                            )}
                             {whatsUrl && (
                               <a
                                 href={whatsUrl}
                                 target="_blank"
                                 rel="noreferrer"
+                                title="Abrir WhatsApp com lembrete pronto para enviar"
                                 className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100"
                               >
-                                <MessageCircle className="h-3 w-3" />
-                                WhatsApp
+                                <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
+                                Lembrar no WhatsApp
                               </a>
                             )}
                           </div>

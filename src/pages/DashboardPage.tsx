@@ -12,7 +12,6 @@ import {
   ExternalLink,
   Loader2,
   MapPin,
-  MessageCircle,
   RefreshCw,
   TrendingUp,
   UserCheck,
@@ -916,9 +915,13 @@ export function DashboardPage() {
                   const patientName = patient?.nome ?? 'Paciente'
                   const timeStr = formatTimePtBr(sessao.data_hora)
                   const badgeInfo = statusConfig[sessao.status]
-                  const whatsUrl = privacyMode
-                    ? null
-                    : buildWhatsAppUrl(
+                  const canWhatsRemind =
+                    !privacyMode &&
+                    (sessao.status === 'agendada' ||
+                      sessao.status === 'confirmada' ||
+                      sessao.status === 'aguardando_confirmacao')
+                  const whatsUrl = canWhatsRemind
+                    ? buildWhatsAppUrl(
                         patient?.whatsapp || patient?.telefone,
                         formatWhatsAppReminderMessage({
                           template: psicologo?.mensagem_whatsapp_padrao,
@@ -926,6 +929,7 @@ export function DashboardPage() {
                           dataHoraIso: sessao.data_hora,
                         }),
                       )
+                    : null
 
                   return (
                     <div
@@ -991,8 +995,8 @@ export function DashboardPage() {
                             rel="noreferrer"
                             className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 transition-colors"
                           >
-                            <MessageCircle className="h-3.5 w-3.5" />
-                            WhatsApp
+                            <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
+                            Lembrar no WhatsApp
                           </a>
                         )}
                         <Link to={`/pacientes/${sessao.paciente_id}`}>

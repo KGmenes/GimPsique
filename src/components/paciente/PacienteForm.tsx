@@ -151,6 +151,9 @@ export function PacienteForm({
     readDraftStr('whatsapp', initialData?.whatsapp ?? ''),
   )
   const [email, setEmail] = useState(() => readDraftStr('email', initialData?.email ?? ''))
+  const [receberLembreteEmail, setReceberLembreteEmail] = useState(() =>
+    readDraftBool('receberLembreteEmail', initialData?.receber_lembrete_email ?? true),
+  )
   const [endereco, setEndereco] = useState(() =>
     readDraftStr('endereco', initialData?.endereco ?? ''),
   )
@@ -729,6 +732,7 @@ export function PacienteForm({
       telefone: telefone.trim() || null,
       whatsapp: whatsapp.trim() || null,
       email: email.trim() || null,
+      receber_lembrete_email: receberLembreteEmail,
       endereco: endereco.trim() || null,
       contato_emergencia_nome: contatoEmergenciaNome.trim() || null,
       contato_emergencia_telefone: contatoEmergenciaTelefone.trim() || null,
@@ -1125,6 +1129,19 @@ export function PacienteForm({
                       onChange={(e) => setEmail(e.target.value)}
                       disabled={submitting}
                     />
+                    <label className="mt-2 flex items-start gap-2 text-xs text-slate-600 cursor-pointer">
+                      <input
+                        id="pac-receber-lembrete-email"
+                        type="checkbox"
+                        checked={receberLembreteEmail}
+                        onChange={(e) => setReceberLembreteEmail(e.target.checked)}
+                        disabled={submitting}
+                        className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                      />
+                      <span>
+                        Receber lembrete de sessão por e-mail (24h antes)
+                      </span>
+                    </label>
                   </div>
 
                   <div>

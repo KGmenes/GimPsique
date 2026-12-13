@@ -123,6 +123,8 @@ export interface Psicologo {
   // Página pública de agendamento online
   agendamento_online_ativo?: boolean
   agendamento_slug?: string | null
+  // Lembrete automático de sessão por e-mail (24h antes)
+  lembrete_email_ativo?: boolean
   created_at: string
   updated_at: string
 }
@@ -170,6 +172,7 @@ export interface Paciente {
   habitos_lazer: string | null
   observacoes: string | null
   origem_agendamento_online?: boolean
+  receber_lembrete_email?: boolean
   created_at: string
   updated_at: string
 }
@@ -201,6 +204,8 @@ export interface Sessao {
   forma_pagamento: FormaPagamentoSessao | null
   data_pagamento: string | null
   origem_agendamento_online?: boolean
+  lembrete_email_enviado_em?: string | null
+  lembrete_email_para_data_hora?: string | null
   created_at: string
   updated_at: string
 }
@@ -232,6 +237,7 @@ export interface TransacaoFinanceira {
   data_pagamento: string | null
   observacoes: string | null
   origem_agendamento_online?: boolean
+  receber_lembrete_email?: boolean
   created_at: string
   updated_at: string
 }
