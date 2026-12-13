@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Activity,
   CalendarClock,
   CalendarPlus,
+  Check,
   CheckCircle2,
   Clock,
   Edit3,
@@ -11,6 +12,7 @@ import {
   FileCheck2,
   FileText,
   History,
+  Link2,
   Lock,
   Mail,
   MapPin,
@@ -41,6 +43,12 @@ import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { useThemePreferences } from '@/contexts/ThemeContext'
 import { formatShortDayMonthBr } from '@/lib/cobrancaGentil'
+import {
+  consultarStatusServicoEmail,
+  copySessionConfirmationLink,
+  getCachedEmailServiceStatus,
+  getSessionReminderBadgeInfo,
+} from '@/lib/lembreteEmail'
 import { buildSessionConfirmUrl, formatWhatsAppReminderMessage } from '@/lib/personalizacao'
 import { maskClinicalText, maskCurrency } from '@/lib/privacy'
 import { printDeclaracaoComparecimento } from '@/lib/printDocuments'
@@ -94,6 +102,20 @@ export function SessoesPacienteSection({
   const gridStroke = isDark ? '#243249' : '#E2E8F0'
   const axisTickFill = isDark ? '#94A3B8' : '#475569'
   const [revealedPrivateIds, setRevealedPrivateIds] = useState<Record<string, boolean>>({})
+  const [copiedConfirmSessaoId, setCopiedConfirmSessaoId] = useState<string | null>(null)
+  const [emailServiceConfigured, setEmailServiceConfigured] = useState<boolean | null>(() =>
+    getCachedEmailServiceStatus(),
+  )
+
+  useEffect(() => {
+    let active = true
+    void consultarStatusServicoEmail().then((configured) => {
+      if (active) setEmailServiceConfigured(configured)
+    })
+    return () => {
+      active = false
+    }
+  }, [psicologo?.id])
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({})
 
   const chartData = useMemo(() => {
@@ -288,11 +310,17 @@ export function SessoesPacienteSection({
               const info = statusMeta[sessao.status]
               const privateOpen = Boolean(revealedPrivateIds[sessao.id])
               const effectivePayStatus = getEffectivePaymentStatus(sessao)
-              const canWhatsRemind =
-                !privacyMode &&
-                (sessao.status === 'agendada' ||
-                  sessao.status === 'confirmada' ||
-                  sessao.status === 'aguardando_confirmacao')
+              const isUpcomingConfirmable =
+                sessao.status === 'agendada' ||
+                sessao.status === 'confirmada' ||
+                sessao.status === 'aguardando_confirmacao'
+              const canWhatsRemind = !privacyMode && isUpcomingConfirmable
+              const reminderBadge = getSessionReminderBadgeInfo({
+                sessao,
+                paciente,
+                psicologo,
+                emailServiceConfigured,
+              })
               const sessaoWhatsUrl = canWhatsRemind
                 ? buildWhatsAppUrl(
                     paciente.whatsapp || paciente.telefone,
@@ -346,12 +374,10 @@ export function SessoesPacienteSection({
                               </>
                             )}
                           </span>
-                          {sessao.lembrete_email_enviado_em && (
-                            <Badge tone="blue">
+                          {reminderBadge && (
+                            <Badge tone={reminderBadge.tone} title={reminderBadge.tooltip}>
                               <Mail className="h-3 w-3" />
-                              Lembrete e-mail enviado em{' '}
-                              {formatShortDatePtBr(sessao.lembrete_email_enviado_em)} às{' '}
-                              {formatTimePtBr(sessao.lembrete_email_enviado_em)}
+                              {reminderBadge.fullLabel}
                             </Badge>
                           )}
                           {sessao.ultima_cobranca_em && (
@@ -426,6 +452,41 @@ export function SessoesPacienteSection({
                               </Badge>
                             )}
                           </>
+                        )}
+
+                        {isUpcomingConfirmable && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={async () => {
+                              const res = await copySessionConfirmationLink(sessao)
+                              if (res.ok) {
+                                setCopiedConfirmSessaoId(sessao.id)
+                                window.setTimeout(
+                                  () =>
+                                    setCopiedConfirmSessaoId((cur) =>
+                                      cur === sessao.id ? null : cur,
+                                    ),
+                                  2400,
+                                )
+                              }
+                            }}
+                            title="Copiar link único de confirmação de presença"
+                            className="border-blue-200 text-blue-700 hover:bg-blue-50"
+                          >
+                            {copiedConfirmSessaoId === sessao.id ? (
+                              <>
+                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                Link copiado!
+                              </>
+                            ) : (
+                              <>
+                                <Link2 className="h-3.5 w-3.5" />
+                                Copiar link de confirmação
+                              </>
+                            )}
+                          </Button>
                         )}
 
                         {sessaoWhatsUrl && (

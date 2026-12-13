@@ -401,31 +401,30 @@ export function LandingPage() {
               </div>
             </div>
 
-            {/* Palco principal da tela real já visível na 1ª dobra + cartões flutuantes */}
-            <div className="relative mt-8 sm:mt-12">
+            {/* Palco principal da tela real já visível na 1ª dobra + cartões flutuantes posicionados fora da área interna */}
+            <div className="relative mt-8 sm:mt-10 space-y-4">
               <div
                 aria-hidden="true"
-                className="gp-float-card pointer-events-none hidden xl:flex items-center gap-2.5 absolute -left-7 top-20 z-20 rounded-2xl border border-blue-200/80 bg-white/95 px-4 py-3 text-xs shadow-xl shadow-blue-950/10 backdrop-blur-md"
+                className="hidden lg:flex items-center justify-between gap-4 px-2"
               >
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-                  <EyeOff className="h-4 w-4" />
-                </span>
-                <div>
-                  <p className="font-bold text-slate-900">Modo Privacidade</p>
-                  <p className="text-[11px] text-slate-500">Oculta a tela em 1 clique</p>
+                <div className="gp-float-card pointer-events-none inline-flex items-center gap-2.5 rounded-2xl border border-blue-200/80 bg-white/95 px-4 py-2.5 text-xs shadow-lg shadow-blue-950/10 backdrop-blur-md">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+                    <EyeOff className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="font-bold text-slate-900">Modo Privacidade</p>
+                    <p className="text-[11px] text-slate-500">Oculta a tela em 1 clique</p>
+                  </div>
                 </div>
-              </div>
 
-              <div
-                aria-hidden="true"
-                className="gp-float-card-delayed pointer-events-none hidden xl:flex items-center gap-2.5 absolute -right-7 top-28 z-20 rounded-2xl border border-emerald-200/80 bg-white/95 px-4 py-3 text-xs shadow-xl shadow-emerald-950/10 backdrop-blur-md"
-              >
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-                  <ShieldCheck className="h-4 w-4" />
-                </span>
-                <div>
-                  <p className="font-bold text-slate-900">Receita Saúde</p>
-                  <p className="text-[11px] text-slate-500">Sem pedir senha gov.br</p>
+                <div className="gp-float-card-delayed pointer-events-none inline-flex items-center gap-2.5 rounded-2xl border border-emerald-200/80 bg-white/95 px-4 py-2.5 text-xs shadow-lg shadow-emerald-950/10 backdrop-blur-md">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                    <ShieldCheck className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="font-bold text-slate-900">Receita Saúde</p>
+                    <p className="text-[11px] text-slate-500">Sem pedir senha gov.br</p>
+                  </div>
                 </div>
               </div>
 
@@ -878,7 +877,7 @@ export function LandingPage() {
           rel="noopener noreferrer"
           aria-label="Falar com o suporte do GimPsique no WhatsApp"
           className={cn(
-            'fixed bottom-2.5 right-2.5 sm:bottom-5 sm:right-5 z-30 inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] text-white shadow-md shadow-[#25D366]/30 ring-2 ring-white transition-all duration-200 hover:bg-[#1ebe5d] hover:opacity-100 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300',
+            'fixed bottom-2.5 right-2.5 sm:bottom-5 sm:right-5 z-20 inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] text-white shadow-md shadow-[#25D366]/30 ring-2 ring-white transition-all duration-200 hover:bg-[#1ebe5d] hover:opacity-100 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300',
             compactFab
               ? 'h-10 w-10 p-0 opacity-85 sm:h-11 sm:w-11 sm:opacity-95'
               : 'h-10 w-10 p-0 sm:h-11 sm:w-auto sm:px-4',

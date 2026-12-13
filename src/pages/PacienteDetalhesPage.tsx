@@ -195,6 +195,18 @@ export function PacienteDetalhesPage() {
     void loadAll()
   }, [loadAll])
 
+  const reloadMateriais = useCallback(async () => {
+    if (!id) return
+    const { data, error: matErr } = await neon
+      .from('materiais_paciente')
+      .select('*')
+      .eq('paciente_id', id)
+      .order('created_at', { ascending: false })
+    if (!matErr) {
+      setMateriais((data as MaterialPaciente[] | null) ?? [])
+    }
+  }, [id])
+
   async function applyPacienteUpdate(
     payload: PacienteFormPayload,
     cancelFutureSessionIds: string[] = [],
@@ -543,7 +555,7 @@ export function PacienteDetalhesPage() {
         <MateriaisPacienteSection
           paciente={paciente}
           materiais={materiais}
-          onMaterialsChanged={loadAll}
+          onMaterialsChanged={reloadMateriais}
         />
       )}
 

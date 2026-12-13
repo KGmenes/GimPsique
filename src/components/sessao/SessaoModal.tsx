@@ -6,6 +6,7 @@ import {
   Check,
   EyeOff,
   FileCheck2,
+  Link2,
   Loader2,
   Lock,
   Repeat,
@@ -33,8 +34,10 @@ import {
   type UsoMensalIA,
 } from '@/lib/assistenteClinico'
 import { registrarAuditoriaFinanceira } from '@/lib/auditoriaFinanceira'
+import { copySessionConfirmationLink } from '@/lib/lembreteEmail'
 import { neon } from '@/lib/neon'
 import {
+  DIAS_SEMANA_OPTIONS,
   getAttendanceSchedule,
   isDateTimeWithinAttendanceSchedule,
   normalizeModalidadePadrao,
@@ -104,28 +107,46 @@ function buildLocalDateFromParts(dataText: string, horaText: string): Date | nul
   const time = parseTimeBr(horaText)
   if (!isoDate || !time) return null
   const [y, m, d] = isoDate.split('-').map((v) => Number.parseInt(v, 10))
-  const parsed = new Date(y, m - 1, d, time.hour, time.minute, 0, 0)
+  // Valida que dia/mês existem no calendário sem rollover
+  const calendarCheck = new Date(Date.UTC(y, m - 1, d, 12, 0, 0))
   if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.getFullYear() !== y ||
-    parsed.getMonth() !== m - 1 ||
-    parsed.getDate() !== d ||
-    parsed.getHours() !== time.hour ||
-    parsed.getMinutes() !== time.minute
+    Number.isNaN(calendarCheck.getTime()) ||
+    calendarCheck.getUTCFullYear() !== y ||
+    calendarCheck.getUTCMonth() !== m - 1 ||
+    calendarCheck.getUTCDate() !== d
   ) {
     return null
   }
-  return parsed
+  const hh = String(time.hour).padStart(2, '0')
+  const mm = String(time.minute).padStart(2, '0')
+  // Sempre interpreta a data e hora da sessão no fuso oficial de Brasília (America/Sao_Paulo, UTC-3)
+  const parsed = new Date(`${isoDate}T${hh}:${mm}:00-03:00`)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
 }
 
 function formatDatePartFromDate(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Sao_Paulo',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).formatToParts(date)
+  const d = parts.find((p) => p.type === 'day')?.value ?? '01'
+  const m = parts.find((p) => p.type === 'month')?.value ?? '01'
+  const y = parts.find((p) => p.type === 'year')?.value ?? '2026'
+  return `${d}/${m}/${y}`
 }
 
 function formatTimePartFromDate(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Sao_Paulo',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date)
+  const h = parts.find((p) => p.type === 'hour')?.value ?? '09'
+  const m = parts.find((p) => p.type === 'minute')?.value ?? '00'
+  return `${h}:${m}`
 }
 
 interface ConflictDetail {
@@ -226,6 +247,8 @@ export function SessaoModal({
     newStatus: StatusPagamentoSessao
   } | null>(null)
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false)
+  const [copiedConfirmLink, setCopiedConfirmLink] = useState(false)
+  const [copyingConfirmLink, setCopyingConfirmLink] = useState(false)
   const [aiStructuring, setAiStructuring] = useState(false)
   const [aiNotice, setAiNotice] = useState<string | null>(null)
   const [aiError, setAiError] = useState<string | null>(null)
@@ -347,8 +370,17 @@ export function SessaoModal({
 
     const selectedPatient = pacienteFixo ?? null
     const initialDate = defaultDateIso ? new Date(defaultDateIso) : new Date()
+    const sched = getAttendanceSchedule(psicologo)
     const initData = formatDatePartFromDate(initialDate)
-    const initHora = formatTimePartFromDate(initialDate)
+    let initHora = formatTimePartFromDate(initialDate)
+    if (!defaultDateIso) {
+      // Ao abrir Nova Sessão fora do expediente atual (ex.: à noite), sugere o início do expediente em vez da hora atual
+      const spTime = parseTimeBr(initHora)
+      const spMins = spTime ? spTime.hour * 60 + spTime.minute : 0
+      if (spMins < sched.startMinutes || spMins > sched.endMinutes) {
+        initHora = sched.startTime
+      }
+    }
     const initDur = String(psicologo?.duracao_sessao_padrao ?? 50)
     const defaultOfficeMod = normalizeModalidadePadrao(psicologo?.modalidade_sessao_padrao)
     const initMod: ModalidadeSessao =
@@ -1841,14 +1873,74 @@ export function SessaoModal({
                 const check = isDateTimeWithinAttendanceSchedule(candidate, psicologo)
                 if (check.inSchedule) return null
                 const sched = getAttendanceSchedule(psicologo)
+                const diasLabels = DIAS_SEMANA_OPTIONS.filter((opt) => sched.days.includes(opt.day))
+                  .map((opt) => opt.short)
+                  .join(', ')
                 return (
-                  <p className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
-                    <strong>Atenção:</strong> este horário está fora do seu expediente configurado (
-                    {sched.startTime} às {sched.endTime}). Você pode agendar normalmente se for um
-                    encaixe.
+                  <p className="sm:col-span-2 lg:col-span-3 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+                    {check.reason === 'dia' ? (
+                      <>
+                        <strong>Atenção:</strong> o dia escolhido ({dataText}) está fora dos seus
+                        dias de atendimento configurados ({diasLabels}). Você pode agendar
+                        normalmente se for um encaixe.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Atenção:</strong> o horário da sessão ({horaText}) está fora do seu
+                        expediente configurado ({sched.startTime} às {sched.endTime}, horário de
+                        Brasília). Você pode agendar normalmente se for um encaixe.
+                      </>
+                    )}
                   </p>
                 )
               })()}
+
+              {isEditing &&
+                sessaoInicial &&
+                (status === 'agendada' ||
+                  status === 'confirmada' ||
+                  status === 'aguardando_confirmacao') && (
+                  <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/50 px-3.5 py-2.5">
+                    <div className="text-xs text-blue-950">
+                      <span className="font-semibold">Link de confirmação em 1 clique:</span>{' '}
+                      <span className="text-blue-800/85">
+                        envie ao paciente para confirmar presença ou solicitar remarcação.
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={copyingConfirmLink}
+                      onClick={async () => {
+                        setCopyingConfirmLink(true)
+                        try {
+                          const res = await copySessionConfirmationLink(sessaoInicial)
+                          if (res.ok) {
+                            setCopiedConfirmLink(true)
+                            window.setTimeout(() => setCopiedConfirmLink(false), 2600)
+                          } else {
+                            setError(
+                              'Não foi possível copiar o link de confirmação agora. Tente novamente.',
+                            )
+                          }
+                        } finally {
+                          setCopyingConfirmLink(false)
+                        }
+                      }}
+                      className="border-blue-200 bg-white text-blue-800 hover:bg-blue-50"
+                    >
+                      {copyingConfirmLink ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : copiedConfirmLink ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Link2 className="h-3.5 w-3.5" />
+                      )}
+                      {copiedConfirmLink ? 'Link copiado!' : 'Copiar link de confirmação'}
+                    </Button>
+                  </div>
+                )}
 
               <div>
                 <Label htmlFor="ses-duracao">Duração (minutos)</Label>

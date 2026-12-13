@@ -5,11 +5,13 @@ import {
   CalendarClock,
   CalendarDays,
   CalendarPlus,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   ExternalLink,
+  Link2,
   Loader2,
   Mail,
   MapPin,
@@ -27,6 +29,12 @@ import { Badge, Card, CardContent } from '@/components/ui/card'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { registrarAuditoriaFinanceira } from '@/lib/auditoriaFinanceira'
+import {
+  consultarStatusServicoEmail,
+  copySessionConfirmationLink,
+  getCachedEmailServiceStatus,
+  getSessionReminderBadgeInfo,
+} from '@/lib/lembreteEmail'
 import { neon } from '@/lib/neon'
 import {
   buildSessionConfirmUrl,
@@ -149,6 +157,20 @@ export function AgendaPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editingSessao, setEditingSessao] = useState<Sessao | null>(null)
   const [defaultModalDate, setDefaultModalDate] = useState<string | undefined>(undefined)
+  const [copiedConfirmSessaoId, setCopiedConfirmSessaoId] = useState<string | null>(null)
+  const [emailServiceConfigured, setEmailServiceConfigured] = useState<boolean | null>(() =>
+    getCachedEmailServiceStatus(),
+  )
+
+  useEffect(() => {
+    let active = true
+    void consultarStatusServicoEmail().then((configured) => {
+      if (active) setEmailServiceConfigured(configured)
+    })
+    return () => {
+      active = false
+    }
+  }, [psicologo?.id])
 
   useEffect(() => {
     if (searchParams.get('aba') === 'espera') {
@@ -463,6 +485,7 @@ export function AgendaPage() {
           pacientes={pacientes}
           psicologo={psicologo}
           privacyMode={privacyMode}
+          loading={loading}
           onUpdated={loadAgenda}
         />
       ) : (
@@ -847,6 +870,12 @@ export function AgendaPage() {
                         isSameDate(day, tomorrow) &&
                         sessao.status === 'agendada' &&
                         !sessao.confirmacao_paciente_status
+                      const reminderBadge = getSessionReminderBadgeInfo({
+                        sessao,
+                        paciente: patient,
+                        psicologo,
+                        emailServiceConfigured,
+                      })
 
                       return (
                         <div
@@ -995,14 +1024,64 @@ export function AgendaPage() {
                                 Sala
                               </a>
                             )}
-                            {sessao.lembrete_email_enviado_em && (
+                            {reminderBadge && (
                               <span
-                                title={`Lembrete por e-mail enviado em ${formatShortDatePtBr(sessao.lembrete_email_enviado_em)} às ${formatTimePtBr(sessao.lembrete_email_enviado_em)}`}
-                                className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-800 ring-1 ring-blue-100"
+                                title={reminderBadge.tooltip}
+                                className={cn(
+                                  'inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold ring-1',
+                                  reminderBadge.state === 'enviado'
+                                    ? 'bg-blue-50 text-blue-800 ring-blue-100'
+                                    : reminderBadge.state === 'falhou'
+                                      ? 'bg-rose-50 text-rose-800 ring-rose-200'
+                                      : 'bg-slate-50 text-slate-700 ring-slate-200',
+                                )}
                               >
                                 <Mail className="h-3 w-3" />
-                                E-mail enviado
+                                {reminderBadge.shortLabel}
                               </span>
+                            )}
+                            {canSendWhatsappReminder && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const res = await copySessionConfirmationLink(sessao)
+                                  if (res.ok) {
+                                    if (res.token && !sessao.confirmacao_token) {
+                                      setSessoes((prev) =>
+                                        prev.map((s) =>
+                                          s.id === sessao.id
+                                            ? { ...s, confirmacao_token: res.token }
+                                            : s,
+                                        ),
+                                      )
+                                    }
+                                    setCopiedConfirmSessaoId(sessao.id)
+                                    window.setTimeout(
+                                      () =>
+                                        setCopiedConfirmSessaoId((cur) =>
+                                          cur === sessao.id ? null : cur,
+                                        ),
+                                      2400,
+                                    )
+                                  } else {
+                                    setError('Não foi possível copiar o link de confirmação agora.')
+                                  }
+                                }}
+                                title="Copiar link único para o paciente confirmar presença ou pedir remarcação"
+                                className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200 hover:bg-blue-50 cursor-pointer"
+                              >
+                                {copiedConfirmSessaoId === sessao.id ? (
+                                  <>
+                                    <Check className="h-3 w-3 text-emerald-600" />
+                                    Link copiado!
+                                  </>
+                                ) : (
+                                  <>
+                                    <Link2 className="h-3 w-3" />
+                                    Copiar link de confirmação
+                                  </>
+                                )}
+                              </button>
                             )}
                             {whatsUrl && (
                               <a

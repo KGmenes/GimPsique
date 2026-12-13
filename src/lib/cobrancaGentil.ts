@@ -85,6 +85,73 @@ export function formatGentleBillingMessage(params: {
 }
 
 /**
+ * Avalia uma sessão específica frente às regras exatas da cobrança gentil
+ * (cobrança gentil ativa, opt-out do paciente, status elegível, intervalo mínimo e mensagem configurada).
+ */
+export function evaluateSessionGentleBilling(params: {
+  sessao: Sessao
+  paciente: Paciente
+  psicologo: Psicologo | null | undefined
+  nowMs?: number
+}): {
+  eligible: boolean
+  canBillNow: boolean
+  daysUntilNext: number
+  pendingAmount: number
+  message: string
+} {
+  const { sessao, paciente, psicologo, nowMs = Date.now() } = params
+  const cfg = getGentleBillingConfig(psicologo)
+  const empty = { eligible: false, canBillNow: false, daysUntilNext: 0, pendingAmount: 0, message: '' }
+
+  if (!cfg.ativo) return empty
+  if (paciente.receber_cobranca_gentil === false) return empty
+
+  const isRealizada = sessao.status === 'realizada'
+  const isChargedAbsence = isAbsenceStatus(sessao.status) && Boolean(sessao.cobrar_falta)
+  if (!isRealizada && !isChargedAbsence) return empty
+
+  const effectivePayStatus = getEffectivePaymentStatus(sessao)
+  if (effectivePayStatus !== 'pendente' && effectivePayStatus !== 'parcial') return empty
+
+  const pendingAmount = getSessionPendingAmount(sessao)
+  if (pendingAmount <= 0) return empty
+
+  const sessionMs = new Date(sessao.data_hora).getTime()
+  if (!Number.isFinite(sessionMs) || sessionMs > nowMs) return empty
+
+  const msPerDay = 24 * 60 * 60 * 1000
+  let canBillNow = true
+  let daysUntilNext = 0
+  if (sessao.ultima_cobranca_em) {
+    const lastMs = new Date(sessao.ultima_cobranca_em).getTime()
+    if (Number.isFinite(lastMs)) {
+      const diffDays = (nowMs - lastMs) / msPerDay
+      if (diffDays < cfg.intervaloDias) {
+        canBillNow = false
+        daysUntilNext = Math.max(1, Math.ceil(cfg.intervaloDias - diffDays))
+      }
+    }
+  }
+
+  const message = formatGentleBillingMessage({
+    template: cfg.template,
+    patientName: paciente.nome,
+    dataHoraIso: sessao.data_hora,
+    valorPendente: pendingAmount,
+    chavePix: cfg.chavePix,
+  })
+
+  return {
+    eligible: true,
+    canBillNow,
+    daysUntilNext,
+    pendingAmount,
+    message,
+  }
+}
+
+/**
  * Regra estrita de elegibilidade para cobrança gentil:
  * - Apenas sessões realizadas (ou faltas marcadas explicitamente com cobrar_falta = true).
  * - Nunca cobra sessão cancelada, falta sem cobrança, isenta/social, pacote ou já paga.
@@ -163,10 +230,10 @@ export function buildPendingBillingList(params: {
     })
   }
 
-  // Prontos para cobrar primeiro, depois por maior tempo de atraso
+  // Ordena estritamente por dias de atraso (maior para menor), sem exceção
   items.sort((a, b) => {
-    if (a.podeCobrarAgora !== b.podeCobrarAgora) return a.podeCobrarAgora ? -1 : 1
-    return b.diasAtraso - a.diasAtraso
+    if (b.diasAtraso !== a.diasAtraso) return b.diasAtraso - a.diasAtraso
+    return new Date(a.sessao.data_hora).getTime() - new Date(b.sessao.data_hora).getTime()
   })
 
   const totalPendente = items.reduce((acc, item) => acc + item.valorPendente, 0)

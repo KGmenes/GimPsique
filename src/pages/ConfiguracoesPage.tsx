@@ -55,6 +55,10 @@ import {
   DEFAULT_WAITLIST_WHATSAPP_TEMPLATE,
   formatWaitlistOfferMessage,
 } from '@/lib/listaEspera'
+import {
+  consultarStatusServicoEmail,
+  getCachedEmailServiceStatus,
+} from '@/lib/lembreteEmail'
 import { processSignatureImageUpload } from '@/lib/imageUpload'
 import { getAuthBearerToken, neon } from '@/lib/neon'
 import {
@@ -250,6 +254,9 @@ export function ConfiguracoesPage() {
   const [agendamentoSlug, setAgendamentoSlug] = useState('')
   const [copiedBookingLink, setCopiedBookingLink] = useState(false)
   const [lembreteEmailAtivo, setLembreteEmailAtivo] = useState(false)
+  const [emailServiceConfigured, setEmailServiceConfigured] = useState<boolean | null>(() =>
+    getCachedEmailServiceStatus(),
+  )
   const [sendingRemindersNow, setSendingRemindersNow] = useState(false)
   const [reminderNotice, setReminderNotice] = useState<{
     tone: 'success' | 'error'
@@ -408,6 +415,16 @@ export function ConfiguracoesPage() {
       ),
     )
   }, [psicologo])
+
+  useEffect(() => {
+    let active = true
+    void consultarStatusServicoEmail(true).then((configured) => {
+      if (active) setEmailServiceConfigured(configured)
+    })
+    return () => {
+      active = false
+    }
+  }, [psicologo?.id])
 
   // Aplica prévia ao vivo da cor, tema e tamanho da fonte enquanto edita nas Configurações
   useEffect(() => {
@@ -1805,6 +1822,12 @@ export function ConfiguracoesPage() {
                       pacientes com e-mail cadastrado e sem restrição na ficha; para imediatamente ao
                       marcar o pagamento como recebido.
                     </span>
+                    {emailServiceConfigured === false && (
+                      <span className="mt-1 inline-block rounded-lg bg-amber-100/80 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                        Serviço de e-mail ainda não ativado no ambiente — use o WhatsApp enquanto
+                        isso.
+                      </span>
+                    )}
                   </div>
                 </label>
               )}
@@ -1950,10 +1973,32 @@ export function ConfiguracoesPage() {
                   dado clínico) para pacientes com e-mail cadastrado.
                 </p>
               </div>
-              <Badge tone={lembreteEmailAtivo ? 'emerald' : 'slate'}>
-                {lembreteEmailAtivo ? 'Ativado' : 'Desativado'}
+              <Badge
+                tone={
+                  emailServiceConfigured === false
+                    ? 'amber'
+                    : lembreteEmailAtivo
+                      ? 'emerald'
+                      : 'slate'
+                }
+              >
+                {emailServiceConfigured === false
+                  ? 'Serviço de e-mail não ativado'
+                  : lembreteEmailAtivo
+                    ? 'Ativado'
+                    : 'Desativado'}
               </Badge>
             </div>
+
+            {emailServiceConfigured === false && (
+              <Alert tone="warning" title="Serviço de envio de e-mail ainda não ativado">
+                O envio automático de lembretes por e-mail depende da ativação do serviço de e-mail
+                pelo administrador do sistema. Enquanto não estiver ativado, nenhum e-mail
+                automático será disparado — use o botão{' '}
+                <strong>&ldquo;Lembrar no WhatsApp&rdquo;</strong> ou{' '}
+                <strong>&ldquo;Copiar link de confirmação&rdquo;</strong> na Agenda normalmente.
+              </Alert>
+            )}
 
             <label className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50/40 p-4 cursor-pointer">
               <input

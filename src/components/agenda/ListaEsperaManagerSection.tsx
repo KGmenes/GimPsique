@@ -13,7 +13,6 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,7 +26,6 @@ import {
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import {
   formatWaitingTimeLabel,
-  formatWaitlistOfferMessage,
   formatWaitlistPreferencesSummary,
   PERIODO_OPTIONS,
   sortWaitlistEntries,
@@ -36,7 +34,6 @@ import { neon } from '@/lib/neon'
 import { DIAS_SEMANA_OPTIONS, normalizeModalidadePadrao } from '@/lib/personalizacao'
 import { maskClinicalText, maskPatientName } from '@/lib/privacy'
 import {
-  buildWhatsAppUrl,
   cn,
   formatDateBrInput,
   formatPhoneBr,
@@ -61,6 +58,7 @@ interface ListaEsperaManagerSectionProps {
   pacientes: Paciente[]
   psicologo: Psicologo | null
   privacyMode: boolean
+  loading?: boolean
   onUpdated: () => Promise<void> | void
 }
 
@@ -72,6 +70,7 @@ export function ListaEsperaManagerSection({
   pacientes,
   psicologo,
   privacyMode,
+  loading = false,
   onUpdated,
 }: ListaEsperaManagerSectionProps) {
   const orderedList = useMemo(
@@ -92,6 +91,7 @@ export function ListaEsperaManagerSection({
   const [observacao, setObservacao] = useState('')
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [pendingRemoveItem, setPendingRemoveItem] = useState<ListaEsperaItem | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
@@ -275,10 +275,9 @@ export function ListaEsperaManagerSection({
     }
   }
 
-  async function handleRemove(item: ListaEsperaItem) {
-    if (!psicologo || busyId) return
-    const ok = window.confirm(`Remover "${item.nome}" da lista de espera?`)
-    if (!ok) return
+  async function confirmRemoveItem() {
+    if (!psicologo || !pendingRemoveItem || busyId) return
+    const item = pendingRemoveItem
 
     setBusyId(item.id)
     setError(null)
@@ -290,6 +289,7 @@ export function ListaEsperaManagerSection({
         .eq('id', item.id)
         .eq('psicologo_id', psicologo.id)
       if (delErr) throw new Error(delErr.message)
+      setPendingRemoveItem(null)
       setSuccess(`${item.nome} removido(a) da lista de espera.`)
       await onUpdated()
     } catch (err) {
@@ -436,7 +436,7 @@ export function ListaEsperaManagerSection({
           <div>
             <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
               <Users className="h-5 w-5 text-blue-700" />
-              Lista de Espera Inteligente ({orderedList.length})
+              Lista de Espera Inteligente {!loading && `(${orderedList.length})`}
             </CardTitle>
             <CardDescription>
               Cadastre pacientes ou interessados com seus dias e períodos preferidos. Quando um
@@ -650,7 +650,13 @@ export function ListaEsperaManagerSection({
             </form>
           )}
 
-          {orderedList.length === 0 ? (
+          {loading ? (
+            <div className="space-y-3 animate-pulse py-2" aria-label="Carregando lista de espera">
+              {[1, 2, 3].map((n) => (
+                <div key={n} className="h-24 rounded-2xl border border-slate-200 bg-slate-50" />
+              ))}
+            </div>
+          ) : orderedList.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 py-12 px-4 text-center space-y-3">
               <Users className="mx-auto h-9 w-9 text-blue-300" />
               <div className="space-y-1">
@@ -671,17 +677,6 @@ export function ListaEsperaManagerSection({
             <div className="space-y-3">
               {orderedList.map((item, idx) => {
                 const isBusy = busyId === item.id
-                const genericWhatsUrl = privacyMode
-                  ? null
-                  : buildWhatsAppUrl(
-                      item.telefone,
-                      formatWaitlistOfferMessage({
-                        template: psicologo?.mensagem_lista_espera_padrao,
-                        personName: item.nome,
-                        dia: 'esta semana',
-                        hora: 'a combinar',
-                      }),
-                    )
 
                 return (
                   <div
@@ -784,18 +779,6 @@ export function ListaEsperaManagerSection({
                           </button>
                         </div>
 
-                        {genericWhatsUrl && (
-                          <a
-                            href={genericWhatsUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1ebe5d] transition-colors"
-                          >
-                            <WhatsAppLogo className="h-3.5 w-3.5" />
-                            Oferecer no WhatsApp
-                          </a>
-                        )}
-
                         <Button
                           type="button"
                           size="sm"
@@ -823,10 +806,13 @@ export function ListaEsperaManagerSection({
                           size="sm"
                           variant="ghost"
                           disabled={isBusy}
-                          onClick={() => void handleRemove(item)}
+                          aria-label={`Remover ${privacyMode ? 'pessoa' : item.nome} da lista de espera`}
+                          title="Remover da lista de espera"
+                          onClick={() => setPendingRemoveItem(item)}
                           className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
+                          <span className="sr-only">Remover</span>
                         </Button>
                       </div>
                     </div>
@@ -837,6 +823,63 @@ export function ListaEsperaManagerSection({
           )}
         </CardContent>
       </Card>
+
+      {/* Modal de confirmação para remover pessoa da lista de espera */}
+      {pendingRemoveItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="wl-remove-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+            <div className="border-b border-rose-100 bg-rose-50/80 px-6 py-4 flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 id="wl-remove-title" className="font-display text-base font-bold text-slate-900">
+                  Remover da lista de espera?
+                </h3>
+                <p className="text-xs text-slate-600">
+                  {maskPatientName(privacyMode, pendingRemoveItem.nome)}
+                </p>
+              </div>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-sm leading-relaxed text-slate-700">
+                Esta pessoa sairá da lista de espera (se já for paciente cadastrado, a ficha clínica
+                e o histórico continuam intactos).
+              </p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={Boolean(busyId)}
+                  onClick={() => setPendingRemoveItem(null)}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  disabled={Boolean(busyId)}
+                  onClick={() => void confirmRemoveItem()}
+                  className="bg-rose-600 text-white hover:bg-rose-700"
+                >
+                  {busyId ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Removendo...
+                    </>
+                  ) : (
+                    'Sim, remover'
+                  )}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal para agendar vaga para pessoa da lista */}
       {scheduleTarget && (

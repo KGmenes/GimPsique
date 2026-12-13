@@ -3,19 +3,28 @@ import {
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
+  Cloud,
   Download,
   Edit3,
+  FileDown,
   FilePlus2,
+  Heart,
+  Home,
   ImageDown,
   Loader2,
+  Moon,
   Network,
   Palette,
   Plus,
   Printer,
   Save,
   ShieldCheck,
+  Smartphone,
   Sparkles,
+  Star,
+  Target,
   Trash2,
+  Wind,
   X,
 } from 'lucide-react'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
@@ -44,15 +53,19 @@ import {
 import {
   createBlankFolhaExercicio,
   createBlankMapaMental,
+  downloadMaterialPacientePdf,
   downloadMaterialPacientePng,
   FAIXA_ETARIA_OPTIONS,
+  getBranchIconKey,
+  getTopicIconKey,
   MATERIAL_DISCLAIMER_FOOTER,
   MATERIAL_TEMPLATES,
   parseFolhaExercicio,
   parseMapaMental,
   printMaterialPacientePdf,
+  type MaterialIconKey,
 } from '@/lib/materiaisPaciente'
-import { neon } from '@/lib/neon'
+import { getAuthBearerToken, neon } from '@/lib/neon'
 import {
   ACCENT_PALETTE_LIST,
   getAccentPalette,
@@ -79,13 +92,60 @@ interface MateriaisPacienteSectionProps {
 }
 
 const BRANCH_PREVIEW_STYLES = [
-  'border-blue-200 bg-blue-50/70 text-blue-950',
-  'border-emerald-200 bg-emerald-50/70 text-emerald-950',
-  'border-violet-200 bg-violet-50/70 text-violet-950',
-  'border-amber-200 bg-amber-50/70 text-amber-950',
-  'border-pink-200 bg-pink-50/70 text-pink-950',
-  'border-sky-200 bg-sky-50/70 text-sky-950',
+  { card: 'border-blue-200 bg-blue-50/75 text-blue-950', icon: 'border-blue-200 text-blue-600', dot: '#2563eb' },
+  { card: 'border-emerald-200 bg-emerald-50/75 text-emerald-950', icon: 'border-emerald-200 text-emerald-600', dot: '#059669' },
+  { card: 'border-violet-200 bg-violet-50/75 text-violet-950', icon: 'border-violet-200 text-violet-600', dot: '#7c3aed' },
+  { card: 'border-amber-200 bg-amber-50/75 text-amber-950', icon: 'border-amber-200 text-amber-600', dot: '#ea580c' },
+  { card: 'border-pink-200 bg-pink-50/75 text-pink-950', icon: 'border-pink-200 text-pink-600', dot: '#db2777' },
+  { card: 'border-sky-200 bg-sky-50/75 text-sky-950', icon: 'border-sky-200 text-sky-600', dot: '#0284c7' },
 ]
+
+function renderMaterialIcon(key: MaterialIconKey, className = 'h-3.5 w-3.5') {
+  switch (key) {
+    case 'heart':
+      return <Heart className={className} />
+    case 'cloud':
+      return <Cloud className={className} />
+    case 'moon':
+      return <Moon className={className} />
+    case 'screen':
+      return <Smartphone className={className} />
+    case 'wind':
+      return <Wind className={className} />
+    case 'book':
+      return <BookOpen className={className} />
+    case 'home':
+      return <Home className={className} />
+    case 'target':
+      return <Target className={className} />
+    case 'star':
+      return <Star className={className} />
+    case 'sparkle':
+    default:
+      return <Sparkles className={className} />
+  }
+}
+
+function extractRealFirstName(fullName: string | null | undefined): string {
+  const cleaned = (fullName ?? '').trim().replace(/^[^A-Za-zÀ-ÿ]+/, '')
+  const token = cleaned.split(/\s+/).find((part) => /[A-Za-zÀ-ÿ]{2,}/.test(part))
+  return token ? token.replace(/[^A-Za-zÀ-ÿ'-]/g, '') : ''
+}
+
+function friendlySaveErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '')
+  const lower = raw.toLowerCase()
+  if (lower.includes('jwt') || lower.includes('unauthorized') || lower.includes('401') || lower.includes('session')) {
+    return 'Sua sessão precisou ser renovada. Clique em "Salvar material" novamente — seu rascunho foi mantido.'
+  }
+  if (lower.includes('row-level security') || lower.includes('permission') || lower.includes('403')) {
+    return 'Não foi possível validar a permissão para salvar neste paciente. Atualize a página ou tente novamente — seu rascunho não foi perdido.'
+  }
+  if (lower.includes('fetch') || lower.includes('network') || lower.includes('failed to fetch')) {
+    return 'Falha de conexão ao salvar o material. Verifique sua internet e clique em salvar novamente — seu rascunho foi mantido.'
+  }
+  return 'Não foi possível salvar o material agora. Seu rascunho foi mantido — clique em tentar novamente.'
+}
 
 const FAIXA_LABELS: Record<FaixaEtariaMaterial, string> = {
   crianca: 'Criança',
@@ -127,10 +187,13 @@ export function MateriaisPacienteSection({
 
   const [saving, setSaving] = useState(false)
   const [exportingPngId, setExportingPngId] = useState<string | null>(null)
+  const [exportingPdfId, setExportingPdfId] = useState<string | null>(null)
   const [whatsRecipient, setWhatsRecipient] = useState<'paciente' | 'responsavel'>('paciente')
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
+  const [editorError, setEditorError] = useState<string | null>(null)
 
   const editorRef = useRef<HTMLDivElement | null>(null)
+  const feedbackRef = useRef<HTMLDivElement | null>(null)
   const isAiLimitReached = usoIA !== null && usoIA.restantes <= 0
 
   useEffect(() => {
@@ -153,7 +216,6 @@ export function MateriaisPacienteSection({
 
   const patientPhone = (paciente.whatsapp || paciente.telefone || '').trim()
   const guardianPhone = (paciente.contato_emergencia_telefone || '').trim()
-  const guardianLabel = paciente.responsavel_legal?.trim() || paciente.contato_emergencia_nome?.trim() || 'Responsável'
   const effectiveRecipient =
     whatsRecipient === 'responsavel' && guardianPhone
       ? 'responsavel'
@@ -194,6 +256,7 @@ export function MateriaisPacienteSection({
     setDraftMapa(params.mapa ? structuredClone(params.mapa) : null)
     setDraftFolha(params.folha ? structuredClone(params.folha) : null)
     setFeedback(null)
+    setEditorError(null)
     setEditorOpen(true)
     scrollToEditor()
   }
@@ -202,7 +265,6 @@ export function MateriaisPacienteSection({
     const tpl = MATERIAL_TEMPLATES.find((t) => t.id === templateId)
     if (!tpl) return
     setAiError(null)
-    setTemaInput(tpl.tema)
     if (selectedTipo === 'mapa_mental') {
       openDraftInEditor({
         tipo: 'mapa_mental',
@@ -224,22 +286,23 @@ export function MateriaisPacienteSection({
 
   function handleStartBlank() {
     setAiError(null)
-    const tema = temaInput.trim() || 'Material de apoio'
+    setEditorError(null)
+    // Sempre inicia totalmente em branco, sem herdar tema/título do material anterior
     if (selectedTipo === 'mapa_mental') {
       openDraftInEditor({
         tipo: 'mapa_mental',
-        tema,
+        tema: '',
         faixa: faixaEtaria,
         geradoPorIa: false,
-        mapa: createBlankMapaMental(temaInput.trim()),
+        mapa: createBlankMapaMental(''),
       })
     } else {
       openDraftInEditor({
         tipo: 'folha_exercicio',
-        tema,
+        tema: '',
         faixa: faixaEtaria,
         geradoPorIa: false,
-        folha: createBlankFolhaExercicio(temaInput.trim()),
+        folha: createBlankFolhaExercicio(''),
       })
     }
   }
@@ -315,89 +378,123 @@ export function MateriaisPacienteSection({
   }
 
   async function handleSaveMaterial(): Promise<string | null> {
-    if (!psicologo || saving) return null
+    if (saving) return null
     setFeedback(null)
+    setEditorError(null)
 
-    const cleanTema = draftTema.trim() || 'Material de apoio'
+    if (!psicologo?.id) {
+      setEditorError(
+        'Não foi possível identificar sua conta profissional. Atualize a página e tente salvar novamente.',
+      )
+      return null
+    }
+
+    const cleanTema =
+      draftTema.trim() ||
+      (draftTipo === 'mapa_mental' ? draftMapa?.titulo?.trim() : draftFolha?.titulo?.trim()) ||
+      'Material de apoio'
+
     let titulo = ''
     let conteudo: Record<string, unknown> = {}
 
     if (draftTipo === 'mapa_mental' && draftMapa) {
-      const cleanedBranches = draftMapa.ramificacoes
+      const rawBranches = Array.isArray(draftMapa.ramificacoes) ? draftMapa.ramificacoes : []
+      const cleanedBranches = rawBranches
         .map((r) => ({
-          titulo: r.titulo.trim(),
-          itens: r.itens.map((i) => i.trim()).filter(Boolean),
+          titulo: String(r?.titulo ?? '').trim(),
+          itens: (Array.isArray(r?.itens) ? r.itens : [])
+            .map((i) => String(i ?? '').trim())
+            .filter(Boolean),
         }))
         .filter((r) => r.titulo || r.itens.length > 0)
 
-      if (!draftMapa.titulo.trim() || cleanedBranches.length === 0) {
-        setFeedback({
-          tone: 'error',
-          text: 'Informe um título e pelo menos uma ramificação com itens para salvar o mapa mental.',
-        })
+      const cleanTitle = String(draftMapa.titulo ?? '').trim()
+      if (!cleanTitle || cleanedBranches.length === 0) {
+        setEditorError(
+          'Informe um título e pelo menos uma ramificação com itens para salvar o mapa mental.',
+        )
         return null
       }
-      titulo = draftMapa.titulo.trim()
+      titulo = cleanTitle
       conteudo = {
         titulo,
-        centro: draftMapa.centro.trim() || titulo,
-        subtitulo_acolhedor: draftMapa.subtitulo_acolhedor.trim(),
+        centro: String(draftMapa.centro ?? '').trim() || titulo,
+        subtitulo_acolhedor: String(draftMapa.subtitulo_acolhedor ?? '').trim(),
         ramificacoes: cleanedBranches,
       }
     } else if (draftTipo === 'folha_exercicio' && draftFolha) {
-      if (!draftFolha.titulo.trim() || !draftFolha.instrucao_simples.trim()) {
-        setFeedback({
-          tone: 'error',
-          text: 'Informe o título e a instrução simples antes de salvar a folha de exercício.',
-        })
+      const cleanTitle = String(draftFolha.titulo ?? '').trim()
+      const cleanInstr = String(draftFolha.instrucao_simples ?? '').trim()
+      if (!cleanTitle || !cleanInstr) {
+        setEditorError(
+          'Informe o título e a instrução simples antes de salvar a folha de exercício.',
+        )
         return null
       }
-      titulo = draftFolha.titulo.trim()
+      const dias = (Array.isArray(draftFolha.dias_checklist) ? draftFolha.dias_checklist : [])
+        .map((d) => String(d ?? '').trim())
+        .filter(Boolean)
+      titulo = cleanTitle
       conteudo = {
         titulo,
-        subtitulo_acolhedor: draftFolha.subtitulo_acolhedor.trim(),
-        instrucao_simples: draftFolha.instrucao_simples.trim(),
-        passos_praticos: draftFolha.passos_praticos.map((p) => p.trim()).filter(Boolean),
-        dias_checklist:
-          draftFolha.dias_checklist.length > 0
-            ? draftFolha.dias_checklist
-            : ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'],
+        subtitulo_acolhedor: String(draftFolha.subtitulo_acolhedor ?? '').trim(),
+        instrucao_simples: cleanInstr,
+        passos_praticos: (Array.isArray(draftFolha.passos_praticos)
+          ? draftFolha.passos_praticos
+          : []
+        )
+          .map((p) => String(p ?? '').trim())
+          .filter(Boolean),
+        dias_checklist: dias.length > 0 ? dias : ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'],
         espaco_reflexao_titulo:
-          draftFolha.espaco_reflexao_titulo.trim() || 'Como foi praticar nesta semana?',
-        perguntas_como_foi: draftFolha.perguntas_como_foi.map((q) => q.trim()).filter(Boolean),
-        frase_incentivo: draftFolha.frase_incentivo.trim(),
+          String(draftFolha.espaco_reflexao_titulo ?? '').trim() ||
+          'Como foi praticar nesta semana?',
+        perguntas_como_foi: (Array.isArray(draftFolha.perguntas_como_foi)
+          ? draftFolha.perguntas_como_foi
+          : []
+        )
+          .map((q) => String(q ?? '').trim())
+          .filter(Boolean),
+        frase_incentivo: String(draftFolha.frase_incentivo ?? '').trim(),
       }
     } else {
+      setEditorError(
+        'O rascunho atual não está carregado corretamente. Tente abrir novamente um modelo ou gerar o rascunho.',
+      )
       return null
     }
 
+    const safeFaixa: FaixaEtariaMaterial =
+      draftFaixa === 'crianca' || draftFaixa === 'adulto' ? draftFaixa : 'adolescente'
+    const safeCor = normalizeCorPrincipal(draftCor || psicologo.cor_principal)
+
     setSaving(true)
     try {
+      // Garante sessão/JWT renovado antes de gravar (especialmente após gerações mais longas de IA)
+      await getAuthBearerToken()
+
       const payload = {
         tipo: draftTipo,
         tema: cleanTema,
         titulo,
-        faixa_etaria: draftFaixa,
-        cor_tema: draftCor,
+        faixa_etaria: safeFaixa,
+        cor_tema: safeCor,
         conteudo,
-        gerado_por_ia: draftGeradoPorIa,
+        gerado_por_ia: Boolean(draftGeradoPorIa),
         updated_at: new Date().toISOString(),
       }
 
-      if (editingId) {
-        const { error: updErr } = await neon
-          .from('materiais_paciente')
-          .update(payload)
-          .eq('id', editingId)
-          .eq('psicologo_id', psicologo.id)
-        if (updErr) throw new Error(updErr.message)
-        setFeedback({
-          tone: 'success',
-          text: 'Material atualizado com sucesso! Você já pode exportar em PDF/PNG ou enviar no WhatsApp.',
-        })
-        await onMaterialsChanged()
-        return editingId
-      } else {
+      const executeWrite = async (): Promise<{ id: string | null; errorMsg: string | null }> => {
+        if (editingId) {
+          const { error: updErr } = await neon
+            .from('materiais_paciente')
+            .update(payload)
+            .eq('id', editingId)
+            .eq('psicologo_id', psicologo.id)
+          if (updErr) return { id: null, errorMsg: updErr.message || 'Erro ao atualizar material.' }
+          return { id: editingId, errorMsg: null }
+        }
+
         const { data: inserted, error: insErr } = await neon
           .from('materiais_paciente')
           .insert({
@@ -407,21 +504,51 @@ export function MateriaisPacienteSection({
           })
           .select('id')
           .single()
-        if (insErr || !inserted) throw new Error(insErr?.message || 'Erro ao salvar material.')
-        const newId = (inserted as { id: string }).id
-        setEditingId(newId)
-        setFeedback({
-          tone: 'success',
-          text: 'Material salvo no histórico do paciente! Agora você pode baixar em PDF/PNG ou enviar no WhatsApp.',
-        })
-        await onMaterialsChanged()
-        return newId
+
+        if (insErr) {
+          return { id: null, errorMsg: insErr.message || 'Erro ao salvar material.' }
+        }
+        const insertedId =
+          inserted && typeof inserted === 'object' && 'id' in inserted
+            ? String((inserted as { id: string }).id)
+            : null
+        if (!insertedId) {
+          return { id: null, errorMsg: 'O banco não confirmou a gravação do material.' }
+        }
+        return { id: insertedId, errorMsg: null }
       }
-    } catch (err) {
+
+      let result = await executeWrite()
+      // Retry único se o token JWT tiver expirado durante o tempo de espera da IA
+      if (result.errorMsg && /jwt|token|401|unauthor/i.test(result.errorMsg)) {
+        await neon.auth.getSession().catch(() => null)
+        await getAuthBearerToken()
+        result = await executeWrite()
+      }
+
+      if (result.errorMsg || !result.id) {
+        console.error('[GimPsique Materiais] Falha ao salvar material:', result.errorMsg)
+        throw new Error(result.errorMsg || 'Erro desconhecido ao salvar material.')
+      }
+
+      const wasEditing = Boolean(editingId)
+      await onMaterialsChanged()
+      setEditorOpen(false)
+      setEditingId(null)
+      setEditorError(null)
       setFeedback({
-        tone: 'error',
-        text: err instanceof Error ? err.message : 'Não foi possível salvar o material.',
+        tone: 'success',
+        text: wasEditing
+          ? 'Material atualizado com sucesso no histórico do paciente!'
+          : 'Material salvo com sucesso no histórico do paciente! Você já pode baixar em PDF/PNG ou enviar no WhatsApp.',
       })
+      window.setTimeout(() => {
+        feedbackRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 60)
+      return result.id
+    } catch (err) {
+      console.error('[GimPsique Materiais] Erro ao salvar:', err)
+      setEditorError(friendlySaveErrorMessage(err))
       return null
     } finally {
       setSaving(false)
@@ -460,13 +587,16 @@ export function MateriaisPacienteSection({
       return
     }
     const tipoLabel = params.tipo === 'mapa_mental' ? 'Mapa Mental' : 'Folha de Exercício'
-    const firstName =
-      params.recipient === 'responsavel'
-        ? guardianLabel.split(/\s+/)[0] || 'Olá'
-        : paciente.nome.trim().split(/\s+/)[0] || 'Olá'
+    const patientFirstName = extractRealFirstName(paciente.nome)
+    const guardianCustomName =
+      paciente.responsavel_legal?.trim() || paciente.contato_emergencia_nome?.trim() || ''
+    const guardianFirstName = extractRealFirstName(guardianCustomName)
 
-    // Mensagem acolhedora sem nenhum dado clínico sensível
-    const msg = `Olá, ${firstName}! Preparei um material de apoio (${tipoLabel}) sobre "${params.tema}" para acompanhar nesta semana. Vou enviar o arquivo logo abaixo!`
+    // Mensagem acolhedora usando sempre o primeiro nome real do paciente, sem dado clínico sensível
+    const msg =
+      params.recipient === 'responsavel'
+        ? `${guardianFirstName ? `Olá, ${guardianFirstName}!` : 'Olá!'} Preparei um material de apoio (${tipoLabel}) sobre "${params.tema}"${patientFirstName ? ` para ${patientFirstName}` : ''} acompanhar nesta semana. Vou enviar o arquivo logo abaixo!`
+        : `${patientFirstName ? `Olá, ${patientFirstName}!` : 'Olá!'} Preparei um material de apoio (${tipoLabel}) sobre "${params.tema}" para acompanhar nesta semana. Vou enviar o arquivo logo abaixo!`
     const url = buildWhatsAppUrl(phone, msg)
     if (!url) {
       setFeedback({
@@ -490,6 +620,7 @@ export function MateriaisPacienteSection({
     idKey: string
     materialId?: string | null
     tipo: TipoMaterialPaciente
+    tema?: string | null
     corTema: CorPrincipal | string | null | undefined
     mapa?: MapaMentalConteudo | null
     folha?: FolhaExercicioConteudo | null
@@ -499,6 +630,7 @@ export function MateriaisPacienteSection({
       const ok = await downloadMaterialPacientePng({
         psicologo,
         tipo: params.tipo,
+        tema: params.tema,
         corTema: params.corTema,
         mapa: params.mapa,
         folha: params.folha,
@@ -518,8 +650,47 @@ export function MateriaisPacienteSection({
   }
 
   async function handleExportPdf(params: {
+    idKey: string
     materialId?: string | null
     tipo: TipoMaterialPaciente
+    tema?: string | null
+    corTema: CorPrincipal | string | null | undefined
+    mapa?: MapaMentalConteudo | null
+    folha?: FolhaExercicioConteudo | null
+  }) {
+    setExportingPdfId(params.idKey)
+    try {
+      const ok = await downloadMaterialPacientePdf({
+        psicologo,
+        tipo: params.tipo,
+        tema: params.tema,
+        corTema: params.corTema,
+        mapa: params.mapa,
+        folha: params.folha,
+      })
+      if (ok && params.materialId) {
+        await markMaterialDelivered(params.materialId)
+      }
+      if (ok) {
+        setFeedback({
+          tone: 'success',
+          text: 'Arquivo PDF baixado! Você já pode enviá-lo no WhatsApp ou imprimir.',
+        })
+      } else {
+        setFeedback({
+          tone: 'error',
+          text: 'Não foi possível gerar o PDF agora. Tente novamente ou use o botão Imprimir.',
+        })
+      }
+    } finally {
+      setExportingPdfId(null)
+    }
+  }
+
+  async function handlePrintMaterial(params: {
+    materialId?: string | null
+    tipo: TipoMaterialPaciente
+    tema?: string | null
     corTema: CorPrincipal | string | null | undefined
     mapa?: MapaMentalConteudo | null
     folha?: FolhaExercicioConteudo | null
@@ -527,6 +698,7 @@ export function MateriaisPacienteSection({
     const ok = printMaterialPacientePdf({
       psicologo,
       tipo: params.tipo,
+      tema: params.tema,
       corTema: params.corTema,
       mapa: params.mapa,
       folha: params.folha,
@@ -814,12 +986,14 @@ export function MateriaisPacienteSection({
       </Card>
 
       {feedback && (
-        <Alert
-          tone={feedback.tone === 'success' ? 'success' : 'error'}
-          title={feedback.tone === 'success' ? 'Materiais do Paciente' : 'Atenção'}
-        >
-          {feedback.text}
-        </Alert>
+        <div ref={feedbackRef}>
+          <Alert
+            tone={feedback.tone === 'success' ? 'success' : 'error'}
+            title={feedback.tone === 'success' ? 'Materiais do Paciente' : 'Atenção'}
+          >
+            {feedback.text}
+          </Alert>
+        </div>
       )}
 
       {/* Editor Visual + Prévia ao Vivo */}
@@ -1262,54 +1436,200 @@ export function MateriaisPacienteSection({
                         </span>
                       </div>
 
-                      {/* Corpo da prévia: Mapa Mental */}
-                      {draftTipo === 'mapa_mental' && draftMapa && (
-                        <div className="space-y-4">
-                          <div className="text-center space-y-1">
-                            <h4
-                              className="font-display text-base sm:text-lg font-bold leading-snug"
-                              style={{ color: previewPalette.primaryDark }}
-                            >
-                              {draftMapa.titulo || 'Título do Mapa'}
-                            </h4>
-                            {draftMapa.subtitulo_acolhedor && (
-                              <p className="text-[11px] text-slate-600 leading-relaxed">
-                                {draftMapa.subtitulo_acolhedor}
-                              </p>
-                            )}
-                          </div>
+                      {/* Corpo da prévia: Mapa Mental lúdico com centro, ícones e ramificações ligadas */}
+                      {draftTipo === 'mapa_mental' && draftMapa && (() => {
+                        const topicIcon = getTopicIconKey(draftTema || draftMapa.titulo)
+                        const hasRadialFour = draftMapa.ramificacoes.length >= 3
+                        const topBranches = hasRadialFour ? draftMapa.ramificacoes.slice(0, 2) : []
+                        const bottomBranches = hasRadialFour
+                          ? draftMapa.ramificacoes.slice(2)
+                          : draftMapa.ramificacoes
 
-                          <div className="flex justify-center">
+                        const renderBranchCard = (
+                          ram: { titulo: string; itens: string[] },
+                          idx: number,
+                        ) => {
+                          const st = BRANCH_PREVIEW_STYLES[idx % BRANCH_PREVIEW_STYLES.length]
+                          const iconKey = getBranchIconKey(ram.titulo, idx)
+                          return (
                             <div
-                              className="rounded-full px-5 py-2.5 text-center text-xs sm:text-sm font-bold text-white shadow-xs"
-                              style={{ backgroundColor: previewPalette.primary }}
+                              key={idx}
+                              className={cn('rounded-2xl border p-3 space-y-1.5 shadow-2xs', st.card)}
                             >
-                              {draftMapa.centro || 'Tema central'}
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={cn(
+                                    'flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border bg-white',
+                                    st.icon,
+                                  )}
+                                >
+                                  {renderMaterialIcon(iconKey, 'h-3.5 w-3.5')}
+                                </span>
+                                <p className="text-xs font-bold leading-snug">
+                                  {ram.titulo || 'Ramificação'}
+                                </p>
+                              </div>
+                              <ul className="list-disc pl-5 space-y-0.5 text-[11px] leading-snug">
+                                {ram.itens
+                                  .filter((i) => i.trim())
+                                  .map((it, j) => (
+                                    <li key={j}>{it}</li>
+                                  ))}
+                              </ul>
                             </div>
-                          </div>
+                          )
+                        }
 
-                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                            {draftMapa.ramificacoes.map((ram, idx) => (
+                        return (
+                          <div className="space-y-2">
+                            <div className="text-center space-y-1 pb-1">
+                              <h4
+                                className="font-display text-base sm:text-lg font-bold leading-snug"
+                                style={{ color: previewPalette.primaryDark }}
+                              >
+                                {draftMapa.titulo || 'Título do Mapa'}
+                              </h4>
+                              {draftMapa.subtitulo_acolhedor && (
+                                <p className="text-[11px] text-slate-600 leading-relaxed">
+                                  {draftMapa.subtitulo_acolhedor}
+                                </p>
+                              )}
+                            </div>
+
+                            {/* Desktop / Tablet: desenho radial (2 ramos acima -> conectores -> centro -> conectores -> ramos abaixo) */}
+                            {hasRadialFour && (
+                              <div className="hidden sm:block">
+                                <div className="grid grid-cols-2 gap-3">
+                                  {topBranches.map((ram, idx) => renderBranchCard(ram, idx))}
+                                </div>
+                                <svg
+                                  viewBox="0 0 400 34"
+                                  className="block w-full h-7 overflow-visible"
+                                  aria-hidden="true"
+                                >
+                                  <path
+                                    d="M 100 0 C 100 22, 165 14, 182 34"
+                                    fill="none"
+                                    stroke={BRANCH_PREVIEW_STYLES[0].dot}
+                                    strokeWidth="2.5"
+                                    strokeLinecap="round"
+                                    opacity="0.7"
+                                  />
+                                  <path
+                                    d="M 300 0 C 300 22, 235 14, 218 34"
+                                    fill="none"
+                                    stroke={BRANCH_PREVIEW_STYLES[1].dot}
+                                    strokeWidth="2.5"
+                                    strokeLinecap="round"
+                                    opacity="0.7"
+                                  />
+                                  <circle cx="100" cy="3" r="3.5" fill={BRANCH_PREVIEW_STYLES[0].dot} />
+                                  <circle cx="300" cy="3" r="3.5" fill={BRANCH_PREVIEW_STYLES[1].dot} />
+                                </svg>
+                              </div>
+                            )}
+
+                            {/* Nó central destacado com ícone do tema */}
+                            <div className="flex justify-center">
                               <div
-                                key={idx}
+                                className="rounded-full p-1"
+                                style={{
+                                  backgroundColor: previewPalette.softBg,
+                                  border: `1.5px solid ${previewPalette.softBorder}`,
+                                }}
+                              >
+                                <div
+                                  className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-center text-xs sm:text-sm font-bold text-white shadow-xs"
+                                  style={{ backgroundColor: previewPalette.primary }}
+                                >
+                                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/20">
+                                    {renderMaterialIcon(topicIcon, 'h-3.5 w-3.5 text-white')}
+                                  </span>
+                                  <span>{draftMapa.centro || 'Tema central'}</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Conectores para os ramos inferiores (desktop/tablet) */}
+                            <div className="hidden sm:block">
+                              <svg
+                                viewBox="0 0 400 34"
+                                className="block w-full h-7 overflow-visible"
+                                aria-hidden="true"
+                              >
+                                <path
+                                  d={
+                                    bottomBranches.length === 1
+                                      ? 'M 200 0 L 200 34'
+                                      : 'M 182 0 C 165 20, 100 12, 100 34'
+                                  }
+                                  fill="none"
+                                  stroke={BRANCH_PREVIEW_STYLES[hasRadialFour ? 2 : 0].dot}
+                                  strokeWidth="2.5"
+                                  strokeLinecap="round"
+                                  opacity="0.7"
+                                />
+                                {bottomBranches.length > 1 && (
+                                  <>
+                                    <path
+                                      d="M 218 0 C 235 20, 300 12, 300 34"
+                                      fill="none"
+                                      stroke={BRANCH_PREVIEW_STYLES[hasRadialFour ? 3 : 1].dot}
+                                      strokeWidth="2.5"
+                                      strokeLinecap="round"
+                                      opacity="0.7"
+                                    />
+                                    <circle
+                                      cx="300"
+                                      cy="31"
+                                      r="3.5"
+                                      fill={BRANCH_PREVIEW_STYLES[hasRadialFour ? 3 : 1].dot}
+                                    />
+                                  </>
+                                )}
+                                <circle
+                                  cx={bottomBranches.length === 1 ? '200' : '100'}
+                                  cy="31"
+                                  r="3.5"
+                                  fill={BRANCH_PREVIEW_STYLES[hasRadialFour ? 2 : 0].dot}
+                                />
+                              </svg>
+                              <div
                                 className={cn(
-                                  'rounded-xl border p-3 space-y-1.5',
-                                  BRANCH_PREVIEW_STYLES[idx % BRANCH_PREVIEW_STYLES.length],
+                                  'grid gap-3',
+                                  bottomBranches.length === 1 ? 'grid-cols-1' : 'grid-cols-2',
                                 )}
                               >
-                                <p className="text-xs font-bold">{ram.titulo || 'Ramificação'}</p>
-                                <ul className="list-disc pl-4 space-y-0.5 text-[11px] leading-snug">
-                                  {ram.itens
-                                    .filter((i) => i.trim())
-                                    .map((it, j) => (
-                                      <li key={j}>{it}</li>
-                                    ))}
-                                </ul>
+                                {bottomBranches.map((ram, idx) =>
+                                  renderBranchCard(ram, hasRadialFour ? idx + 2 : idx),
+                                )}
                               </div>
-                            ))}
+                            </div>
+
+                            {/* Celular: fluxo vertical legível com linha tronco conectando todos os ramos */}
+                            <div className="sm:hidden relative pl-5 space-y-2.5 pt-2">
+                              <span
+                                aria-hidden="true"
+                                className="absolute left-2 top-0 bottom-3 w-0.5 rounded-full"
+                                style={{ backgroundColor: previewPalette.softBorder }}
+                              />
+                              {draftMapa.ramificacoes.map((ram, idx) => {
+                                const st = BRANCH_PREVIEW_STYLES[idx % BRANCH_PREVIEW_STYLES.length]
+                                return (
+                                  <div key={idx} className="relative">
+                                    <span
+                                      aria-hidden="true"
+                                      className="absolute -left-3.5 top-5 h-2.5 w-2.5 rounded-full ring-2 ring-white"
+                                      style={{ backgroundColor: st.dot }}
+                                    />
+                                    {renderBranchCard(ram, idx)}
+                                  </div>
+                                )
+                              })}
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        )
+                      })()}
 
                       {/* Corpo da prévia: Folha de Exercício */}
                       {draftTipo === 'folha_exercicio' && draftFolha && (
@@ -1426,7 +1746,13 @@ export function MateriaisPacienteSection({
                 </div>
               </div>
 
-              {/* Barra de ações: Salvar, Exportar PDF, Baixar PNG, Enviar no WhatsApp */}
+              {editorError && (
+                <Alert tone="error" title="Não foi possível salvar o material">
+                  {editorError}
+                </Alert>
+              )}
+
+              {/* Barra de ações: Salvar, Baixar PDF, Imprimir, Baixar PNG, Enviar no WhatsApp */}
               <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -1450,18 +1776,25 @@ export function MateriaisPacienteSection({
                   <Button
                     type="button"
                     variant="outline"
+                    disabled={exportingPdfId === 'editor'}
                     onClick={() =>
                       void handleExportPdf({
+                        idKey: 'editor',
                         materialId: editingId,
                         tipo: draftTipo,
+                        tema: draftTema,
                         corTema: draftCor,
                         mapa: draftMapa,
                         folha: draftFolha,
                       })
                     }
                   >
-                    <Printer className="h-4 w-4" />
-                    Exportar PDF
+                    {exportingPdfId === 'editor' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <FileDown className="h-4 w-4" />
+                    )}
+                    Baixar PDF
                   </Button>
 
                   <Button
@@ -1473,6 +1806,7 @@ export function MateriaisPacienteSection({
                         idKey: 'editor',
                         materialId: editingId,
                         tipo: draftTipo,
+                        tema: draftTema,
                         corTema: draftCor,
                         mapa: draftMapa,
                         folha: draftFolha,
@@ -1485,6 +1819,26 @@ export function MateriaisPacienteSection({
                       <ImageDown className="h-4 w-4" />
                     )}
                     Baixar PNG
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      void handlePrintMaterial({
+                        materialId: editingId,
+                        tipo: draftTipo,
+                        tema: draftTema,
+                        corTema: draftCor,
+                        mapa: draftMapa,
+                        folha: draftFolha,
+                      })
+                    }
+                    title="Abrir visualização pronta para imprimir em A4"
+                  >
+                    <Printer className="h-4 w-4" />
+                    Imprimir
                   </Button>
                 </div>
 
@@ -1619,17 +1973,24 @@ export function MateriaisPacienteSection({
                         type="button"
                         size="sm"
                         variant="outline"
+                        disabled={exportingPdfId === mat.id}
                         onClick={() =>
                           void handleExportPdf({
+                            idKey: mat.id,
                             materialId: mat.id,
                             tipo: mat.tipo,
+                            tema: mat.tema,
                             corTema: mat.cor_tema,
                             mapa: parsedMapa,
                             folha: parsedFolha,
                           })
                         }
                       >
-                        <Printer className="h-3.5 w-3.5" />
+                        {exportingPdfId === mat.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <FileDown className="h-3.5 w-3.5" />
+                        )}
                         PDF
                       </Button>
 
@@ -1643,6 +2004,7 @@ export function MateriaisPacienteSection({
                             idKey: mat.id,
                             materialId: mat.id,
                             tipo: mat.tipo,
+                            tema: mat.tema,
                             corTema: mat.cor_tema,
                             mapa: parsedMapa,
                             folha: parsedFolha,
@@ -1655,6 +2017,25 @@ export function MateriaisPacienteSection({
                           <Download className="h-3.5 w-3.5" />
                         )}
                         PNG
+                      </Button>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        title="Abrir tela de impressão"
+                        onClick={() =>
+                          void handlePrintMaterial({
+                            materialId: mat.id,
+                            tipo: mat.tipo,
+                            tema: mat.tema,
+                            corTema: mat.cor_tema,
+                            mapa: parsedMapa,
+                            folha: parsedFolha,
+                          })
+                        }
+                      >
+                        <Printer className="h-3.5 w-3.5" />
                       </Button>
 
                       {!privacyMode && (patientPhone || guardianPhone) && (

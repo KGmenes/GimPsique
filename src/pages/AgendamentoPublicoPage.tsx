@@ -233,7 +233,7 @@ export function AgendamentoPublicoPage() {
 
   useEffect(() => {
     function onScroll() {
-      setScrolledDown(window.scrollY > 140)
+      setScrolledDown(window.scrollY > 80)
     }
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
@@ -405,7 +405,7 @@ export function AgendamentoPublicoPage() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 pb-24 sm:px-6 sm:py-8 sm:pb-16 space-y-6">
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 pb-28 sm:px-6 sm:py-8 sm:pb-20 space-y-6">
         {loading ? (
           <Card className="border-slate-200/80">
             <CardContent className="flex flex-col items-center justify-center gap-3 py-16 text-center">
@@ -953,8 +953,8 @@ export function AgendamentoPublicoPage() {
         )}
       </main>
 
-      {/* Rodapé com marca GimPsique completa */}
-      <footer className="border-t border-slate-200/80 bg-white/90 py-6 pb-20 sm:pb-6">
+      {/* Rodapé com marca GimPsique completa e respiro inferior para nunca colidir com o botão flutuante */}
+      <footer className="border-t border-slate-200/80 bg-white/90 py-6 pb-24 sm:pb-16">
         <div className="mx-auto flex max-w-4xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6">
           <div className="flex flex-col items-center gap-1.5 sm:items-start">
             <span className="text-[11px] font-medium text-slate-500">Agendamento por</span>
@@ -969,7 +969,7 @@ export function AgendamentoPublicoPage() {
         </div>
       </footer>
 
-      {/* Botão flutuante oficial do WhatsApp — compacto no celular, recolhe ao rolar para nunca tapar conteúdo */}
+      {/* Botão flutuante oficial do WhatsApp — compacto na borda, encolhe ao rolar e fica atrás de modais */}
       <a
         href={whatsappHref}
         target="_blank"
@@ -980,17 +980,17 @@ export function AgendamentoPublicoPage() {
             : 'Falar no WhatsApp'
         }
         className={cn(
-          'fixed bottom-4 right-3 sm:bottom-5 sm:right-5 z-30 inline-flex items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg shadow-emerald-900/20 ring-2 ring-white/90 transition-all duration-200 hover:bg-[#1ebe5d] hover:scale-105',
-          scrolledDown
-            ? 'h-11 w-11 sm:h-12 sm:w-auto sm:px-4 sm:gap-2'
-            : 'h-11 px-3.5 gap-2 sm:h-12 sm:px-4',
+          'fixed bottom-2.5 right-2.5 sm:bottom-5 sm:right-5 z-20 inline-flex items-center justify-center rounded-full bg-[#25D366] text-white shadow-md shadow-emerald-900/20 ring-2 ring-white/90 transition-all duration-200 hover:bg-[#1ebe5d] hover:opacity-100 hover:scale-105',
+          scrolledDown || Boolean(selectedHora)
+            ? 'h-9 w-9 p-0 opacity-80 sm:h-10 sm:w-10 sm:opacity-90'
+            : 'h-10 w-10 p-0 opacity-95 sm:h-11 sm:w-auto sm:px-4 sm:gap-2',
         )}
       >
-        <WhatsAppLogo className="h-5 w-5 shrink-0" />
+        <WhatsAppLogo className="h-4.5 w-4.5 sm:h-5 sm:w-5 shrink-0" />
         <span
           className={cn(
             'text-xs font-semibold whitespace-nowrap',
-            scrolledDown ? 'hidden sm:inline' : 'inline',
+            scrolledDown || Boolean(selectedHora) ? 'hidden' : 'hidden sm:inline',
           )}
         >
           WhatsApp

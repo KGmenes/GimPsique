@@ -507,6 +507,85 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;')
 }
 
+export type MaterialIconKey =
+  | 'cloud'
+  | 'moon'
+  | 'screen'
+  | 'heart'
+  | 'wind'
+  | 'book'
+  | 'home'
+  | 'sparkle'
+  | 'target'
+  | 'star'
+
+function normalizeForMatch(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+}
+
+export function getTopicIconKey(tema: string | null | undefined): MaterialIconKey {
+  const norm = normalizeForMatch(tema ?? '')
+  if (norm.includes('sono') || norm.includes('dormir') || norm.includes('insonia')) return 'moon'
+  if (norm.includes('tela') || norm.includes('celular') || norm.includes('jogo') || norm.includes('internet'))
+    return 'screen'
+  if (norm.includes('autoestima') || norm.includes('amor') || norm.includes('emoc')) return 'heart'
+  if (norm.includes('respir') || norm.includes('relax') || norm.includes('calma')) return 'wind'
+  if (norm.includes('estud') || norm.includes('escola') || norm.includes('prova') || norm.includes('foco'))
+    return 'book'
+  if (norm.includes('ansied') || norm.includes('medo') || norm.includes('preocup')) return 'cloud'
+  return 'sparkle'
+}
+
+export function getBranchIconKey(titulo: string | null | undefined, idx: number): MaterialIconKey {
+  const norm = normalizeForMatch(titulo ?? '')
+  if (norm.includes('corpo') || norm.includes('sinal') || norm.includes('coracao') || norm.includes('qualid') || norm.includes('sentir'))
+    return 'heart'
+  if (norm.includes('pensament') || norm.includes('mente') || norm.includes('cabeca') || norm.includes('duvid'))
+    return 'cloud'
+  if (norm.includes('casa') || norm.includes('noite') || norm.includes('rotina') || norm.includes('dormir'))
+    return 'home'
+  if (norm.includes('respir') || norm.includes('relax') || norm.includes('calma') || norm.includes('pausa'))
+    return 'wind'
+  if (norm.includes('ajud') || norm.includes('forca') || norm.includes('kit') || norm.includes('ancora'))
+    return 'sparkle'
+  if (norm.includes('estud') || norm.includes('antes') || norm.includes('durante') || norm.includes('passo'))
+    return 'book'
+  if (norm.includes('tela') || norm.includes('celular') || norm.includes('tempo'))
+    return 'screen'
+  const fallbacks: MaterialIconKey[] = ['heart', 'cloud', 'sparkle', 'home', 'target', 'star']
+  return fallbacks[idx % fallbacks.length]
+}
+
+function getSvgIconMarkup(icon: MaterialIconKey, color: string, size = 16): string {
+  const common = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"`
+  switch (icon) {
+    case 'heart':
+      return `<svg ${common}><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>`
+    case 'cloud':
+      return `<svg ${common}><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`
+    case 'moon':
+      return `<svg ${common}><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`
+    case 'screen':
+      return `<svg ${common}><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>`
+    case 'wind':
+      return `<svg ${common}><path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/></svg>`
+    case 'book':
+      return `<svg ${common}><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>`
+    case 'home':
+      return `<svg ${common}><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`
+    case 'target':
+      return `<svg ${common}><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>`
+    case 'star':
+      return `<svg ${common}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
+    case 'sparkle':
+    default:
+      return `<svg ${common}><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>`
+  }
+}
+
 const BRANCH_SOFT_COLORS = [
   { bg: '#eff6ff', border: '#93c5fd', title: '#1e3a8a', dot: '#2563eb' },
   { bg: '#ecfdf5', border: '#6ee7b7', title: '#065f46', dot: '#059669' },
@@ -517,58 +596,99 @@ const BRANCH_SOFT_COLORS = [
 ]
 
 /**
- * Abre visualização limpa pronta para imprimir ou salvar em PDF (A4).
+ * Abre visualização limpa pronta para imprimir (A4).
  */
 export function printMaterialPacientePdf(params: {
   psicologo: Psicologo | null
   tipo: TipoMaterialPaciente
+  tema?: string | null
   corTema: CorPrincipal | string | null | undefined
   mapa?: MapaMentalConteudo | null
   folha?: FolhaExercicioConteudo | null
 }) {
-  const { psicologo, tipo, corTema, mapa, folha } = params
+  const { psicologo, tipo, tema, corTema, mapa, folha } = params
   const palette = getAccentPalette(corTema || psicologo?.cor_principal)
   const clinicName = getClinicDisplayName(psicologo)
   const profName = (psicologo?.nome ?? '').trim()
   const crp = (psicologo?.crp ?? '').trim()
   const logoUrl = (psicologo?.logo_url ?? '').trim()
   const logoRadius = normalizeLogoFormato(psicologo?.logo_formato) === 'redondo' ? '9999px' : '12px'
+  const topicIcon = getTopicIconKey(tema || mapa?.titulo || folha?.titulo)
 
   const docTitle = tipo === 'mapa_mental' ? mapa?.titulo ?? 'Mapa Mental' : folha?.titulo ?? 'Folha de Exercício'
 
+  const renderBranchCardHtml = (ram: { titulo: string; itens: string[] }, idx: number) => {
+    const tone = BRANCH_SOFT_COLORS[idx % BRANCH_SOFT_COLORS.length]
+    const bIcon = getBranchIconKey(ram.titulo, idx)
+    return `
+      <div style="background:${tone.bg};border:2px solid ${tone.border};border-radius:20px;padding:14px 16px;break-inside:avoid;">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+          <span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:10px;background:#ffffff;border:1.5px solid ${tone.border};flex-shrink:0;">
+            ${getSvgIconMarkup(bIcon, tone.dot, 15)}
+          </span>
+          <h2 style="margin:0;font-size:14.5px;font-weight:700;color:${tone.title};">${escapeHtml(ram.titulo)}</h2>
+        </div>
+        <ul style="margin:0;padding-left:18px;color:#1e293b;font-size:12.5px;line-height:1.55;">
+          ${ram.itens.map((it) => `<li style="margin-bottom:5px;">${escapeHtml(it)}</li>`).join('')}
+        </ul>
+      </div>
+    `
+  }
+
   const bodyHtml =
     tipo === 'mapa_mental' && mapa
-      ? `
-        <div style="text-align:center;margin-bottom:20px;">
-          <h1 style="margin:0;font-size:24px;color:${palette.primaryDark};line-height:1.25;">${escapeHtml(mapa.titulo)}</h1>
-          ${mapa.subtitulo_acolhedor ? `<p style="margin:8px auto 0;max-width:560px;font-size:13.5px;color:#475569;line-height:1.5;">${escapeHtml(mapa.subtitulo_acolhedor)}</p>` : ''}
-        </div>
+      ? (() => {
+          const hasRadialFour = mapa.ramificacoes.length >= 3
+          const topBranches = hasRadialFour ? mapa.ramificacoes.slice(0, 2) : []
+          const bottomBranches = hasRadialFour ? mapa.ramificacoes.slice(2) : mapa.ramificacoes
 
-        <div style="display:flex;justify-content:center;margin:18px 0 22px;">
-          <div style="background:linear-gradient(135deg,${palette.primaryDark},${palette.primary});color:#ffffff;padding:16px 28px;border-radius:999px;font-size:17px;font-weight:700;text-align:center;box-shadow:0 8px 20px -8px ${palette.primary};max-width:440px;">
-            ${escapeHtml(mapa.centro)}
-          </div>
-        </div>
+          return `
+            <div style="text-align:center;margin-bottom:16px;">
+              <h1 style="margin:0;font-size:23px;color:${palette.primaryDark};line-height:1.25;">${escapeHtml(mapa.titulo)}</h1>
+              ${mapa.subtitulo_acolhedor ? `<p style="margin:6px auto 0;max-width:560px;font-size:13px;color:#475569;line-height:1.45;">${escapeHtml(mapa.subtitulo_acolhedor)}</p>` : ''}
+            </div>
 
-        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;">
-          ${mapa.ramificacoes
-            .map((ram, idx) => {
-              const tone = BRANCH_SOFT_COLORS[idx % BRANCH_SOFT_COLORS.length]
-              return `
-                <div style="background:${tone.bg};border:2px solid ${tone.border};border-radius:18px;padding:16px 18px;break-inside:avoid;">
-                  <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-                    <span style="display:inline-block;width:10px;height:10px;border-radius:999px;background:${tone.dot};"></span>
-                    <h2 style="margin:0;font-size:15px;font-weight:700;color:${tone.title};">${escapeHtml(ram.titulo)}</h2>
+            ${
+              topBranches.length > 0
+                ? `
+                  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;">
+                    ${topBranches.map((ram, idx) => renderBranchCardHtml(ram, idx)).join('')}
                   </div>
-                  <ul style="margin:0;padding-left:18px;color:#1e293b;font-size:13px;line-height:1.6;">
-                    ${ram.itens.map((it) => `<li style="margin-bottom:6px;">${escapeHtml(it)}</li>`).join('')}
-                  </ul>
-                </div>
-              `
-            })
-            .join('')}
-        </div>
-      `
+                  <svg viewBox="0 0 600 44" style="display:block;width:100%;height:38px;overflow:visible;" aria-hidden="true">
+                    <path d="M 150 0 C 150 28, 250 18, 275 44" fill="none" stroke="${BRANCH_SOFT_COLORS[0].dot}" stroke-width="3" stroke-linecap="round" opacity="0.65"/>
+                    <path d="M 450 0 C 450 28, 350 18, 325 44" fill="none" stroke="${BRANCH_SOFT_COLORS[1].dot}" stroke-width="3" stroke-linecap="round" opacity="0.65"/>
+                    <circle cx="150" cy="4" r="4.5" fill="${BRANCH_SOFT_COLORS[0].dot}"/>
+                    <circle cx="450" cy="4" r="4.5" fill="${BRANCH_SOFT_COLORS[1].dot}"/>
+                  </svg>
+                `
+                : ''
+            }
+
+            <div style="display:flex;justify-content:center;margin:${topBranches.length > 0 ? '0' : '12px 0 0'};">
+              <div style="display:inline-flex;align-items:center;gap:10px;background:linear-gradient(135deg,${palette.primaryDark},${palette.primary});color:#ffffff;padding:14px 26px;border-radius:999px;font-size:16px;font-weight:700;text-align:center;box-shadow:0 10px 22px -10px ${palette.primary};max-width:460px;">
+                <span style="display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:999px;background:rgba(255,255,255,0.2);flex-shrink:0;">
+                  ${getSvgIconMarkup(topicIcon, '#ffffff', 17)}
+                </span>
+                <span>${escapeHtml(mapa.centro)}</span>
+              </div>
+            </div>
+
+            <svg viewBox="0 0 600 44" style="display:block;width:100%;height:38px;overflow:visible;" aria-hidden="true">
+              <path d="M 275 0 C 250 26, 150 16, 150 44" fill="none" stroke="${BRANCH_SOFT_COLORS[hasRadialFour ? 2 : 0].dot}" stroke-width="3" stroke-linecap="round" opacity="0.65"/>
+              ${
+                bottomBranches.length > 1
+                  ? `<path d="M 325 0 C 350 26, 450 16, 450 44" fill="none" stroke="${BRANCH_SOFT_COLORS[hasRadialFour ? 3 : 1].dot}" stroke-width="3" stroke-linecap="round" opacity="0.65"/>
+                     <circle cx="450" cy="40" r="4.5" fill="${BRANCH_SOFT_COLORS[hasRadialFour ? 3 : 1].dot}"/>`
+                  : ''
+              }
+              <circle cx="150" cy="40" r="4.5" fill="${BRANCH_SOFT_COLORS[hasRadialFour ? 2 : 0].dot}"/>
+            </svg>
+
+            <div style="display:grid;grid-template-columns:repeat(${bottomBranches.length === 1 ? 1 : 2},minmax(0,1fr));gap:16px;">
+              ${bottomBranches.map((ram, idx) => renderBranchCardHtml(ram, hasRadialFour ? idx + 2 : idx)).join('')}
+            </div>
+          `
+        })()
       : folha
         ? `
           <div style="margin-bottom:18px;">
@@ -810,22 +930,141 @@ function sanitizeFileSlug(text: string): string {
   )
 }
 
-/**
- * Gera e baixa imagem PNG em alta resolução (1200px) pronta para enviar no WhatsApp ou imprimir.
- */
-export async function downloadMaterialPacientePng(params: {
+function drawVectorIcon(
+  ctx: CanvasRenderingContext2D,
+  icon: MaterialIconKey,
+  cx: number,
+  cy: number,
+  size: number,
+  color: string,
+) {
+  ctx.save()
+  ctx.strokeStyle = color
+  ctx.fillStyle = color
+  ctx.lineWidth = Math.max(2, size * 0.11)
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  const r = size / 2
+
+  switch (icon) {
+    case 'heart': {
+      ctx.beginPath()
+      ctx.moveTo(cx, cy + r * 0.72)
+      ctx.bezierCurveTo(cx - r * 1.15, cy + r * 0.1, cx - r * 1.0, cy - r * 0.85, cx, cy - r * 0.22)
+      ctx.bezierCurveTo(cx + r * 1.0, cy - r * 0.85, cx + r * 1.15, cy + r * 0.1, cx, cy + r * 0.72)
+      ctx.stroke()
+      break
+    }
+    case 'cloud': {
+      ctx.beginPath()
+      ctx.arc(cx - r * 0.35, cy + r * 0.15, r * 0.38, Math.PI * 0.5, Math.PI * 1.5)
+      ctx.arc(cx - r * 0.05, cy - r * 0.15, r * 0.44, Math.PI, Math.PI * 2)
+      ctx.arc(cx + r * 0.42, cy + r * 0.12, r * 0.36, -Math.PI * 0.5, Math.PI * 0.5)
+      ctx.closePath()
+      ctx.stroke()
+      break
+    }
+    case 'moon': {
+      ctx.beginPath()
+      ctx.arc(cx, cy, r * 0.75, 0.45 * Math.PI, 1.85 * Math.PI, false)
+      ctx.quadraticCurveTo(cx - r * 0.05, cy - r * 0.05, cx + r * 0.12, cy + r * 0.73)
+      ctx.stroke()
+      break
+    }
+    case 'screen': {
+      drawRoundedRect(ctx, cx - r * 0.52, cy - r * 0.8, r * 1.04, r * 1.6, r * 0.2)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(cx, cy + r * 0.5, r * 0.08, 0, Math.PI * 2)
+      ctx.fill()
+      break
+    }
+    case 'wind': {
+      ctx.beginPath()
+      ctx.moveTo(cx - r * 0.8, cy - r * 0.25)
+      ctx.lineTo(cx + r * 0.4, cy - r * 0.25)
+      ctx.arc(cx + r * 0.4, cy - r * 0.5, r * 0.25, Math.PI * 0.5, -Math.PI * 0.8, true)
+      ctx.moveTo(cx - r * 0.8, cy + r * 0.18)
+      ctx.lineTo(cx + r * 0.65, cy + r * 0.18)
+      ctx.arc(cx + r * 0.65, cy + r * 0.43, r * 0.25, -Math.PI * 0.5, Math.PI * 0.8, false)
+      ctx.stroke()
+      break
+    }
+    case 'book': {
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - r * 0.55)
+      ctx.lineTo(cx, cy + r * 0.7)
+      ctx.moveTo(cx, cy - r * 0.55)
+      ctx.quadraticCurveTo(cx - r * 0.45, cy - r * 0.75, cx - r * 0.85, cy - r * 0.55)
+      ctx.lineTo(cx - r * 0.85, cy + r * 0.58)
+      ctx.quadraticCurveTo(cx - r * 0.42, cy + r * 0.42, cx, cy + r * 0.7)
+      ctx.moveTo(cx, cy - r * 0.55)
+      ctx.quadraticCurveTo(cx + r * 0.45, cy - r * 0.75, cx + r * 0.85, cy - r * 0.55)
+      ctx.lineTo(cx + r * 0.85, cy + r * 0.58)
+      ctx.quadraticCurveTo(cx + r * 0.42, cy + r * 0.42, cx, cy + r * 0.7)
+      ctx.stroke()
+      break
+    }
+    case 'home': {
+      ctx.beginPath()
+      ctx.moveTo(cx - r * 0.82, cy - r * 0.05)
+      ctx.lineTo(cx, cy - r * 0.78)
+      ctx.lineTo(cx + r * 0.82, cy - r * 0.05)
+      ctx.moveTo(cx - r * 0.6, cy - r * 0.15)
+      ctx.lineTo(cx - r * 0.6, cy + r * 0.72)
+      ctx.lineTo(cx + r * 0.6, cy + r * 0.72)
+      ctx.lineTo(cx + r * 0.6, cy - r * 0.15)
+      ctx.stroke()
+      break
+    }
+    case 'target': {
+      ctx.beginPath()
+      ctx.arc(cx, cy, r * 0.78, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(cx, cy, r * 0.42, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(cx, cy, r * 0.14, 0, Math.PI * 2)
+      ctx.fill()
+      break
+    }
+    case 'star':
+    case 'sparkle':
+    default: {
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - r * 0.85)
+      ctx.quadraticCurveTo(cx + r * 0.12, cy - r * 0.12, cx + r * 0.85, cy)
+      ctx.quadraticCurveTo(cx + r * 0.12, cy + r * 0.12, cx, cy + r * 0.85)
+      ctx.quadraticCurveTo(cx - r * 0.12, cy + r * 0.12, cx - r * 0.85, cy)
+      ctx.quadraticCurveTo(cx - r * 0.12, cy - r * 0.12, cx, cy - r * 0.85)
+      ctx.stroke()
+      break
+    }
+  }
+  ctx.restore()
+}
+
+interface MaterialRenderParams {
   psicologo: Psicologo | null
   tipo: TipoMaterialPaciente
+  tema?: string | null
   corTema: CorPrincipal | string | null | undefined
   mapa?: MapaMentalConteudo | null
   folha?: FolhaExercicioConteudo | null
-}): Promise<boolean> {
-  const { psicologo, tipo, corTema, mapa, folha } = params
+}
+
+async function renderMaterialToCanvas(params: MaterialRenderParams): Promise<{
+  canvas: HTMLCanvasElement
+  fileBase: string
+} | null> {
+  const { psicologo, tipo, tema, corTema, mapa, folha } = params
   const palette = getAccentPalette(corTema || psicologo?.cor_principal)
   const clinicName = getClinicDisplayName(psicologo)
   const profName = (psicologo?.nome ?? '').trim()
   const crp = (psicologo?.crp ?? '').trim()
   const logoImg = await loadImageOptional(psicologo?.logo_url)
+  const topicIcon = getTopicIconKey(tema || mapa?.titulo || folha?.titulo)
 
   const W = 1200
   const PAD = 64
@@ -834,36 +1073,59 @@ export async function downloadMaterialPacientePng(params: {
   // Canvas de medição para calcular a altura exata sem cortar texto
   const measureCanvas = document.createElement('canvas')
   const mctx = measureCanvas.getContext('2d')
-  if (!mctx) return false
+  if (!mctx) return null
 
-  let totalHeight = 140 // header
+  const colW = (contentW - 36) / 2
+  const measureBranchHeight = (ram: { titulo: string; itens: string[] } | undefined): number => {
+    if (!ram) return 0
+    let cardH = 82
+    mctx.font = '19px "Segoe UI", Arial, sans-serif'
+    for (const item of ram.itens) {
+      const lines = wrapTextLines(mctx, item, colW - 76)
+      cardH += Math.max(1, lines.length) * 27 + 10
+    }
+    return Math.max(176, cardH + 22)
+  }
+
+  let totalHeight = 148 // header
   if (tipo === 'mapa_mental' && mapa) {
-    mctx.font = 'bold 38px "Segoe UI", Arial, sans-serif'
+    mctx.font = 'bold 36px "Segoe UI", Arial, sans-serif'
     const titleLines = wrapTextLines(mctx, mapa.titulo, contentW)
-    mctx.font = '21px "Segoe UI", Arial, sans-serif'
+    mctx.font = '20px "Segoe UI", Arial, sans-serif'
     const subLines = mapa.subtitulo_acolhedor
       ? wrapTextLines(mctx, mapa.subtitulo_acolhedor, contentW - 80)
       : []
-    totalHeight += titleLines.length * 46 + subLines.length * 30 + 160 // título + nó central + conectores
+    mctx.font = 'bold 25px "Segoe UI", Arial, sans-serif'
+    const centerLines = wrapTextLines(mctx, mapa.centro, 470)
+    const centerH = Math.max(76, centerLines.length * 32 + 38)
 
-    const colW = (contentW - 28) / 2
-    const rows = Math.ceil(mapa.ramificacoes.length / 2)
-    for (let r = 0; r < rows; r += 1) {
-      let rowMaxH = 180
-      for (let c = 0; c < 2; c += 1) {
-        const ram = mapa.ramificacoes[r * 2 + c]
-        if (!ram) continue
-        let cardH = 74
-        mctx.font = '20px "Segoe UI", Arial, sans-serif'
-        for (const item of ram.itens) {
-          const lines = wrapTextLines(mctx, item, colW - 76)
-          cardH += Math.max(1, lines.length) * 29 + 12
-        }
-        rowMaxH = Math.max(rowMaxH, cardH + 22)
+    totalHeight += titleLines.length * 44 + subLines.length * 28 + 40
+
+    const hasRadialFour = mapa.ramificacoes.length >= 3
+    if (hasRadialFour) {
+      const topH = Math.max(
+        measureBranchHeight(mapa.ramificacoes[0]),
+        measureBranchHeight(mapa.ramificacoes[1]),
+      )
+      totalHeight += topH + 62 + centerH + 62
+      const rest = mapa.ramificacoes.slice(2)
+      const restRows = Math.ceil(rest.length / 2)
+      for (let r = 0; r < restRows; r += 1) {
+        const rowH = Math.max(
+          measureBranchHeight(rest[r * 2]),
+          measureBranchHeight(rest[r * 2 + 1]),
+        )
+        totalHeight += rowH + 28
       }
-      totalHeight += rowMaxH + 28
+    } else {
+      totalHeight += centerH + 62
+      const rowH = Math.max(
+        measureBranchHeight(mapa.ramificacoes[0]),
+        measureBranchHeight(mapa.ramificacoes[1]),
+      )
+      totalHeight += rowH + 28
     }
-    totalHeight += 120 // footer
+    totalHeight += 116 // footer
   } else if (folha) {
     mctx.font = 'bold 36px "Segoe UI", Arial, sans-serif'
     const titleLines = wrapTextLines(mctx, folha.titulo, contentW)
@@ -900,12 +1162,12 @@ export async function downloadMaterialPacientePng(params: {
     totalHeight += 110 // footer
   }
 
-  const H = Math.max(1100, Math.ceil(totalHeight))
+  const H = Math.max(1180, Math.ceil(totalHeight))
   const canvas = document.createElement('canvas')
   canvas.width = W
   canvas.height = H
   const ctx = canvas.getContext('2d')
-  if (!ctx) return false
+  if (!ctx) return null
 
   // Fundo branco limpo + barra superior na cor escolhida
   ctx.fillStyle = '#ffffff'
@@ -946,18 +1208,20 @@ export async function downloadMaterialPacientePng(params: {
     .join(' • ')
   ctx.fillText(subProf, headerX, 94)
 
-  // Selo de tipo no canto direito
+  // Selo de tipo no canto direito com ícone do tema
   const pillText = tipo === 'mapa_mental' ? 'Mapa Mental' : 'Exercício para Casa'
   ctx.font = 'bold 16px "Segoe UI", Arial, sans-serif'
-  const pillW = ctx.measureText(pillText).width + 34
-  drawRoundedRect(ctx, W - PAD - pillW, 48, pillW, 38, 19)
+  const pillW = ctx.measureText(pillText).width + 58
+  const pillX = W - PAD - pillW
+  drawRoundedRect(ctx, pillX, 48, pillW, 38, 19)
   ctx.fillStyle = palette.softBg
   ctx.fill()
   ctx.strokeStyle = palette.softBorder
   ctx.lineWidth = 2
   ctx.stroke()
+  drawVectorIcon(ctx, topicIcon, pillX + 22, 67, 18, palette.primary)
   ctx.fillStyle = palette.primaryDark
-  ctx.fillText(pillText, W - PAD - pillW + 17, 73)
+  ctx.fillText(pillText, pillX + 40, 73)
 
   // Linha divisória do cabeçalho
   ctx.strokeStyle = palette.softBorder
@@ -969,114 +1233,270 @@ export async function downloadMaterialPacientePng(params: {
 
   let cursorY = 166
 
+  const drawBranchCard = (
+    ram: { titulo: string; itens: string[] },
+    idx: number,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ) => {
+    const tone = BRANCH_SOFT_COLORS[idx % BRANCH_SOFT_COLORS.length]
+    const bIcon = getBranchIconKey(ram.titulo, idx)
+
+    drawRoundedRect(ctx, x, y, w, h, 26)
+    ctx.fillStyle = tone.bg
+    ctx.fill()
+    ctx.strokeStyle = tone.border
+    ctx.lineWidth = 3
+    ctx.stroke()
+
+    // Medalha de ícone + título da ramificação
+    drawRoundedRect(ctx, x + 20, y + 18, 40, 40, 12)
+    ctx.fillStyle = '#ffffff'
+    ctx.fill()
+    ctx.strokeStyle = tone.border
+    ctx.lineWidth = 2
+    ctx.stroke()
+    drawVectorIcon(ctx, bIcon, x + 40, y + 38, 22, tone.dot)
+
+    ctx.fillStyle = tone.title
+    ctx.font = 'bold 22px "Segoe UI", Arial, sans-serif'
+    ctx.textAlign = 'left'
+    ctx.fillText(ram.titulo, x + 72, y + 45)
+
+    let itemY = y + 84
+    ctx.font = '19px "Segoe UI", Arial, sans-serif'
+    for (const item of ram.itens) {
+      ctx.beginPath()
+      ctx.arc(x + 32, itemY - 6, 4.5, 0, Math.PI * 2)
+      ctx.fillStyle = tone.dot
+      ctx.fill()
+      ctx.fillStyle = '#1e293b'
+      const lines = wrapTextLines(ctx, item, w - 76)
+      for (const line of lines) {
+        ctx.fillText(line, x + 48, itemY)
+        itemY += 27
+      }
+      itemY += 10
+    }
+  }
+
   if (tipo === 'mapa_mental' && mapa) {
     // Título centralizado
     ctx.fillStyle = palette.primaryDark
-    ctx.font = 'bold 38px "Segoe UI", Arial, sans-serif'
+    ctx.font = 'bold 36px "Segoe UI", Arial, sans-serif'
     ctx.textAlign = 'center'
     for (const line of wrapTextLines(ctx, mapa.titulo, contentW)) {
       ctx.fillText(line, W / 2, cursorY)
-      cursorY += 46
+      cursorY += 44
     }
 
     if (mapa.subtitulo_acolhedor) {
       cursorY += 4
       ctx.fillStyle = '#475569'
-      ctx.font = '21px "Segoe UI", Arial, sans-serif'
+      ctx.font = '20px "Segoe UI", Arial, sans-serif'
       for (const line of wrapTextLines(ctx, mapa.subtitulo_acolhedor, contentW - 80)) {
         ctx.fillText(line, W / 2, cursorY)
-        cursorY += 30
+        cursorY += 28
       }
     }
 
-    // Nó central destacado
-    cursorY += 18
-    ctx.font = 'bold 26px "Segoe UI", Arial, sans-serif'
-    const centerLines = wrapTextLines(ctx, mapa.centro, 520)
-    const centerH = Math.max(70, centerLines.length * 34 + 34)
-    const centerW = Math.min(620, Math.max(360, Math.max(...centerLines.map((l) => ctx.measureText(l).width)) + 76))
-    const centerX = (W - centerW) / 2
-    const centerY = cursorY
+    cursorY += 22
+    const hasRadialFour = mapa.ramificacoes.length >= 3
+    const leftX = PAD
+    const rightX = PAD + colW + 36
+    const leftCenterX = leftX + colW / 2
+    const rightCenterX = rightX + colW / 2
 
-    drawRoundedRect(ctx, centerX, centerY, centerW, centerH, centerH / 2)
-    ctx.fillStyle = palette.primary
-    ctx.fill()
+    if (hasRadialFour) {
+      // Linha superior: 2 ramificações conectadas ao nó central no meio
+      const topPair = [mapa.ramificacoes[0], mapa.ramificacoes[1]]
+      const topH = Math.max(measureBranchHeight(topPair[0]), measureBranchHeight(topPair[1]))
 
-    ctx.fillStyle = '#ffffff'
-    let cy = centerY + (centerH - centerLines.length * 32) / 2 + 25
-    for (const line of centerLines) {
-      ctx.fillText(line, W / 2, cy)
-      cy += 32
-    }
+      drawBranchCard(topPair[0], 0, leftX, cursorY, colW, topH)
+      drawBranchCard(topPair[1], 1, rightX, cursorY, colW, topH)
 
-    const hubBottomY = centerY + centerH
-    cursorY = hubBottomY + 46
-    ctx.textAlign = 'left'
+      const topBottomY = cursorY + topH
+      const hubY = topBottomY + 62
 
-    const colW = (contentW - 28) / 2
-    const rows = Math.ceil(mapa.ramificacoes.length / 2)
+      // Conectores orgânicos de cima para o centro
+      ctx.save()
+      ctx.lineWidth = 4
+      ctx.lineCap = 'round'
+      ctx.strokeStyle = BRANCH_SOFT_COLORS[0].dot
+      ctx.beginPath()
+      ctx.moveTo(leftCenterX, topBottomY)
+      ctx.bezierCurveTo(leftCenterX, topBottomY + 38, W / 2 - 90, hubY - 34, W / 2 - 70, hubY)
+      ctx.stroke()
 
-    // Linhas suaves conectando o nó central às primeiras ramificações
-    ctx.strokeStyle = palette.softBorder
-    ctx.lineWidth = 3
-    ctx.beginPath()
-    ctx.moveTo(W / 2 - 70, hubBottomY)
-    ctx.quadraticCurveTo(W / 2 - 120, hubBottomY + 28, PAD + colW / 2, cursorY)
-    ctx.moveTo(W / 2 + 70, hubBottomY)
-    ctx.quadraticCurveTo(W / 2 + 120, hubBottomY + 28, PAD + colW + 28 + colW / 2, cursorY)
-    ctx.stroke()
+      ctx.strokeStyle = BRANCH_SOFT_COLORS[1].dot
+      ctx.beginPath()
+      ctx.moveTo(rightCenterX, topBottomY)
+      ctx.bezierCurveTo(rightCenterX, topBottomY + 38, W / 2 + 90, hubY - 34, W / 2 + 70, hubY)
+      ctx.stroke()
 
-    for (let r = 0; r < rows; r += 1) {
-      const pair = [mapa.ramificacoes[r * 2], mapa.ramificacoes[r * 2 + 1]]
-      const heights = pair.map((ram) => {
-        if (!ram) return 0
-        let h = 76
-        ctx.font = '20px "Segoe UI", Arial, sans-serif'
-        for (const item of ram.itens) {
-          h += Math.max(1, wrapTextLines(ctx, item, colW - 76).length) * 29 + 12
-        }
-        return Math.max(180, h + 20)
-      })
-      const rowH = Math.max(heights[0], heights[1])
+      // Pontos de conexão nos cartões de cima
+      ctx.fillStyle = BRANCH_SOFT_COLORS[0].dot
+      ctx.beginPath()
+      ctx.arc(leftCenterX, topBottomY, 6, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = BRANCH_SOFT_COLORS[1].dot
+      ctx.beginPath()
+      ctx.arc(rightCenterX, topBottomY, 6, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
 
-      pair.forEach((ram, cIdx) => {
-        if (!ram) return
-        const tone = BRANCH_SOFT_COLORS[(r * 2 + cIdx) % BRANCH_SOFT_COLORS.length]
-        const x = PAD + cIdx * (colW + 28)
+      // Nó central lúdico com halo suave e ícone do tema
+      ctx.font = 'bold 25px "Segoe UI", Arial, sans-serif'
+      const centerLines = wrapTextLines(ctx, mapa.centro, 460)
+      const centerH = Math.max(76, centerLines.length * 32 + 38)
+      const textMaxW = Math.max(...centerLines.map((l) => ctx.measureText(l).width), 160)
+      const centerW = Math.min(640, Math.max(380, textMaxW + 124))
+      const centerX = (W - centerW) / 2
 
-        drawRoundedRect(ctx, x, cursorY, colW, rowH, 24)
-        ctx.fillStyle = tone.bg
-        ctx.fill()
-        ctx.strokeStyle = tone.border
-        ctx.lineWidth = 3
-        ctx.stroke()
+      // Halo suave atrás do centro
+      drawRoundedRect(ctx, centerX - 10, hubY - 10, centerW + 20, centerH + 20, (centerH + 20) / 2)
+      ctx.fillStyle = palette.softBg
+      ctx.fill()
+      ctx.strokeStyle = palette.softBorder
+      ctx.lineWidth = 2.5
+      ctx.stroke()
 
-        // Bolinha + título da ramificação
+      drawRoundedRect(ctx, centerX, hubY, centerW, centerH, centerH / 2)
+      ctx.fillStyle = palette.primary
+      ctx.fill()
+
+      // Ícone branco dentro de círculo translúcido à esquerda do texto central
+      const iconCircleX = centerX + 44
+      const iconCircleY = hubY + centerH / 2
+      ctx.beginPath()
+      ctx.arc(iconCircleX, iconCircleY, 22, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(255,255,255,0.2)'
+      ctx.fill()
+      drawVectorIcon(ctx, topicIcon, iconCircleX, iconCircleY, 22, '#ffffff')
+
+      ctx.fillStyle = '#ffffff'
+      ctx.textAlign = 'center'
+      let cy = hubY + (centerH - centerLines.length * 32) / 2 + 24
+      for (const line of centerLines) {
+        ctx.fillText(line, centerX + 34 + (centerW - 34) / 2, cy)
+        cy += 32
+      }
+      ctx.textAlign = 'left'
+
+      const hubBottomY = hubY + centerH
+      const nextRowY = hubBottomY + 62
+      const rest = mapa.ramificacoes.slice(2)
+
+      // Conectores orgânicos do centro para baixo
+      ctx.save()
+      ctx.lineWidth = 4
+      ctx.lineCap = 'round'
+      ctx.strokeStyle = BRANCH_SOFT_COLORS[2].dot
+      ctx.beginPath()
+      ctx.moveTo(W / 2 - 70, hubBottomY)
+      ctx.bezierCurveTo(W / 2 - 90, hubBottomY + 34, leftCenterX, nextRowY - 38, leftCenterX, nextRowY)
+      ctx.stroke()
+      ctx.fillStyle = BRANCH_SOFT_COLORS[2].dot
+      ctx.beginPath()
+      ctx.arc(leftCenterX, nextRowY, 6, 0, Math.PI * 2)
+      ctx.fill()
+
+      if (rest.length > 1) {
+        ctx.strokeStyle = BRANCH_SOFT_COLORS[3].dot
         ctx.beginPath()
-        ctx.arc(x + 32, cursorY + 38, 8, 0, Math.PI * 2)
-        ctx.fillStyle = tone.dot
+        ctx.moveTo(W / 2 + 70, hubBottomY)
+        ctx.bezierCurveTo(W / 2 + 90, hubBottomY + 34, rightCenterX, nextRowY - 38, rightCenterX, nextRowY)
+        ctx.stroke()
+        ctx.fillStyle = BRANCH_SOFT_COLORS[3].dot
+        ctx.beginPath()
+        ctx.arc(rightCenterX, nextRowY, 6, 0, Math.PI * 2)
         ctx.fill()
+      }
+      ctx.restore()
 
-        ctx.fillStyle = tone.title
-        ctx.font = 'bold 23px "Segoe UI", Arial, sans-serif'
-        ctx.fillText(ram.titulo, x + 52, cursorY + 46)
-
-        let itemY = cursorY + 84
-        ctx.font = '20px "Segoe UI", Arial, sans-serif'
-        for (const item of ram.itens) {
-          ctx.fillStyle = tone.dot
-          ctx.fillText('•', x + 28, itemY)
-          ctx.fillStyle = '#1e293b'
-          const lines = wrapTextLines(ctx, item, colW - 76)
-          for (const line of lines) {
-            ctx.fillText(line, x + 50, itemY)
-            itemY += 29
-          }
-          itemY += 10
+      cursorY = nextRowY
+      const restRows = Math.ceil(rest.length / 2)
+      for (let r = 0; r < restRows; r += 1) {
+        const pair = [rest[r * 2], rest[r * 2 + 1]]
+        const rowH = Math.max(measureBranchHeight(pair[0]), measureBranchHeight(pair[1]))
+        if (pair[0] && !pair[1] && r === 0) {
+          drawBranchCard(pair[0], 2 + r * 2, leftX, cursorY, colW, rowH)
+        } else {
+          if (pair[0]) drawBranchCard(pair[0], 2 + r * 2, leftX, cursorY, colW, rowH)
+          if (pair[1]) drawBranchCard(pair[1], 2 + r * 2 + 1, rightX, cursorY, colW, rowH)
         }
-      })
+        cursorY += rowH + 28
+      }
+    } else {
+      // 1 ou 2 ramificações: nó central acima + ramificações conectadas abaixo
+      ctx.font = 'bold 25px "Segoe UI", Arial, sans-serif'
+      const centerLines = wrapTextLines(ctx, mapa.centro, 460)
+      const centerH = Math.max(76, centerLines.length * 32 + 38)
+      const textMaxW = Math.max(...centerLines.map((l) => ctx.measureText(l).width), 160)
+      const centerW = Math.min(640, Math.max(380, textMaxW + 124))
+      const centerX = (W - centerW) / 2
+      const hubY = cursorY
 
-      cursorY += rowH + 28
+      drawRoundedRect(ctx, centerX - 10, hubY - 10, centerW + 20, centerH + 20, (centerH + 20) / 2)
+      ctx.fillStyle = palette.softBg
+      ctx.fill()
+      ctx.strokeStyle = palette.softBorder
+      ctx.lineWidth = 2.5
+      ctx.stroke()
+
+      drawRoundedRect(ctx, centerX, hubY, centerW, centerH, centerH / 2)
+      ctx.fillStyle = palette.primary
+      ctx.fill()
+
+      const iconCircleX = centerX + 44
+      const iconCircleY = hubY + centerH / 2
+      ctx.beginPath()
+      ctx.arc(iconCircleX, iconCircleY, 22, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(255,255,255,0.2)'
+      ctx.fill()
+      drawVectorIcon(ctx, topicIcon, iconCircleX, iconCircleY, 22, '#ffffff')
+
+      ctx.fillStyle = '#ffffff'
+      ctx.textAlign = 'center'
+      let cy = hubY + (centerH - centerLines.length * 32) / 2 + 24
+      for (const line of centerLines) {
+        ctx.fillText(line, centerX + 34 + (centerW - 34) / 2, cy)
+        cy += 32
+      }
+      ctx.textAlign = 'left'
+
+      const hubBottomY = hubY + centerH
+      cursorY = hubBottomY + 62
+      const rowH = Math.max(
+        measureBranchHeight(mapa.ramificacoes[0]),
+        measureBranchHeight(mapa.ramificacoes[1]),
+      )
+
+      ctx.save()
+      ctx.lineWidth = 4
+      ctx.strokeStyle = BRANCH_SOFT_COLORS[0].dot
+      if (mapa.ramificacoes.length === 1) {
+        ctx.beginPath()
+        ctx.moveTo(W / 2, hubBottomY)
+        ctx.lineTo(W / 2, cursorY)
+        ctx.stroke()
+        drawBranchCard(mapa.ramificacoes[0], 0, (W - colW) / 2, cursorY, colW, rowH)
+      } else {
+        ctx.beginPath()
+        ctx.moveTo(W / 2 - 70, hubBottomY)
+        ctx.bezierCurveTo(W / 2 - 90, hubBottomY + 34, leftCenterX, cursorY - 38, leftCenterX, cursorY)
+        ctx.stroke()
+        ctx.strokeStyle = BRANCH_SOFT_COLORS[1].dot
+        ctx.beginPath()
+        ctx.moveTo(W / 2 + 70, hubBottomY)
+        ctx.bezierCurveTo(W / 2 + 90, hubBottomY + 34, rightCenterX, cursorY - 38, rightCenterX, cursorY)
+        ctx.stroke()
+        if (mapa.ramificacoes[0]) drawBranchCard(mapa.ramificacoes[0], 0, leftX, cursorY, colW, rowH)
+        if (mapa.ramificacoes[1]) drawBranchCard(mapa.ramificacoes[1], 1, rightX, cursorY, colW, rowH)
+      }
+      ctx.restore()
     }
   } else if (folha) {
     // Título e subtítulo
@@ -1280,12 +1700,134 @@ export async function downloadMaterialPacientePng(params: {
       ? `mapa-mental-${sanitizeFileSlug(mapa?.titulo ?? 'paciente')}`
       : `folha-exercicio-${sanitizeFileSlug(folha?.titulo ?? 'paciente')}`
 
-  const dataUrl = canvas.toDataURL('image/png')
+  return { canvas, fileBase }
+}
+
+/**
+ * Gera e baixa imagem PNG em alta resolução (1200px) pronta para enviar no WhatsApp ou imprimir.
+ */
+export async function downloadMaterialPacientePng(params: MaterialRenderParams): Promise<boolean> {
+  const rendered = await renderMaterialToCanvas(params)
+  if (!rendered) return false
+  const dataUrl = rendered.canvas.toDataURL('image/png')
   const a = document.createElement('a')
   a.href = dataUrl
-  a.download = `${fileBase}.png`
+  a.download = `${rendered.fileBase}.png`
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
+  return true
+}
+
+function buildSinglePageA4PdfFromJpeg(
+  jpegBytes: Uint8Array,
+  imgWidth: number,
+  imgHeight: number,
+): Blob {
+  // Página A4 em pontos (595.28 x 841.89) com margens confortáveis
+  const pageW = 595.28
+  const pageH = 841.89
+  const margin = 20
+  const maxW = pageW - margin * 2
+  const maxH = pageH - margin * 2
+  const scale = Math.min(maxW / imgWidth, maxH / imgHeight)
+  const drawW = +(imgWidth * scale).toFixed(2)
+  const drawH = +(imgHeight * scale).toFixed(2)
+  const drawX = +((pageW - drawW) / 2).toFixed(2)
+  const drawY = +(pageH - margin - drawH).toFixed(2)
+
+  const encoder = new TextEncoder()
+  const parts: Uint8Array[] = []
+  const offsets: number[] = [0]
+  let cursor = 0
+
+  const pushStr = (s: string) => {
+    const bytes = encoder.encode(s)
+    parts.push(bytes)
+    cursor += bytes.length
+  }
+  const pushBytes = (b: Uint8Array) => {
+    parts.push(b)
+    cursor += b.length
+  }
+
+  pushStr('%PDF-1.4\n%\u00FF\u00FF\u00FF\u00FF\n')
+
+  // 1: Catalog
+  offsets.push(cursor)
+  pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n')
+
+  // 2: Pages
+  offsets.push(cursor)
+  pushStr('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n')
+
+  // 3: Page
+  offsets.push(cursor)
+  pushStr(
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`,
+  )
+
+  // 4: Image XObject (JPEG /DCTDecode)
+  offsets.push(cursor)
+  pushStr(
+    `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgWidth} /Height ${imgHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`,
+  )
+  pushBytes(jpegBytes)
+  pushStr('\nendstream\nendobj\n')
+
+  // 5: Page Content Stream
+  const contentStream = `q\n${drawW} 0 0 ${drawH} ${drawX} ${drawY} cm\n/Im0 Do\nQ\n`
+  const contentBytes = encoder.encode(contentStream)
+  offsets.push(cursor)
+  pushStr(`5 0 obj\n<< /Length ${contentBytes.length} >>\nstream\n`)
+  pushBytes(contentBytes)
+  pushStr('endstream\nendobj\n')
+
+  // xref table
+  const xrefPos = cursor
+  pushStr(`xref\n0 ${offsets.length}\n`)
+  pushStr('0000000000 65535 f \n')
+  for (let i = 1; i < offsets.length; i += 1) {
+    pushStr(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`)
+  }
+  pushStr(`trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`)
+
+  const totalLen = parts.reduce((acc, p) => acc + p.length, 0)
+  const merged = new Uint8Array(totalLen)
+  let pos = 0
+  for (const p of parts) {
+    merged.set(p, pos)
+    pos += p.length
+  }
+  return new Blob([merged], { type: 'application/pdf' })
+}
+
+/**
+ * Gera e baixa diretamente o arquivo .pdf em A4 (sem depender de janela de impressão/popup).
+ */
+export async function downloadMaterialPacientePdf(params: MaterialRenderParams): Promise<boolean> {
+  const rendered = await renderMaterialToCanvas(params)
+  if (!rendered) return false
+
+  const jpegBlob = await new Promise<Blob | null>((resolve) =>
+    rendered.canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.94),
+  )
+  if (!jpegBlob) return false
+
+  const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer())
+  const pdfBlob = buildSinglePageA4PdfFromJpeg(
+    jpegBytes,
+    rendered.canvas.width,
+    rendered.canvas.height,
+  )
+
+  const url = URL.createObjectURL(pdfBlob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${rendered.fileBase}.pdf`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000)
   return true
 }

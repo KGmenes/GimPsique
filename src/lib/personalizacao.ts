@@ -384,6 +384,33 @@ export function getAttendanceSchedule(
   }
 }
 
+const WEEKDAY_EN_TO_NUM: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+}
+
+function getSaoPauloWeekdayAndMinutes(d: Date): { weekday: number; minutes: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Sao_Paulo',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(d)
+  const wdRaw = parts.find((p) => p.type === 'weekday')?.value ?? 'Mon'
+  const h = Number.parseInt(parts.find((p) => p.type === 'hour')?.value ?? '0', 10)
+  const m = Number.parseInt(parts.find((p) => p.type === 'minute')?.value ?? '0', 10)
+  return {
+    weekday: WEEKDAY_EN_TO_NUM[wdRaw] ?? d.getDay(),
+    minutes: (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0),
+  }
+}
+
 export function isDateWithinAttendanceDays(
   date: Date,
   psicologo:
@@ -406,22 +433,13 @@ export function isDateTimeWithinAttendanceSchedule(
   if (Number.isNaN(d.getTime())) return { inSchedule: true }
 
   const schedule = getAttendanceSchedule(psicologo)
-  if (!schedule.days.includes(d.getDay())) {
+  const { weekday, minutes } = getSaoPauloWeekdayAndMinutes(d)
+
+  if (!schedule.days.includes(weekday)) {
     return { inSchedule: false, reason: 'dia' }
   }
 
-  // Extrai hora/minuto locais no fuso America/Sao_Paulo
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'America/Sao_Paulo',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).formatToParts(d)
-  const h = Number.parseInt(parts.find((p) => p.type === 'hour')?.value ?? '0', 10)
-  const m = Number.parseInt(parts.find((p) => p.type === 'minute')?.value ?? '0', 10)
-  const mins = h * 60 + m
-
-  if (mins < schedule.startMinutes || mins > schedule.endMinutes) {
+  if (minutes < schedule.startMinutes || minutes > schedule.endMinutes) {
     return { inSchedule: false, reason: 'horario' }
   }
   return { inSchedule: true }

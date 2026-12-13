@@ -131,44 +131,42 @@ export function CadastroPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <Label htmlFor="cadastro-crp">
-              CRP <span className="font-normal text-slate-400">(opcional)</span>
-            </Label>
-            <div className="relative">
-              <Award className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <Input
-                id="cadastro-crp"
-                type="text"
-                inputMode="numeric"
-                placeholder="06/123456"
-                value={crp}
-                onChange={(e) => setCrp(formatCrp(e.target.value))}
-                className="pl-10"
-                disabled={submitting}
-              />
-            </div>
+        <div>
+          <Label htmlFor="cadastro-crp">
+            CRP <span className="font-normal text-slate-400">(opcional)</span>
+          </Label>
+          <div className="relative">
+            <Award className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              id="cadastro-crp"
+              type="text"
+              inputMode="numeric"
+              placeholder="06/123456"
+              value={crp}
+              onChange={(e) => setCrp(formatCrp(e.target.value))}
+              className="pl-10"
+              disabled={submitting}
+            />
           </div>
+        </div>
 
-          <div>
-            <Label htmlFor="cadastro-abordagem">Abordagem</Label>
-            <div className="relative">
-              <Stethoscope className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <Select
-                id="cadastro-abordagem"
-                value={abordagem}
-                onChange={(e) => setAbordagem(e.target.value)}
-                className="pl-10"
-                disabled={submitting}
-              >
-                {ABORDAGENS_TERAPEUTICAS.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </Select>
-            </div>
+        <div>
+          <Label htmlFor="cadastro-abordagem">Abordagem terapêutica</Label>
+          <div className="relative">
+            <Stethoscope className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Select
+              id="cadastro-abordagem"
+              value={abordagem}
+              onChange={(e) => setAbordagem(e.target.value)}
+              className="pl-10 pr-8"
+              disabled={submitting}
+            >
+              {ABORDAGENS_TERAPEUTICAS.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </Select>
           </div>
         </div>
 

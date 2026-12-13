@@ -914,3 +914,10 @@ CREATE POLICY materiais_paciente_own_delete ON public.materiais_paciente
 
 CREATE INDEX IF NOT EXISTS idx_materiais_paciente_busca
   ON public.materiais_paciente (psicologo_id, paciente_id, created_at DESC);
+
+-- =============================================================================
+-- 15. STATUS DE FALHA NO LEMBRETE POR E-MAIL NA SESSÃO
+-- =============================================================================
+ALTER TABLE public.sessoes
+  ADD COLUMN IF NOT EXISTS lembrete_email_falhou_em TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS lembrete_email_erro TEXT;

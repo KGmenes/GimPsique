@@ -51,6 +51,7 @@ export function CobrancaGentilPanel({
 }: CobrancaGentilPanelProps) {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [expandedPreviewId, setExpandedPreviewId] = useState<string | null>(null)
+  const [pendingWhatsConfirm, setPendingWhatsConfirm] = useState<PendingBillingItem | null>(null)
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
 
   const cfg = useMemo(() => getGentleBillingConfig(psicologo), [psicologo])
@@ -65,7 +66,7 @@ export function CobrancaGentilPanel({
 
   const visibleItems = maxItems ? items.slice(0, maxItems) : items
 
-  async function handleCobrarWhatsApp(item: PendingBillingItem) {
+  function handleCobrarWhatsApp(item: PendingBillingItem) {
     if (!psicologo || busyId) return
     const whatsUrl = buildWhatsAppUrl(
       item.paciente.whatsapp || item.paciente.telefone,
@@ -79,9 +80,15 @@ export function CobrancaGentilPanel({
       return
     }
 
-    // Abre o WhatsApp para o psicólogo conferir e apertar enviar (nunca envia sozinho)
+    // Abre o WhatsApp para o psicólogo conferir e apertar enviar — só registra se ele confirmar depois
     window.open(whatsUrl, '_blank', 'noopener,noreferrer')
+    setFeedback(null)
+    setPendingWhatsConfirm(item)
+  }
 
+  async function handleConfirmWhatsAppSent() {
+    if (!psicologo || !pendingWhatsConfirm || busyId) return
+    const item = pendingWhatsConfirm
     setBusyId(item.sessao.id)
     setFeedback(null)
     try {
@@ -93,15 +100,16 @@ export function CobrancaGentilPanel({
         valor: item.valorPendente,
         mensagemResumo: item.mensagemPronta,
       })
+      setPendingWhatsConfirm(null)
       if (!res.ok) {
         setFeedback({
           tone: 'error',
-          text: res.error || 'WhatsApp aberto, mas não foi possível registrar no histórico.',
+          text: res.error || 'Não foi possível registrar o envio no histórico.',
         })
       } else {
         setFeedback({
           tone: 'success',
-          text: 'WhatsApp aberto com a mensagem gentil e cobrança registrada na sessão!',
+          text: 'Cobrança gentil registrada na sessão e no histórico do paciente!',
         })
         await onUpdated()
       }
@@ -274,7 +282,7 @@ export function CobrancaGentilPanel({
                       <button
                         type="button"
                         disabled={!item.podeCobrarAgora || !hasPhone || isBusy}
-                        onClick={() => void handleCobrarWhatsApp(item)}
+                        onClick={() => handleCobrarWhatsApp(item)}
                         title={
                           !hasPhone
                             ? 'Paciente sem telefone/WhatsApp cadastrado'
@@ -345,6 +353,68 @@ export function CobrancaGentilPanel({
           </div>
         )}
       </CardContent>
+
+      {/* Confirmação explícita ao voltar do WhatsApp: só registra se o psicólogo confirmar */}
+      {pendingWhatsConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cobranca-whats-confirm-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+            <div className="border-b border-emerald-100 bg-emerald-50/80 px-6 py-4 flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white">
+                <WhatsAppLogo className="h-5 w-5" />
+              </div>
+              <div>
+                <h3
+                  id="cobranca-whats-confirm-title"
+                  className="font-display text-base font-bold text-slate-900"
+                >
+                  Você enviou a cobrança?
+                </h3>
+                <p className="text-xs text-slate-600">
+                  {maskPatientName(privacyMode, pendingWhatsConfirm.paciente.nome)} • Sessão de{' '}
+                  {formatShortDatePtBr(pendingWhatsConfirm.sessao.data_hora)}
+                </p>
+              </div>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-sm leading-relaxed text-slate-700">
+                Só marcamos esta sessão como cobrada (no valor de{' '}
+                <strong>{maskCurrency(privacyMode, pendingWhatsConfirm.valorPendente)}</strong>) se
+                você realmente enviou a mensagem no WhatsApp.
+              </p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={Boolean(busyId)}
+                  onClick={() => setPendingWhatsConfirm(null)}
+                >
+                  Não enviei
+                </Button>
+                <Button
+                  type="button"
+                  disabled={Boolean(busyId)}
+                  onClick={() => void handleConfirmWhatsAppSent()}
+                  className="bg-emerald-600 text-white hover:bg-emerald-700"
+                >
+                  {busyId ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Registrando...
+                    </>
+                  ) : (
+                    'Sim, enviei'
+                  )}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </Card>
   )
 }

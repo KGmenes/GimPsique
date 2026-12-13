@@ -12,7 +12,6 @@ import {
   ExternalLink,
   History,
   Loader2,
-  MessageCircle,
   Plus,
   Receipt,
   RefreshCw,
@@ -31,6 +30,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { CobrancaGentilPanel } from '@/components/financeiro/CobrancaGentilPanel'
 import { ConfirmPaymentModal } from '@/components/financeiro/ConfirmPaymentModal'
 import { ReceitaSaudeSection } from '@/components/financeiro/ReceitaSaudeSection'
@@ -52,12 +52,14 @@ import {
   listarAuditoriaFinanceira,
   registrarAuditoriaFinanceira,
 } from '@/lib/auditoriaFinanceira'
-import { formatShortDayMonthBr } from '@/lib/cobrancaGentil'
-import { neon } from '@/lib/neon'
 import {
-  formatWhatsAppBillingMessage,
-  getClinicDisplayName,
-} from '@/lib/personalizacao'
+  evaluateSessionGentleBilling,
+  formatGentleBillingMessage,
+  formatShortDayMonthBr,
+  getGentleBillingConfig,
+  registrarCobrancaEnviada,
+} from '@/lib/cobrancaGentil'
+import { neon } from '@/lib/neon'
 import { maskClinicalText, maskCurrency, maskPatientName } from '@/lib/privacy'
 import { getPendingReceitaSaudeMonths } from '@/lib/receitaSaude'
 import { emitirReciboSessaoComRegistro } from '@/lib/recibos'
@@ -175,6 +177,15 @@ export function FinanceiroPage() {
   // Modal Confirmação de Exclusão
   const [pendingDeleteItem, setPendingDeleteItem] = useState<LedgerItem | null>(null)
   const [deletingTx, setDeletingTx] = useState(false)
+
+  // Modal Confirmação de envio de Cobrança Gentil pelo WhatsApp (a partir de Lançamentos)
+  const [pendingLedgerWhatsConfirm, setPendingLedgerWhatsConfirm] = useState<{
+    sessao: Sessao
+    paciente: Paciente
+    valorPendente: number
+    mensagem: string
+  } | null>(null)
+  const [savingLedgerWhatsConfirm, setSavingLedgerWhatsConfirm] = useState(false)
 
   const loadFinanceiro = useCallback(async () => {
     setLoading(true)
@@ -1220,20 +1231,63 @@ export function FinanceiroPage() {
                       item.paciente &&
                       (item.paciente.whatsapp || item.paciente.telefone) &&
                       (() => {
-                        const pendingVal =
-                          item.source === 'sessao' && item.sessao
-                            ? getSessionPendingAmount(item.sessao)
-                            : item.valor
-                        if (pendingVal <= 0) return null
+                        const phone = item.paciente.whatsapp || item.paciente.telefone
+                        if (item.source === 'sessao' && item.sessao) {
+                          const evalBilling = evaluateSessionGentleBilling({
+                            sessao: item.sessao,
+                            paciente: item.paciente,
+                            psicologo,
+                          })
+                          if (!evalBilling.eligible) return null
+                          const billingUrl = buildWhatsAppUrl(phone, evalBilling.message)
+                          if (!billingUrl) return null
+                          return (
+                            <button
+                              type="button"
+                              disabled={!evalBilling.canBillNow}
+                              onClick={() => {
+                                window.open(billingUrl, '_blank', 'noopener,noreferrer')
+                                setPendingLedgerWhatsConfirm({
+                                  sessao: item.sessao!,
+                                  paciente: item.paciente!,
+                                  valorPendente: evalBilling.pendingAmount,
+                                  mensagem: evalBilling.message,
+                                })
+                              }}
+                              title={
+                                !evalBilling.canBillNow
+                                  ? `Cobrança recente — aguarde ${evalBilling.daysUntilNext} dia(s) conforme o intervalo configurado`
+                                  : 'Abrir WhatsApp com sua mensagem de cobrança gentil e Chave Pix'
+                              }
+                              className={cn(
+                                'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors',
+                                !evalBilling.canBillNow
+                                  ? 'border border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                                  : 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 cursor-pointer',
+                              )}
+                            >
+                              <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
+                              {!evalBilling.canBillNow
+                                ? `Aguardar (${evalBilling.daysUntilNext}d)`
+                                : 'Cobrar'}
+                            </button>
+                          )
+                        }
+
+                        // Receita avulsa: respeita cobrança gentil ativa e opt-out por paciente + usa a mesma mensagem configurada
+                        const gentleCfg = getGentleBillingConfig(psicologo)
+                        if (!gentleCfg.ativo || item.paciente.receber_cobranca_gentil === false) {
+                          return null
+                        }
+                        if (item.valor <= 0) return null
                         const billingUrl = buildWhatsAppUrl(
-                          item.paciente.whatsapp || item.paciente.telefone,
-                          formatWhatsAppBillingMessage({
+                          phone,
+                          formatGentleBillingMessage({
+                            template: gentleCfg.template,
                             patientName: item.paciente.nome,
-                            amount: pendingVal,
-                            dateLabel: isoDateToBr(item.data),
-                            pixKey: psicologo?.chave_pix,
-                            pixType: psicologo?.chave_pix_tipo,
-                            clinicOrProfName: getClinicDisplayName(psicologo),
+                            dataHoraIso: `${item.data}T12:00:00-03:00`,
+                            valorPendente: item.valor,
+                            chavePix: gentleCfg.chavePix,
                           }),
                         )
                         if (!billingUrl) return null
@@ -1242,14 +1296,10 @@ export function FinanceiroPage() {
                             href={billingUrl}
                             target="_blank"
                             rel="noreferrer"
-                            title={
-                              psicologo?.chave_pix?.trim()
-                                ? 'Enviar cobrança pelo WhatsApp já com sua Chave Pix'
-                                : 'Enviar lembrete de pagamento pelo WhatsApp'
-                            }
+                            title="Abrir WhatsApp com sua mensagem de cobrança gentil e Chave Pix"
                             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
                           >
-                            <MessageCircle className="h-3.5 w-3.5" />
+                            <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
                             Cobrar
                           </a>
                         )
@@ -1710,6 +1760,90 @@ export function FinanceiroPage() {
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Modal de confirmação de envio da Cobrança Gentil pelo WhatsApp (a partir de Lançamentos) */}
+      {pendingLedgerWhatsConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ledger-cobranca-whats-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+            <div className="border-b border-emerald-100 bg-emerald-50/80 px-6 py-4 flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white">
+                <WhatsAppLogo className="h-5 w-5" />
+              </div>
+              <div>
+                <h3
+                  id="ledger-cobranca-whats-title"
+                  className="font-display text-base font-bold text-slate-900"
+                >
+                  Você enviou a cobrança?
+                </h3>
+                <p className="text-xs text-slate-600">
+                  {maskPatientName(privacyMode, pendingLedgerWhatsConfirm.paciente.nome)} • Sessão de{' '}
+                  {formatShortDatePtBr(pendingLedgerWhatsConfirm.sessao.data_hora)}
+                </p>
+              </div>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-sm leading-relaxed text-slate-700">
+                Só registramos a cobrança de{' '}
+                <strong>{maskCurrency(privacyMode, pendingLedgerWhatsConfirm.valorPendente)}</strong>{' '}
+                na sessão se você realmente enviou a mensagem no WhatsApp.
+              </p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={savingLedgerWhatsConfirm}
+                  onClick={() => setPendingLedgerWhatsConfirm(null)}
+                >
+                  Não enviei
+                </Button>
+                <Button
+                  type="button"
+                  disabled={savingLedgerWhatsConfirm}
+                  onClick={async () => {
+                    if (!psicologo || !pendingLedgerWhatsConfirm || savingLedgerWhatsConfirm) return
+                    setSavingLedgerWhatsConfirm(true)
+                    setError(null)
+                    try {
+                      const res = await registrarCobrancaEnviada({
+                        psicologoId: psicologo.id,
+                        pacienteId: pendingLedgerWhatsConfirm.paciente.id,
+                        sessao: pendingLedgerWhatsConfirm.sessao,
+                        canal: 'whatsapp',
+                        valor: pendingLedgerWhatsConfirm.valorPendente,
+                        mensagemResumo: pendingLedgerWhatsConfirm.mensagem,
+                      })
+                      setPendingLedgerWhatsConfirm(null)
+                      if (!res.ok) {
+                        setError(res.error || 'Não foi possível registrar a cobrança no histórico.')
+                      } else {
+                        setSuccessMsg('Cobrança gentil registrada na sessão e no histórico!')
+                        await loadFinanceiro()
+                      }
+                    } finally {
+                      setSavingLedgerWhatsConfirm(false)
+                    }
+                  }}
+                  className="bg-emerald-600 text-white hover:bg-emerald-700"
+                >
+                  {savingLedgerWhatsConfirm ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Registrando...
+                    </>
+                  ) : (
+                    'Sim, enviei'
+                  )}
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
       )}

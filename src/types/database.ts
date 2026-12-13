@@ -221,6 +221,8 @@ export interface Sessao {
   origem_agendamento_online?: boolean
   lembrete_email_enviado_em?: string | null
   lembrete_email_para_data_hora?: string | null
+  lembrete_email_falhou_em?: string | null
+  lembrete_email_erro?: string | null
   confirmacao_token?: string | null
   confirmacao_paciente_status?: ConfirmacaoPacienteStatus | null
   confirmacao_paciente_em?: string | null

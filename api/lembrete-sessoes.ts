@@ -410,12 +410,25 @@ async function processPendingReminders(params: {
       await pool.query(
         `UPDATE public.sessoes
          SET lembrete_email_enviado_em = NOW(),
-             lembrete_email_para_data_hora = data_hora
+             lembrete_email_para_data_hora = data_hora,
+             lembrete_email_falhou_em = NULL,
+             lembrete_email_erro = NULL
          WHERE id = $1 AND psicologo_id = $2`,
         [row.sessao_id, row.psicologo_id],
       )
       enviados += 1
     } else {
+      await pool.query(
+        `UPDATE public.sessoes
+         SET lembrete_email_falhou_em = NOW(),
+             lembrete_email_erro = LEFT($3, 300)
+         WHERE id = $1 AND psicologo_id = $2`,
+        [
+          row.sessao_id,
+          row.psicologo_id,
+          sendRes.error || 'Falha ao enviar lembrete pelo serviço de e-mail.',
+        ],
+      )
       falhas += 1
       lastErr = sendRes.error
     }
@@ -701,6 +714,17 @@ export async function executarLembreteSessoesPost(params: {
     return { status: 401, payload: { error: 'Sessão não autenticada. Faça login novamente.' } }
   }
 
+  const reqBody = body && typeof body === 'object' ? (body as Record<string, unknown>) : {}
+  if (reqBody.acao === 'status_servico') {
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        emailServiceConfigured: Boolean(resendApiKey?.trim()),
+      },
+    }
+  }
+
   if (!resendApiKey?.trim()) {
     return {
       status: 503,
@@ -721,7 +745,6 @@ export async function executarLembreteSessoesPost(params: {
     return { status: 404, payload: { error: 'Conta profissional não encontrada.' } }
   }
 
-  const reqBody = body && typeof body === 'object' ? (body as Record<string, unknown>) : {}
   const sessaoId =
     typeof reqBody.sessaoId === 'string' && reqBody.sessaoId.trim()
       ? reqBody.sessaoId.trim()
