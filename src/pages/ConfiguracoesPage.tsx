@@ -1,14 +1,21 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
+  AlertTriangle,
   Award,
   Building2,
+  Calendar,
+  Clock,
   CreditCard,
+  Database,
   Download,
+  FileSpreadsheet,
   FileText,
   Loader2,
+  Mail,
   RefreshCw,
   Save,
+  Send,
   ShieldCheck,
   Sparkles,
   Stethoscope,
@@ -23,7 +30,11 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
-import { neon } from '@/lib/neon'
+import { getAuthBearerToken, neon } from '@/lib/neon'
+import {
+  exportarBackupCompletoExcel,
+  exportarPacientesExcel,
+} from '@/lib/pacientesImportExport'
 import { confirmPrivacyDocumentExport } from '@/lib/printDocuments'
 import {
   criarCheckoutAssinaturaAsaas,
@@ -32,14 +43,105 @@ import {
 import {
   formatCrp,
   formatCurrency,
+  formatDateBrInput,
   formatMonetaryInputBr,
   formatPhoneBr,
   formatShortDatePtBr,
+  formatTimePtBr,
   getTodaySaoPauloIso,
+  isValidEmail,
   MAX_SESSION_VALUE,
+  parseDateBrToIso,
+  toSaoPauloDateIso,
   validateMonetaryValue,
 } from '@/lib/utils'
-import { ABORDAGENS_TERAPEUTICAS } from '@/types/database'
+import {
+  ABORDAGENS_TERAPEUTICAS,
+  type Paciente,
+  type Sessao,
+  type TransacaoFinanceira,
+} from '@/types/database'
+
+type BackupPeriodPreset =
+  | 'todo'
+  | 'mes_atual'
+  | 'mes_anterior'
+  | '30d'
+  | '90d'
+  | 'ano_atual'
+  | 'personalizado'
+
+function resolveExportPeriodRange(
+  preset: BackupPeriodPreset,
+  customStartBr: string,
+  customEndBr: string,
+): { startIso: string | null; endIso: string | null; label: string; error?: string } {
+  const todayIso = getTodaySaoPauloIso()
+  const [yearStr, monthStr] = todayIso.split('-')
+  const year = Number.parseInt(yearStr, 10)
+  const month = Number.parseInt(monthStr, 10)
+
+  if (preset === 'todo') {
+    return { startIso: null, endIso: null, label: 'Todo o histórico' }
+  }
+
+  if (preset === 'mes_atual') {
+    const lastDay = new Date(year, month, 0).getDate()
+    const startIso = `${yearStr}-${monthStr}-01`
+    const endIso = `${yearStr}-${monthStr}-${String(lastDay).padStart(2, '0')}`
+    return { startIso, endIso, label: `Mês atual (${monthStr}/${yearStr})` }
+  }
+
+  if (preset === 'mes_anterior') {
+    const prevYear = month === 1 ? year - 1 : year
+    const prevMonth = month === 1 ? 12 : month - 1
+    const pmStr = String(prevMonth).padStart(2, '0')
+    const lastDay = new Date(prevYear, prevMonth, 0).getDate()
+    const startIso = `${prevYear}-${pmStr}-01`
+    const endIso = `${prevYear}-${pmStr}-${String(lastDay).padStart(2, '0')}`
+    return { startIso, endIso, label: `Mês anterior (${pmStr}/${prevYear})` }
+  }
+
+  if (preset === '30d' || preset === '90d') {
+    const days = preset === '30d' ? 30 : 90
+    const base = new Date(`${todayIso}T12:00:00-03:00`)
+    base.setDate(base.getDate() - days)
+    const startIso = toSaoPauloDateIso(base.toISOString())
+    return { startIso, endIso: todayIso, label: `Últimos ${days} dias` }
+  }
+
+  if (preset === 'ano_atual') {
+    return {
+      startIso: `${yearStr}-01-01`,
+      endIso: `${yearStr}-12-31`,
+      label: `Ano de ${yearStr}`,
+    }
+  }
+
+  const startIso = parseDateBrToIso(customStartBr)
+  const endIso = parseDateBrToIso(customEndBr)
+  if (!startIso || !endIso) {
+    return {
+      startIso: null,
+      endIso: null,
+      label: 'Personalizado',
+      error: 'Informe data inicial e data final válidas no formato dd/mm/aaaa.',
+    }
+  }
+  if (startIso > endIso) {
+    return {
+      startIso: null,
+      endIso: null,
+      label: 'Personalizado',
+      error: 'A data inicial não pode ser maior que a data final.',
+    }
+  }
+  return {
+    startIso,
+    endIso,
+    label: `${customStartBr.trim()} a ${customEndBr.trim()}`,
+  }
+}
 
 export function ConfiguracoesPage() {
   const { psicologo, user, refreshProfile } = useAuth()
@@ -60,11 +162,35 @@ export function ConfiguracoesPage() {
 
   const [saving, setSaving] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [exportingPacientesXlsx, setExportingPacientesXlsx] = useState(false)
+  const [exportingFullXlsx, setExportingFullXlsx] = useState(false)
+  const [backupPeriod, setBackupPeriod] = useState<BackupPeriodPreset>('todo')
+  const [customStartBr, setCustomStartBr] = useState('')
+  const [customEndBr, setCustomEndBr] = useState('')
+
+  const [backupEmailAtivo, setBackupEmailAtivo] = useState(false)
+  const [backupEmailDestino, setBackupEmailDestino] = useState('')
+  const [confirmouOutroEmailBackup, setConfirmouOutroEmailBackup] = useState(false)
+  const [savingBackupPrefs, setSavingBackupPrefs] = useState(false)
+  const [sendingBackupNow, setSendingBackupNow] = useState(false)
+  const [backupNotice, setBackupNotice] = useState<{
+    tone: 'success' | 'error'
+    text: string
+  } | null>(null)
+
   const [startingCheckout, setStartingCheckout] = useState(false)
   const [checkingSub, setCheckingSub] = useState(false)
   const [legalModal, setLegalModal] = useState<LegalDocKind | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+
+  const accountEmailNormalized = (psicologo?.email ?? user?.email ?? '').trim().toLowerCase()
+  const effectiveBackupEmailNormalized = (backupEmailDestino || accountEmailNormalized)
+    .trim()
+    .toLowerCase()
+  const isDifferentBackupEmail =
+    Boolean(effectiveBackupEmailNormalized) &&
+    effectiveBackupEmailNormalized !== accountEmailNormalized
 
   const subscriptionAccess = evaluateSubscriptionAccess(psicologo, user?.email)
 
@@ -109,7 +235,253 @@ export function ConfiguracoesPage() {
     )
     setDuracaoPadrao(String(psicologo.duracao_sessao_padrao ?? 50))
     setBioAssinatura(psicologo.bio_assinatura ?? '')
+    setBackupEmailAtivo(Boolean(psicologo.backup_email_ativo))
+    const savedDest = (psicologo.backup_email_destino ?? '').trim()
+    setBackupEmailDestino(savedDest || psicologo.email || '')
+    setConfirmouOutroEmailBackup(
+      Boolean(
+        savedDest &&
+          savedDest.toLowerCase() !== (psicologo.email ?? '').trim().toLowerCase(),
+      ),
+    )
   }, [psicologo])
+
+  async function handleExportarPacientesExcel() {
+    if (!psicologo || exportingPacientesXlsx) return
+    if (!confirmPrivacyDocumentExport(privacyMode)) return
+
+    setExportingPacientesXlsx(true)
+    setBackupNotice(null)
+    try {
+      const { data, error: pacErr } = await neon
+        .from('pacientes')
+        .select('*')
+        .order('nome', { ascending: true })
+      if (pacErr) throw new Error(pacErr.message)
+
+      const pacientesList = (data as Paciente[] | null) ?? []
+      exportarPacientesExcel(pacientesList)
+      setBackupNotice({
+        tone: 'success',
+        text: `Planilha Excel de pacientes baixada (${pacientesList.length} ${pacientesList.length === 1 ? 'paciente' : 'pacientes'}), pronta para reimportar quando precisar.`,
+      })
+    } catch (err) {
+      setBackupNotice({
+        tone: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível gerar a planilha de pacientes agora.',
+      })
+    } finally {
+      setExportingPacientesXlsx(false)
+    }
+  }
+
+  async function handleExportarTudoExcel() {
+    if (!psicologo || exportingFullXlsx) return
+    if (!confirmPrivacyDocumentExport(privacyMode)) return
+
+    const range = resolveExportPeriodRange(backupPeriod, customStartBr, customEndBr)
+    if (range.error) {
+      setBackupNotice({ tone: 'error', text: range.error })
+      return
+    }
+
+    setExportingFullXlsx(true)
+    setBackupNotice(null)
+    try {
+      const [pacRes, sesRes, txRes] = await Promise.all([
+        neon.from('pacientes').select('*').order('nome', { ascending: true }),
+        neon.from('sessoes').select('*').order('data_hora', { ascending: false }),
+        neon
+          .from('transacoes_financeiras')
+          .select('*')
+          .order('data_vencimento', { ascending: false }),
+      ])
+      if (pacRes.error) throw new Error(pacRes.error.message)
+      if (sesRes.error) throw new Error(sesRes.error.message)
+      if (txRes.error) throw new Error(txRes.error.message)
+
+      const pacientesList = (pacRes.data as Paciente[] | null) ?? []
+      const allSessoes = (sesRes.data as Sessao[] | null) ?? []
+      const allTransacoes = (txRes.data as TransacaoFinanceira[] | null) ?? []
+
+      const filteredSessoes =
+        range.startIso && range.endIso
+          ? allSessoes.filter((s) => {
+              const d = toSaoPauloDateIso(s.data_hora)
+              return d >= range.startIso! && d <= range.endIso!
+            })
+          : allSessoes
+
+      const filteredTransacoes =
+        range.startIso && range.endIso
+          ? allTransacoes.filter((t) => {
+              const d = String(t.data_vencimento).slice(0, 10)
+              return d >= range.startIso! && d <= range.endIso!
+            })
+          : allTransacoes
+
+      exportarBackupCompletoExcel({
+        psicologo,
+        pacientes: pacientesList,
+        sessoes: filteredSessoes,
+        transacoes: filteredTransacoes,
+        periodoLabel: range.label,
+      })
+
+      setBackupNotice({
+        tone: 'success',
+        text: `Backup completo em Excel baixado (${range.label}): ${pacientesList.length} pacientes, ${filteredSessoes.length} sessões/prontuários e ${filteredTransacoes.length} lançamentos manuais.`,
+      })
+    } catch (err) {
+      setBackupNotice({
+        tone: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível gerar o backup completo em Excel agora.',
+      })
+    } finally {
+      setExportingFullXlsx(false)
+    }
+  }
+
+  async function saveBackupPreferences(): Promise<boolean> {
+    if (!psicologo) return false
+    const targetEmail = (backupEmailDestino || accountEmailNormalized).trim().toLowerCase()
+    if (!isValidEmail(targetEmail)) {
+      setBackupNotice({
+        tone: 'error',
+        text: 'Informe um endereço de e-mail válido para receber os backups.',
+      })
+      return false
+    }
+
+    if (targetEmail !== accountEmailNormalized && !confirmouOutroEmailBackup) {
+      setBackupNotice({
+        tone: 'error',
+        text: 'Para enviar backups a um e-mail diferente da sua conta, marque a caixa de confirmação de segurança antes de salvar.',
+      })
+      return false
+    }
+
+    const { error: updErr } = await neon
+      .from('psicologos')
+      .update({
+        backup_email_ativo: backupEmailAtivo,
+        backup_email_destino: targetEmail === accountEmailNormalized ? null : targetEmail,
+      })
+      .eq('id', psicologo.id)
+
+    if (updErr) {
+      setBackupNotice({ tone: 'error', text: updErr.message })
+      return false
+    }
+
+    await refreshProfile()
+    return true
+  }
+
+  async function handleSalvarPreferenciasBackup() {
+    if (savingBackupPrefs) return
+    setSavingBackupPrefs(true)
+    setBackupNotice(null)
+    try {
+      const ok = await saveBackupPreferences()
+      if (ok) {
+        setBackupNotice({
+          tone: 'success',
+          text: backupEmailAtivo
+            ? `Backup automático semanal ativado para ${effectiveBackupEmailNormalized}.`
+            : 'Preferências de backup por e-mail salvas com sucesso.',
+        })
+      }
+    } finally {
+      setSavingBackupPrefs(false)
+    }
+  }
+
+  async function handleEnviarBackupAgora() {
+    if (!psicologo || sendingBackupNow) return
+    setBackupNotice(null)
+
+    const targetEmail = (backupEmailDestino || accountEmailNormalized).trim().toLowerCase()
+    if (!isValidEmail(targetEmail)) {
+      setBackupNotice({
+        tone: 'error',
+        text: 'Informe um endereço de e-mail válido antes de enviar o backup.',
+      })
+      return
+    }
+    if (targetEmail !== accountEmailNormalized && !confirmouOutroEmailBackup) {
+      setBackupNotice({
+        tone: 'error',
+        text: 'Confirme na caixa de segurança que você autoriza enviar dados de pacientes para este e-mail diferente da sua conta.',
+      })
+      return
+    }
+
+    setSendingBackupNow(true)
+    try {
+      // Garante que o e-mail de destino confirmado esteja salvo antes de acionar o servidor
+      const savedDestNow = (psicologo.backup_email_destino ?? accountEmailNormalized)
+        .trim()
+        .toLowerCase()
+      if (
+        savedDestNow !== targetEmail ||
+        Boolean(psicologo.backup_email_ativo) !== backupEmailAtivo
+      ) {
+        const saved = await saveBackupPreferences()
+        if (!saved) return
+      }
+
+      const token = await getAuthBearerToken()
+      if (!token) {
+        throw new Error('Sessão expirada. Faça login novamente para enviar o backup.')
+      }
+
+      const response = await fetch('/api/backup-email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          acao: 'enviar_agora',
+          confirmadoOutroEmail:
+            targetEmail === accountEmailNormalized ? true : confirmouOutroEmailBackup,
+        }),
+      })
+
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean
+        enviadoPara?: string
+        error?: string
+      }
+
+      if (!response.ok || !data.ok) {
+        throw new Error(data.error || 'Não foi possível enviar o e-mail de backup agora.')
+      }
+
+      await refreshProfile()
+      setBackupNotice({
+        tone: 'success',
+        text: `Backup enviado com sucesso para ${data.enviadoPara || targetEmail}! Verifique sua caixa de entrada e guarde o arquivo em local seguro.`,
+      })
+    } catch (err) {
+      setBackupNotice({
+        tone: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível enviar o e-mail de backup agora.',
+      })
+    } finally {
+      setSendingBackupNow(false)
+    }
+  }
 
   async function handleExportarDadosLgpd() {
     if (!psicologo || exporting) return
@@ -602,32 +974,309 @@ export function ConfiguracoesPage() {
         </Button>
       </div>
 
-      {/* Privacidade, Portabilidade LGPD e Documentos Legais */}
+      {/* Meus dados — Exportação, Backup Automático e Documentos Legais */}
       <Card>
         <CardHeader className="border-b border-slate-100 pb-4">
           <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
-            <ShieldCheck className="h-5 w-5 text-blue-700" />
-            Privacidade, Portabilidade (LGPD) e Documentos Legais
+            <Database className="h-5 w-5 text-blue-700" />
+            Meus dados — Exportação e Backup Automático
           </CardTitle>
           <CardDescription>
-            Exporte uma cópia completa dos seus dados a qualquer momento e consulte os Termos de Uso
-            e a Política de Privacidade
+            Exporte sua lista de pacientes em Excel, faça backup completo por período ou ative o
+            envio automático semanal por e-mail
           </CardDescription>
         </CardHeader>
-        <CardContent className="pt-6 space-y-4">
-          <div className="flex flex-col gap-4 rounded-2xl border border-blue-100 bg-blue-50/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <CardContent className="pt-6 space-y-5">
+          {backupNotice && (
+            <Alert
+              tone={backupNotice.tone === 'success' ? 'success' : 'error'}
+              title={backupNotice.tone === 'success' ? 'Tudo certo' : 'Atenção'}
+            >
+              {backupNotice.text}
+            </Alert>
+          )}
+
+          {/* 1. Exportar pacientes (Excel) */}
+          <div className="flex flex-col gap-4 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
-              <p className="text-sm font-bold text-blue-950">
-                Exportar todos os meus dados (Backup / Portabilidade LGPD)
+              <p className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <FileSpreadsheet className="h-4 w-4 text-emerald-700 shrink-0" />
+                Exportar pacientes (Excel)
               </p>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Gera um arquivo JSON estruturado contendo seu perfil, pacientes, sessões,
-                prontuários, documentos clínicos, transações financeiras, recibos emitidos e
-                auditoria.
+                Gera um arquivo <strong>.xlsx</strong> com todos os seus pacientes e dados de
+                cadastro usando os mesmos cabeçalhos aceitos pela importação do GimPsique.
               </p>
             </div>
             <Button
               type="button"
+              variant="outline"
+              onClick={() => void handleExportarPacientesExcel()}
+              disabled={exportingPacientesXlsx}
+              className="shrink-0 bg-white"
+            >
+              {exportingPacientesXlsx ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Gerando Excel...
+                </>
+              ) : (
+                <>
+                  <FileSpreadsheet className="h-4 w-4" />
+                  Exportar pacientes (Excel)
+                </>
+              )}
+            </Button>
+          </div>
+
+          {/* 2. Exportar tudo (backup completo em Excel por período) */}
+          <div className="rounded-2xl border border-blue-100 bg-blue-50/40 p-4 space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-blue-950 flex items-center gap-2">
+                  <Download className="h-4 w-4 text-blue-700 shrink-0" />
+                  Exportar tudo (backup completo)
+                </p>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Gera um arquivo Excel (.xlsx) completo com abas separadas para{' '}
+                  <strong>Pacientes</strong>, <strong>Sessões e Prontuário</strong> e{' '}
+                  <strong>Financeiro</strong> do período selecionado.
+                </p>
+              </div>
+              <Button
+                type="button"
+                onClick={() => void handleExportarTudoExcel()}
+                disabled={exportingFullXlsx}
+                className="shrink-0"
+              >
+                {exportingFullXlsx ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Gerando backup...
+                  </>
+                ) : (
+                  <>
+                    <Download className="h-4 w-4" />
+                    Exportar tudo (backup completo)
+                  </>
+                )}
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 pt-1">
+              <div>
+                <Label htmlFor="cfg-backup-period" className="text-xs">
+                  <Calendar className="inline h-3.5 w-3.5 mr-1 text-blue-700" />
+                  Período das sessões e financeiro
+                </Label>
+                <Select
+                  id="cfg-backup-period"
+                  value={backupPeriod}
+                  onChange={(e) => setBackupPeriod(e.target.value as BackupPeriodPreset)}
+                  disabled={exportingFullXlsx}
+                  className="bg-white"
+                >
+                  <option value="todo">Todo o histórico</option>
+                  <option value="mes_atual">Mês atual</option>
+                  <option value="mes_anterior">Mês anterior</option>
+                  <option value="30d">Últimos 30 dias</option>
+                  <option value="90d">Últimos 90 dias</option>
+                  <option value="ano_atual">Este ano</option>
+                  <option value="personalizado">Período personalizado</option>
+                </Select>
+              </div>
+
+              {backupPeriod === 'personalizado' && (
+                <>
+                  <div>
+                    <Label htmlFor="cfg-backup-start" className="text-xs">
+                      Data inicial
+                    </Label>
+                    <Input
+                      id="cfg-backup-start"
+                      placeholder="dd/mm/aaaa"
+                      value={customStartBr}
+                      onChange={(e) => setCustomStartBr(formatDateBrInput(e.target.value))}
+                      disabled={exportingFullXlsx}
+                      className="bg-white"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="cfg-backup-end" className="text-xs">
+                      Data final
+                    </Label>
+                    <Input
+                      id="cfg-backup-end"
+                      placeholder="dd/mm/aaaa"
+                      value={customEndBr}
+                      onChange={(e) => setCustomEndBr(formatDateBrInput(e.target.value))}
+                      disabled={exportingFullXlsx}
+                      className="bg-white"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* 3. Backup automático por e-mail (a cada 7 dias) */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Mail className="h-4 w-4 text-blue-700 shrink-0" />
+                    Backup automático por e-mail (a cada 7 dias)
+                  </p>
+                  <Badge tone={backupEmailAtivo ? 'emerald' : 'slate'}>
+                    {backupEmailAtivo ? 'Ativo' : 'Desativado'}
+                  </Badge>
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  A cada 7 dias, o GimPsique envia para o seu e-mail uma cópia de segurança em Excel
+                  (pacientes + financeiro do mês) como anexo.
+                </p>
+              </div>
+
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-[11px] font-medium text-slate-700">
+                <Clock className="h-3.5 w-3.5 text-slate-500" />
+                {psicologo?.ultimo_backup_em
+                  ? `Último backup: ${formatShortDatePtBr(psicologo.ultimo_backup_em)} às ${formatTimePtBr(psicologo.ultimo_backup_em)}`
+                  : 'Nenhum backup por e-mail enviado ainda'}
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-3 text-xs sm:text-sm text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={backupEmailAtivo}
+                onChange={(e) => setBackupEmailAtivo(e.target.checked)}
+                disabled={savingBackupPrefs || sendingBackupNow}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+              />
+              <span>
+                <strong>Ativar backup automático a cada 7 dias</strong> — enviar cópia semanal de
+                pacientes e financeiro do mês em Excel por e-mail.
+              </span>
+            </label>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-end">
+              <div>
+                <Label htmlFor="cfg-backup-email">E-mail de destino do backup</Label>
+                <Input
+                  id="cfg-backup-email"
+                  type="email"
+                  placeholder={psicologo?.email || 'seu@email.com'}
+                  value={backupEmailDestino}
+                  onChange={(e) => {
+                    setBackupEmailDestino(e.target.value)
+                    setConfirmouOutroEmailBackup(false)
+                  }}
+                  disabled={savingBackupPrefs || sendingBackupNow}
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Padrão: e-mail da sua conta ({psicologo?.email || user?.email}).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handleSalvarPreferenciasBackup()}
+                  disabled={
+                    savingBackupPrefs ||
+                    sendingBackupNow ||
+                    (isDifferentBackupEmail && !confirmouOutroEmailBackup)
+                  }
+                >
+                  {savingBackupPrefs ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Salvando...
+                    </>
+                  ) : (
+                    <>
+                      <Save className="h-4 w-4" />
+                      Salvar backup
+                    </>
+                  )}
+                </Button>
+
+                <Button
+                  type="button"
+                  onClick={() => void handleEnviarBackupAgora()}
+                  disabled={
+                    sendingBackupNow ||
+                    savingBackupPrefs ||
+                    (isDifferentBackupEmail && !confirmouOutroEmailBackup)
+                  }
+                >
+                  {sendingBackupNow ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Enviando backup...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4" />
+                      Enviar backup agora
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+
+            {isDifferentBackupEmail && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 space-y-2.5">
+                <div className="flex items-start gap-2.5 text-xs text-amber-950">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                  <p>
+                    <strong>Confirmação de segurança obrigatória:</strong> o e-mail informado (
+                    <strong>{effectiveBackupEmailNormalized}</strong>) é diferente do e-mail da sua
+                    conta. O GimPsique nunca envia dados de pacientes para outro endereço sem a sua
+                    autorização expressa.
+                  </p>
+                </div>
+                <label className="flex items-start gap-2 text-xs font-medium text-amber-950 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmouOutroEmailBackup}
+                    onChange={(e) => setConfirmouOutroEmailBackup(e.target.checked)}
+                    disabled={savingBackupPrefs || sendingBackupNow}
+                    className="mt-0.5 h-4 w-4 rounded border-amber-400 text-amber-700 focus:ring-amber-600"
+                  />
+                  <span>
+                    Confirmo que este e-mail me pertence e autorizo receber backups com dados de
+                    pacientes neste endereço.
+                  </span>
+                </label>
+              </div>
+            )}
+
+            <p className="text-[11px] text-slate-500 flex items-start gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+              <span>
+                Todo e-mail de backup inclui aviso de sigilo alertando que o anexo contém dados de
+                pacientes e deve ser armazenado em local seguro.
+              </span>
+            </p>
+          </div>
+
+          {/* 4. Portabilidade LGPD (JSON) + Documentos Legais */}
+          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/70 bg-slate-50/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-0.5">
+              <p className="text-xs font-bold text-slate-800">
+                Portabilidade técnica completa (LGPD em JSON)
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Exporta todos os registros brutos (perfil, pacientes, sessões, documentos, recibos e
+                auditoria) em formato JSON estruturado.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
               variant="outline"
               onClick={() => void handleExportarDadosLgpd()}
               disabled={exporting}
@@ -635,13 +1284,13 @@ export function ConfiguracoesPage() {
             >
               {exporting ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   Exportando...
                 </>
               ) : (
                 <>
-                  <Download className="h-4 w-4" />
-                  Exportar meus dados (JSON)
+                  <Download className="h-3.5 w-3.5" />
+                  Exportar JSON (LGPD)
                 </>
               )}
             </Button>

@@ -85,6 +85,9 @@ export interface Psicologo {
   paid_until?: string | null
   desconto_proxima_fatura_percent?: number | string | null
   asaas_customer_id?: string | null
+  backup_email_ativo?: boolean
+  backup_email_destino?: string | null
+  ultimo_backup_em?: string | null
   created_at: string
   updated_at: string
 }
@@ -102,6 +105,7 @@ export interface Paciente {
   telefone: string | null
   whatsapp: string | null
   email: string | null
+  endereco?: string | null
   contato_emergencia_nome: string | null
   contato_emergencia_telefone: string | null
   contato_emergencia_parentesco: string | null

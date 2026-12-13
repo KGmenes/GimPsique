@@ -8,10 +8,12 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  Upload,
   UserPlus,
   Users,
   Video,
 } from 'lucide-react'
+import { ImportarPacientesModal } from '@/components/paciente/ImportarPacientesModal'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Badge, Card, CardContent } from '@/components/ui/card'
@@ -51,6 +53,7 @@ export function PacientesPage() {
   const [loading, setLoading] = useState(true)
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [importModalOpen, setImportModalOpen] = useState(false)
 
   const loadPacientes = useCallback(async () => {
     setLoading(true)
@@ -181,12 +184,23 @@ export function PacientesPage() {
               />
             </div>
 
-            <Link to="/pacientes/novo" className="shrink-0">
-              <Button className="w-full sm:w-auto">
-                <UserPlus className="h-4 w-4" />
-                Novo Paciente
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto"
+                onClick={() => setImportModalOpen(true)}
+              >
+                <Upload className="h-4 w-4" />
+                Importar pacientes
               </Button>
-            </Link>
+              <Link to="/pacientes/novo" className="shrink-0">
+                <Button className="w-full sm:w-auto">
+                  <UserPlus className="h-4 w-4" />
+                  Novo Paciente
+                </Button>
+              </Link>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -262,12 +276,22 @@ export function PacientesPage() {
               Cadastre seu primeiro paciente com a anamnese psicológica completa para iniciar o
               acompanhamento clínico no GimPsique.
             </p>
-            <Link to="/pacientes/novo" className="mt-6">
-              <Button>
-                <UserPlus className="h-4 w-4" />
-                Cadastrar primeiro paciente
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <Link to="/pacientes/novo">
+                <Button>
+                  <UserPlus className="h-4 w-4" />
+                  Cadastrar primeiro paciente
+                </Button>
+              </Link>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setImportModalOpen(true)}
+              >
+                <Upload className="h-4 w-4" />
+                Importar pacientes (CSV/Excel)
               </Button>
-            </Link>
+            </div>
           </CardContent>
         </Card>
       ) : filteredPacientes.length === 0 ? (
@@ -424,6 +448,13 @@ export function PacientesPage() {
           })}
         </div>
       )}
+
+      <ImportarPacientesModal
+        open={importModalOpen}
+        existingPatients={pacientes}
+        onClose={() => setImportModalOpen(false)}
+        onImported={() => void loadPacientes()}
+      />
     </div>
   )
 }

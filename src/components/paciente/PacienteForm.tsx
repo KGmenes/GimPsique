@@ -149,6 +149,9 @@ export function PacienteForm({
     readDraftStr('whatsapp', initialData?.whatsapp ?? ''),
   )
   const [email, setEmail] = useState(() => readDraftStr('email', initialData?.email ?? ''))
+  const [endereco, setEndereco] = useState(() =>
+    readDraftStr('endereco', initialData?.endereco ?? ''),
+  )
   const [contatoEmergenciaNome, setContatoEmergenciaNome] = useState(() =>
     readDraftStr('contatoEmergenciaNome', initialData?.contato_emergencia_nome ?? ''),
   )
@@ -284,6 +287,7 @@ export function PacienteForm({
       telefone,
       whatsapp,
       email,
+      endereco,
       contatoEmergenciaNome,
       contatoEmergenciaTelefone,
       contatoEmergenciaParentesco,
@@ -323,6 +327,7 @@ export function PacienteForm({
       telefone,
       whatsapp,
       email,
+      endereco,
       contatoEmergenciaNome,
       contatoEmergenciaTelefone,
       contatoEmergenciaParentesco,
@@ -366,6 +371,7 @@ export function PacienteForm({
       telefone: initialData?.telefone ?? '',
       whatsapp: initialData?.whatsapp ?? '',
       email: initialData?.email ?? '',
+      endereco: initialData?.endereco ?? '',
       contatoEmergenciaNome: initialData?.contato_emergencia_nome ?? '',
       contatoEmergenciaTelefone: initialData?.contato_emergencia_telefone ?? '',
       contatoEmergenciaParentesco: initialData?.contato_emergencia_parentesco ?? '',
@@ -450,6 +456,7 @@ export function PacienteForm({
     setTelefone('')
     setWhatsapp('')
     setEmail('')
+    setEndereco('')
     setContatoEmergenciaNome('')
     setContatoEmergenciaTelefone('')
     setContatoEmergenciaParentesco('')
@@ -496,6 +503,7 @@ export function PacienteForm({
       telefone,
       whatsapp,
       email,
+      endereco,
       contatoEmergenciaNome,
     ].filter((v) => v.trim().length > 0).length
 
@@ -526,6 +534,7 @@ export function PacienteForm({
     telefone,
     whatsapp,
     email,
+    endereco,
     contatoEmergenciaNome,
     queixaPrincipal,
     demandaInicial,
@@ -718,6 +727,7 @@ export function PacienteForm({
       telefone: telefone.trim() || null,
       whatsapp: whatsapp.trim() || null,
       email: email.trim() || null,
+      endereco: endereco.trim() || null,
       contato_emergencia_nome: contatoEmergenciaNome.trim() || null,
       contato_emergencia_telefone: contatoEmergenciaTelefone.trim() || null,
       contato_emergencia_parentesco: contatoEmergenciaParentesco.trim() || null,
@@ -1147,6 +1157,17 @@ export function PacienteForm({
                       placeholder="(11) 99999-9999"
                       value={whatsapp}
                       onChange={(e) => setWhatsapp(formatPhoneBr(e.target.value))}
+                      disabled={submitting}
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <Label htmlFor="pac-endereco">Endereço</Label>
+                    <Input
+                      id="pac-endereco"
+                      placeholder="Ex.: Rua das Flores, 123 — Bairro — Cidade/UF"
+                      value={endereco}
+                      onChange={(e) => setEndereco(e.target.value)}
                       disabled={submitting}
                     />
                   </div>

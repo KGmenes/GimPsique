@@ -11,6 +11,7 @@ import { executarAdminAction } from './api/admin'
 import { executarAuthSecurityAction } from './api/auth-security'
 import { executarCriarCheckoutAsaas } from './api/assinatura-checkout'
 import { executarAsaasWebhook } from './api/asaas-webhook'
+import { executarBackupEmailCron, executarBackupEmailPost } from './api/backup-email'
 
 const MAX_BODY_BYTES = 32 * 1024
 
@@ -97,6 +98,9 @@ function localApiPlugin(
   asaasWebhookToken: string,
   asaasEnv: string,
   appUrl: string,
+  resendApiKey: string,
+  backupEmailFrom: string,
+  cronSecret: string,
 ): Plugin {
   return {
     name: 'gimpsique-local-api',
@@ -303,6 +307,64 @@ function localApiPlugin(
           res.end(JSON.stringify({ error: 'Corpo JSON inválido no webhook local.' }))
         }
       })
+
+      server.middlewares.use('/api/backup-email', async (req, res, next) => {
+        if (req.url && req.url !== '/' && !req.url.startsWith('/?')) {
+          next()
+          return
+        }
+        res.setHeader('Cache-Control', 'no-store, max-age=0')
+        res.setHeader('Pragma', 'no-cache')
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        if (req.method === 'OPTIONS') {
+          res.statusCode = 204
+          res.end()
+          return
+        }
+        try {
+          if (req.method === 'GET') {
+            const result = await executarBackupEmailCron({
+              authHeader: req.headers.authorization,
+              cronSecret,
+              databaseUrl,
+              resendApiKey,
+              backupEmailFrom,
+            })
+            res.statusCode = result.status
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify(result.payload))
+            return
+          }
+          if (req.method === 'POST') {
+            const chunks: Buffer[] = []
+            for await (const chunk of req) {
+              chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer))
+            }
+            const raw = Buffer.concat(chunks).toString('utf8').trim()
+            const body = raw ? (JSON.parse(raw) as unknown) : null
+            const result = await executarBackupEmailPost({
+              authHeader: req.headers.authorization,
+              body,
+              databaseUrl,
+              neonDataApiUrl,
+              resendApiKey,
+              backupEmailFrom,
+            })
+            res.statusCode = result.status
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify(result.payload))
+            return
+          }
+          res.statusCode = 405
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Método não permitido. Use GET ou POST.' }))
+        } catch (err) {
+          console.error('[GimPsique dev middleware /api/backup-email]', err)
+          res.statusCode = 500
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Erro interno na API local de backup por e-mail.' }))
+        }
+      })
     },
   }
 }
@@ -317,6 +379,9 @@ export default defineConfig(({ mode }) => {
   const asaasWebhookToken = env.ASAAS_WEBHOOK_TOKEN ?? process.env.ASAAS_WEBHOOK_TOKEN ?? ''
   const asaasEnv = env.ASAAS_ENV ?? process.env.ASAAS_ENV ?? 'production'
   const appUrl = env.APP_URL ?? process.env.APP_URL ?? 'https://gim-psique.vercel.app'
+  const resendApiKey = env.RESEND_API_KEY ?? process.env.RESEND_API_KEY ?? ''
+  const backupEmailFrom = env.BACKUP_EMAIL_FROM ?? process.env.BACKUP_EMAIL_FROM ?? ''
+  const cronSecret = env.CRON_SECRET ?? process.env.CRON_SECRET ?? ''
 
   return {
     plugins: [
@@ -331,6 +396,9 @@ export default defineConfig(({ mode }) => {
         asaasWebhookToken,
         asaasEnv,
         appUrl,
+        resendApiKey,
+        backupEmailFrom,
+        cronSecret,
       ),
     ],
     resolve: {
