@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Loader2,
   MapPin,
+  Quote,
   RefreshCw,
   TrendingUp,
   UserCheck,
@@ -33,6 +34,7 @@ import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { ListaEsperaAlertsPanel } from '@/components/agenda/ListaEsperaAlertsPanel'
 import { CobrancaGentilPanel } from '@/components/financeiro/CobrancaGentilPanel'
+import { getFraseDoDia } from '@/lib/frasesDoDia'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -496,6 +498,7 @@ export function DashboardPage() {
   const displayName = psicologo?.nome || user?.name || 'Psicólogo(a)'
   const greeting = getGreetingByHour()
   const todayLabel = formatFullDatePtBr()
+  const fraseDoDia = useMemo(() => getFraseDoDia(), [])
 
   if (loading || authLoading || (user && !psicologo) || (!hasLoadedOnce && !error)) {
     return <DashboardSkeleton />
@@ -581,6 +584,32 @@ export function DashboardPage() {
           </div>
         </div>
       </section>
+
+      {/* Card discreto: Frase do dia (psicologia e psicanálise) */}
+      <Card className="border-slate-200/80 bg-gradient-to-r from-slate-50/90 via-white to-blue-50/40 shadow-2xs">
+        <CardContent className="px-5 py-4 sm:px-6">
+          <div className="flex items-start gap-3.5">
+            <span
+              aria-hidden="true"
+              className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700 ring-1 ring-blue-100"
+            >
+              <Quote className="h-4 w-4" />
+            </span>
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Frase do dia
+              </p>
+              <blockquote className="text-sm sm:text-[15px] italic leading-relaxed text-slate-700">
+                &ldquo;{fraseDoDia.texto}&rdquo;
+              </blockquote>
+              <p className="text-xs font-medium text-slate-500">
+                — <strong className="font-semibold text-slate-700">{fraseDoDia.autor}</strong>
+                {fraseDoDia.obra ? <span className="text-slate-400"> • {fraseDoDia.obra}</span> : null}
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       {bookingFeedback && (
         <Alert tone="success" title="Agendamento atualizado">

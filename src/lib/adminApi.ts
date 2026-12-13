@@ -3,6 +3,8 @@ import type {
   AssinaturaEvento,
   PermissoesColaborador,
   StatusConta,
+  StatusFeedbackUsuario,
+  TipoFeedbackUsuario,
   UserRole,
 } from '@/types/database'
 
@@ -113,6 +115,31 @@ export interface AdminIaUsoMensalRow {
   ultima_geracao_em: string | null
 }
 
+export interface AdminFeedbackUsuarioRow {
+  id: string
+  psicologo_id: string
+  psicologo_nome: string
+  psicologo_email: string
+  tipo: TipoFeedbackUsuario
+  titulo: string
+  mensagem: string
+  status: StatusFeedbackUsuario
+  lida_em: string | null
+  resolvida_em: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface AdminSeedMktInteresseRow {
+  id: string
+  psicologo_id: string
+  nome: string
+  email: string
+  psicologo_crp: string | null
+  psicologo_telefone: string | null
+  created_at: string
+}
+
 export interface AdminPainelResponse {
   ok: true
   actor: AdminActorInfo
@@ -122,6 +149,8 @@ export interface AdminPainelResponse {
   auditLogs: AdminAuditLogRow[]
   iaLimitePadrao: number
   iaHistoricoMensal: AdminIaUsoMensalRow[]
+  feedbacksUsuarios: AdminFeedbackUsuarioRow[]
+  seedMktInteresses: AdminSeedMktInteresseRow[]
 }
 
 async function callAdminApi<T>(payload: Record<string, unknown>): Promise<T> {
@@ -358,6 +387,16 @@ export function atualizarLimiteIaPadrao(params: {
 }) {
   return callAdminApi<{ ok: true; ia_limite_padrao: number; contas_atualizadas: number }>({
     acao: 'atualizar_limite_ia_padrao',
+    ...params,
+  })
+}
+
+export function atualizarStatusFeedback(params: {
+  feedbackId: string
+  status: StatusFeedbackUsuario
+}) {
+  return callAdminApi<{ ok: true; id: string; status: StatusFeedbackUsuario }>({
+    acao: 'atualizar_status_feedback',
     ...params,
   })
 }

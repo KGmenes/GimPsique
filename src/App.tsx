@@ -24,6 +24,7 @@ import { NovoPacientePage } from '@/pages/NovoPacientePage'
 import { PacienteDetalhesPage } from '@/pages/PacienteDetalhesPage'
 import { PacientesPage } from '@/pages/PacientesPage'
 import { RedefinirSenhaPage } from '@/pages/RedefinirSenhaPage'
+import { SeedMktPage } from '@/pages/SeedMktPage'
 
 export function App() {
   return (
@@ -60,6 +61,7 @@ export function App() {
                 <Route path="/pacientes/:id" element={<PacienteDetalhesPage />} />
                 <Route path="/financeiro" element={<FinanceiroPage />} />
                 <Route path="/configuracoes" element={<ConfiguracoesPage />} />
+                <Route path="/seedmkt" element={<SeedMktPage />} />
                 <Route element={<AdminRoute />}>
                   <Route path="/admin" element={<AdminPage />} />
                 </Route>

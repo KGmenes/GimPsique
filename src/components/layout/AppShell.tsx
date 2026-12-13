@@ -11,16 +11,19 @@ import {
   Loader2,
   LogOut,
   Menu,
+  MessageSquarePlus,
   Plus,
   Settings,
   Shield,
   Sparkles,
+  Sprout,
   UserPlus,
   Users,
   Wallet,
   X,
 } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
+import { FeedbackModal } from '@/components/suporte/FeedbackModal'
 import { ThamiSupportChat } from '@/components/suporte/ThamiSupportChat'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/AuthContext'
@@ -87,6 +90,12 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
       subtitle: 'Perfil profissional, CRP, abordagem e valores padrão',
     }
   }
+  if (pathname.startsWith('/seedmkt')) {
+    return {
+      title: 'SeedMKT — Anúncios',
+      subtitle: 'Gestão de anúncios no Google e Instagram para psicólogos',
+    }
+  }
   if (pathname.startsWith('/admin')) {
     return {
       title: 'Administração',
@@ -101,6 +110,7 @@ export function AppShell() {
   const { user, psicologo, signOut } = useAuth()
   const { privacyMode, togglePrivacyMode } = usePrivacy()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [feedbackModalOpen, setFeedbackModalOpen] = useState(false)
   const [startingCheckout, setStartingCheckout] = useState(false)
   const [checkoutBannerError, setCheckoutBannerError] = useState<string | null>(null)
 
@@ -222,6 +232,46 @@ export function AppShell() {
           </NavLink>
         ))}
 
+        {/* Item discreto SeedMKT — Anúncios com selo "Em breve" */}
+        <div className="pt-3 mt-2 border-t border-slate-100">
+          <NavLink
+            to="/seedmkt"
+            onClick={() => setMobileMenuOpen(false)}
+            className={({ isActive }) =>
+              cn(
+                'group flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
+                isActive
+                  ? 'bg-gradient-to-r from-blue-800 to-emerald-700 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-emerald-50/70 hover:text-emerald-900',
+              )
+            }
+          >
+            {({ isActive }) => (
+              <>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Sprout
+                    className={cn(
+                      'h-4.5 w-4.5 shrink-0 transition-colors',
+                      isActive ? 'text-emerald-200' : 'text-emerald-600',
+                    )}
+                  />
+                  <span className="truncate">SeedMKT — Anúncios</span>
+                </span>
+                <span
+                  className={cn(
+                    'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                    isActive
+                      ? 'bg-white/20 text-white'
+                      : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80',
+                  )}
+                >
+                  Em breve
+                </span>
+              </>
+            )}
+          </NavLink>
+        </div>
+
         {canAccessAdmin && (
           <div className="pt-4 mt-3 border-t border-slate-100">
             <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -336,6 +386,19 @@ export function AppShell() {
             <LogOut className="h-4 w-4" />
           </button>
         </div>
+
+        {/* Botão discreto de Sugestões e reclamações */}
+        <button
+          type="button"
+          onClick={() => {
+            setMobileMenuOpen(false)
+            setFeedbackModalOpen(true)
+          }}
+          className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-slate-200/70 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:border-blue-200 hover:bg-blue-50/60 hover:text-blue-800 transition-colors cursor-pointer"
+        >
+          <MessageSquarePlus className="h-3.5 w-3.5 text-blue-600" />
+          Sugestões e reclamações
+        </button>
 
         {/* Marca GimPsique sempre presente e discreta no rodapé do menu */}
         <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 select-none">
@@ -530,6 +593,9 @@ export function AppShell() {
           </div>
         </main>
       </div>
+
+      {/* Modal discreto de Sugestões e reclamações */}
+      <FeedbackModal open={feedbackModalOpen} onClose={() => setFeedbackModalOpen(false)} />
 
       {/* Assistente de Suporte Thami — acessível em todas as telas */}
       <ThamiSupportChat pageTitle={pageMeta.title} />

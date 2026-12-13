@@ -921,3 +921,79 @@ CREATE INDEX IF NOT EXISTS idx_materiais_paciente_busca
 ALTER TABLE public.sessoes
   ADD COLUMN IF NOT EXISTS lembrete_email_falhou_em TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS lembrete_email_erro TEXT;
+
+-- =============================================================================
+-- 16. SUGESTÕES E RECLAMAÇÕES DOS USUÁRIOS (RLS: PSICÓLOGO SÓ INSERE, SÓ ADMIN LÊ)
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS public.feedbacks_usuarios (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id UUID NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  tipo TEXT NOT NULL CHECK (tipo IN ('sugestao', 'reclamacao', 'elogio', 'outro')),
+  titulo TEXT NOT NULL,
+  mensagem TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'nova' CHECK (status IN ('nova', 'lida', 'resolvida')),
+  lida_em TIMESTAMPTZ,
+  resolvida_em TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.feedbacks_usuarios ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.feedbacks_usuarios FROM PUBLIC, authenticated;
+GRANT INSERT ON public.feedbacks_usuarios TO authenticated;
+
+DROP POLICY IF EXISTS feedbacks_usuarios_own_insert ON public.feedbacks_usuarios;
+CREATE POLICY feedbacks_usuarios_own_insert ON public.feedbacks_usuarios
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = feedbacks_usuarios.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+CREATE INDEX IF NOT EXISTS idx_feedbacks_usuarios_status_created
+  ON public.feedbacks_usuarios (status, created_at DESC);
+
+-- =============================================================================
+-- 17. LISTA DE INTERESSADOS SEEDMKT (RLS: PSICÓLOGO VÊ/INSERE SÓ O PRÓPRIO, ADMIN LÊ TODOS)
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS public.seedmkt_interesses (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id UUID NOT NULL UNIQUE REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  nome TEXT NOT NULL,
+  email TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.seedmkt_interesses ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.seedmkt_interesses FROM PUBLIC, authenticated;
+GRANT SELECT, INSERT ON public.seedmkt_interesses TO authenticated;
+
+DROP POLICY IF EXISTS seedmkt_interesses_own_select ON public.seedmkt_interesses;
+CREATE POLICY seedmkt_interesses_own_select ON public.seedmkt_interesses
+  FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = seedmkt_interesses.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+DROP POLICY IF EXISTS seedmkt_interesses_own_insert ON public.seedmkt_interesses;
+CREATE POLICY seedmkt_interesses_own_insert ON public.seedmkt_interesses
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = seedmkt_interesses.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+CREATE INDEX IF NOT EXISTS idx_seedmkt_interesses_created
+  ON public.seedmkt_interesses (created_at DESC);

@@ -11,12 +11,14 @@ import {
   History,
   KeyRound,
   Loader2,
+  MessageSquarePlus,
   Percent,
   RefreshCw,
   Search,
   Shield,
   ShieldAlert,
   Sparkles,
+  Sprout,
   Trash2,
   UserCheck,
   UserPlus,
@@ -42,6 +44,7 @@ import {
   atualizarColaborador,
   atualizarLimiteIaPadrao,
   atualizarLimiteIaPsicologo,
+  atualizarStatusFeedback,
   criarColaborador,
   definirDescontoProximaFatura,
   editarPerfilSuporte,
@@ -55,8 +58,10 @@ import {
   type AdminAuditLogRow,
   type AdminCobrancaAssinaturaRow,
   type AdminColaboradorRow,
+  type AdminFeedbackUsuarioRow,
   type AdminIaUsoMensalRow,
   type AdminPsicologoRow,
+  type AdminSeedMktInteresseRow,
 } from '@/lib/adminApi'
 import { evaluateSubscriptionAccess } from '@/lib/subscriptionAccess'
 import { cn, formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
@@ -65,9 +70,18 @@ import {
   type AssinaturaEvento,
   type PermissoesColaborador,
   type StatusConta,
+  type StatusFeedbackUsuario,
+  type TipoFeedbackUsuario,
 } from '@/types/database'
 
-type AdminTab = 'psicologos' | 'financeiro_saas' | 'uso_ia' | 'colaboradores' | 'auditoria'
+type AdminTab =
+  | 'psicologos'
+  | 'financeiro_saas'
+  | 'uso_ia'
+  | 'feedbacks'
+  | 'seedmkt'
+  | 'colaboradores'
+  | 'auditoria'
 type AccessFilter = 'todos' | 'trial' | 'pago' | 'vencendo' | 'bloqueado'
 
 const statusLabels: Record<
@@ -98,6 +112,26 @@ const auditActionLabels: Record<string, string> = {
   definir_desconto_proxima_fatura: 'Definiu desconto para próxima fatura',
   atualizar_limite_ia_psicologo: 'Alterou limite mensal de IA da conta',
   atualizar_limite_ia_padrao: 'Alterou limite mensal padrão de IA',
+  atualizar_status_feedback: 'Atualizou status de sugestão/reclamação',
+}
+
+const feedbackTipoMeta: Record<
+  TipoFeedbackUsuario,
+  { label: string; tone: 'blue' | 'rose' | 'emerald' | 'slate' }
+> = {
+  sugestao: { label: 'Sugestão', tone: 'blue' },
+  reclamacao: { label: 'Reclamação', tone: 'rose' },
+  elogio: { label: 'Elogio', tone: 'emerald' },
+  outro: { label: 'Outro', tone: 'slate' },
+}
+
+const feedbackStatusMeta: Record<
+  StatusFeedbackUsuario,
+  { label: string; tone: 'amber' | 'blue' | 'emerald' }
+> = {
+  nova: { label: 'Nova', tone: 'amber' },
+  lida: { label: 'Lida', tone: 'blue' },
+  resolvida: { label: 'Resolvida', tone: 'emerald' },
 }
 
 const eventoTipoMeta: Record<string, { label: string; tone: 'blue' | 'emerald' | 'amber' | 'rose' | 'slate' }> = {
@@ -129,6 +163,10 @@ export function AdminPage() {
   const [savingIaPadrao, setSavingIaPadrao] = useState(false)
   const [iaHistoricoMensal, setIaHistoricoMensal] = useState<AdminIaUsoMensalRow[]>([])
   const [iaMesFilter, setIaMesFilter] = useState<string>('todos')
+  const [feedbacksUsuarios, setFeedbacksUsuarios] = useState<AdminFeedbackUsuarioRow[]>([])
+  const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<'todas' | StatusFeedbackUsuario>('todas')
+  const [feedbackTipoFilter, setFeedbackTipoFilter] = useState<'todos' | TipoFeedbackUsuario>('todos')
+  const [seedMktInteresses, setSeedMktInteresses] = useState<AdminSeedMktInteresseRow[]>([])
 
   const [activeTab, setActiveTab] = useState<AdminTab>('psicologos')
   const [search, setSearch] = useState('')
@@ -203,6 +241,8 @@ export function AdminPage() {
       setIaLimitePadrao(nextDefault)
       setIaLimitePadraoInput(String(nextDefault))
       setIaHistoricoMensal(data.iaHistoricoMensal ?? [])
+      setFeedbacksUsuarios(data.feedbacksUsuarios ?? [])
+      setSeedMktInteresses(data.seedMktInteresses ?? [])
     } catch (err) {
       setError(
         err instanceof Error
@@ -602,6 +642,45 @@ export function AdminPage() {
     }
   }
 
+  const novosFeedbacksCount = useMemo(
+    () => feedbacksUsuarios.filter((f) => f.status === 'nova').length,
+    [feedbacksUsuarios],
+  )
+
+  const filteredFeedbacks = useMemo(
+    () =>
+      feedbacksUsuarios.filter((f) => {
+        if (feedbackStatusFilter !== 'todas' && f.status !== feedbackStatusFilter) return false
+        if (feedbackTipoFilter !== 'todos' && f.tipo !== feedbackTipoFilter) return false
+        return true
+      }),
+    [feedbacksUsuarios, feedbackStatusFilter, feedbackTipoFilter],
+  )
+
+  async function handleUpdateFeedbackStatus(
+    fb: AdminFeedbackUsuarioRow,
+    nextStatus: StatusFeedbackUsuario,
+  ) {
+    setError(null)
+    setSuccess(null)
+    setBusyId(fb.id)
+    try {
+      await atualizarStatusFeedback({ feedbackId: fb.id, status: nextStatus })
+      setSuccess(
+        nextStatus === 'resolvida'
+          ? `Mensagem "${fb.titulo}" marcada como resolvida.`
+          : nextStatus === 'lida'
+            ? `Mensagem "${fb.titulo}" marcada como lida.`
+            : `Mensagem "${fb.titulo}" reaberta como nova.`,
+      )
+      await loadPainel()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao atualizar status da mensagem.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   async function handleCopyPassword(text: string) {
     try {
       await navigator.clipboard.writeText(text)
@@ -833,6 +912,46 @@ export function AdminPage() {
             >
               <Sparkles className="h-4 w-4" />
               Assistente IA & Limites
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('feedbacks')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+                activeTab === 'feedbacks'
+                  ? 'bg-blue-700 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-800',
+              )}
+            >
+              <MessageSquarePlus className="h-4 w-4" />
+              Sugestões ({feedbacksUsuarios.length})
+              {novosFeedbacksCount > 0 && (
+                <span
+                  className={cn(
+                    'rounded-full px-2 py-0.5 text-[10px] font-bold',
+                    activeTab === 'feedbacks'
+                      ? 'bg-amber-300 text-slate-900'
+                      : 'bg-amber-500 text-white',
+                  )}
+                >
+                  {novosFeedbacksCount} {novosFeedbacksCount === 1 ? 'nova' : 'novas'}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('seedmkt')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+                activeTab === 'seedmkt'
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:border-emerald-300 hover:text-emerald-800',
+              )}
+            >
+              <Sprout className="h-4 w-4" />
+              SeedMKT ({seedMktInteresses.length})
             </button>
 
             <button
@@ -1646,6 +1765,221 @@ export function AdminPage() {
                     </div>
                   )
                 })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ABA: SUGESTÕES E RECLAMAÇÕES (EXCLUSIVO DO DONO) */}
+      {activeTab === 'feedbacks' && isSuperAdmin && (
+        <Card>
+          <CardHeader className="border-b border-slate-100 pb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <CardTitle className="flex flex-wrap items-center gap-2 text-base sm:text-lg">
+                <MessageSquarePlus className="h-5 w-5 text-blue-700" />
+                Sugestões e Reclamações ({feedbacksUsuarios.length})
+                {novosFeedbacksCount > 0 && (
+                  <Badge tone="amber">
+                    {novosFeedbacksCount} {novosFeedbacksCount === 1 ? 'nova' : 'novas'}
+                  </Badge>
+                )}
+              </CardTitle>
+              <CardDescription>
+                Visível exclusivamente para você. Nenhum psicólogo enxerga mensagens enviadas por
+                outras contas.
+              </CardDescription>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                aria-label="Filtrar por status"
+                value={feedbackStatusFilter}
+                onChange={(e) =>
+                  setFeedbackStatusFilter(e.target.value as 'todas' | StatusFeedbackUsuario)
+                }
+                className="h-9 w-auto min-w-[140px] text-xs"
+              >
+                <option value="todas">Todos os status</option>
+                <option value="nova">Novas ({novosFeedbacksCount})</option>
+                <option value="lida">
+                  Lidas ({feedbacksUsuarios.filter((f) => f.status === 'lida').length})
+                </option>
+                <option value="resolvida">
+                  Resolvidas ({feedbacksUsuarios.filter((f) => f.status === 'resolvida').length})
+                </option>
+              </Select>
+
+              <Select
+                aria-label="Filtrar por tipo"
+                value={feedbackTipoFilter}
+                onChange={(e) =>
+                  setFeedbackTipoFilter(e.target.value as 'todos' | TipoFeedbackUsuario)
+                }
+                className="h-9 w-auto min-w-[140px] text-xs"
+              >
+                <option value="todos">Todos os tipos</option>
+                <option value="sugestao">Sugestão</option>
+                <option value="reclamacao">Reclamação</option>
+                <option value="elogio">Elogio</option>
+                <option value="outro">Outro</option>
+              </Select>
+            </div>
+          </CardHeader>
+
+          <CardContent className="pt-5">
+            {filteredFeedbacks.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 py-10 px-4 text-center space-y-1.5">
+                <MessageSquarePlus className="mx-auto h-8 w-8 text-blue-300" />
+                <p className="text-sm font-semibold text-slate-700">
+                  Nenhuma mensagem encontrada para este filtro
+                </p>
+                <p className="text-xs text-slate-500">
+                  As sugestões, reclamações e elogios enviados pelos psicólogos aparecerão aqui.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredFeedbacks.map((fb) => {
+                  const tipoInfo = feedbackTipoMeta[fb.tipo] ?? feedbackTipoMeta.outro
+                  const statusInfo = feedbackStatusMeta[fb.status] ?? feedbackStatusMeta.nova
+                  const isBusy = busyId === fb.id
+
+                  return (
+                    <div
+                      key={fb.id}
+                      className={cn(
+                        'rounded-2xl border p-4 space-y-3 transition-colors',
+                        fb.status === 'nova'
+                          ? 'border-amber-200 bg-amber-50/35'
+                          : 'border-slate-200/80 bg-white',
+                      )}
+                    >
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge tone={tipoInfo.tone}>{tipoInfo.label}</Badge>
+                            <Badge tone={statusInfo.tone}>{statusInfo.label}</Badge>
+                            <span className="text-xs text-slate-500">
+                              {formatShortDatePtBr(fb.created_at)} às {formatTimePtBr(fb.created_at)}
+                            </span>
+                          </div>
+                          <h3 className="font-display text-sm sm:text-base font-bold text-slate-900">
+                            {fb.titulo}
+                          </h3>
+                          <p className="text-xs text-slate-500">
+                            Conta: <strong className="text-slate-700">{fb.psicologo_nome}</strong> (
+                            {fb.psicologo_email})
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {fb.status === 'nova' && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={isBusy}
+                              onClick={() => void handleUpdateFeedbackStatus(fb, 'lida')}
+                            >
+                              {isBusy ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Check className="h-3.5 w-3.5" />
+                              )}
+                              Marcar lida
+                            </Button>
+                          )}
+                          {fb.status !== 'resolvida' && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() => void handleUpdateFeedbackStatus(fb, 'resolvida')}
+                              className="bg-emerald-600 text-white hover:bg-emerald-700"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Marcar resolvida
+                            </Button>
+                          )}
+                          {fb.status === 'resolvida' && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={isBusy}
+                              onClick={() => void handleUpdateFeedbackStatus(fb, 'lida')}
+                            >
+                              Reabrir como lida
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      <p className="rounded-xl border border-slate-200/70 bg-white/90 px-3.5 py-2.5 text-sm leading-relaxed text-slate-700 whitespace-pre-line">
+                        {fb.mensagem}
+                      </p>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ABA: INTERESSADOS SEEDMKT (EXCLUSIVO DO DONO) */}
+      {activeTab === 'seedmkt' && isSuperAdmin && (
+        <Card>
+          <CardHeader className="border-b border-slate-100 pb-4">
+            <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+              <Sprout className="h-5 w-5 text-emerald-600" />
+              Interessados na SeedMKT ({seedMktInteresses.length})
+            </CardTitle>
+            <CardDescription>
+              Psicólogos que clicaram em &ldquo;Quero ser avisado&rdquo; na página interna
+              SeedMKT — Anúncios. Visível somente para o administrador principal.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-5">
+            {seedMktInteresses.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 py-10 px-4 text-center space-y-1.5">
+                <Sprout className="mx-auto h-8 w-8 text-emerald-300" />
+                <p className="text-sm font-semibold text-slate-700">
+                  Nenhum interesse registrado na SeedMKT ainda
+                </p>
+                <p className="text-xs text-slate-500">
+                  Quando algum psicólogo clicar em &ldquo;Quero ser avisado&rdquo;, nome, conta e
+                  data aparecerão aqui.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {seedMktInteresses.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-col gap-2 rounded-2xl border border-emerald-200/70 bg-emerald-50/25 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-display text-sm font-bold text-slate-900">
+                          {item.nome}
+                        </span>
+                        {item.psicologo_crp && (
+                          <Badge tone="slate">CRP {item.psicologo_crp}</Badge>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        {item.email}
+                        {item.psicologo_telefone ? ` • ${item.psicologo_telefone}` : ''}
+                      </p>
+                    </div>
+                    <div className="text-xs font-medium text-emerald-800 shrink-0">
+                      Registrado em {formatShortDatePtBr(item.created_at)} às{' '}
+                      {formatTimePtBr(item.created_at)}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </CardContent>

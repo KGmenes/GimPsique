@@ -16,6 +16,8 @@ export const SITE_CONFIG = {
     instagram: '',
     facebook: '',
   },
+  // Link futuro do site SeedMKT (enquanto vazio, exibe botão desativado "Em breve")
+  seedMktUrl: '',
   // Controle de status de funcionalidades
   featuresStatus: {
     receitaSaudeReady: true,

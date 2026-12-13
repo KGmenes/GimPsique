@@ -335,6 +335,8 @@ export async function executarAdminAction(params: {
       let cobrancasAssinatura: unknown[] = []
       let iaLimitePadrao = 30
       let iaHistoricoMensal: unknown[] = []
+      let feedbacksUsuarios: unknown[] = []
+      let seedMktInteresses: unknown[] = []
 
       if (actorIsSuperAdmin) {
         const colabRes = await pool.query(
@@ -409,6 +411,45 @@ export async function executarAdminAction(params: {
            LIMIT 50`,
         )
         auditLogs = logsRes.rows
+
+        const fbRes = await pool.query(
+          `SELECT
+             f.id,
+             f.psicologo_id,
+             f.tipo,
+             f.titulo,
+             f.mensagem,
+             f.status,
+             f.lida_em,
+             f.resolvida_em,
+             f.created_at,
+             f.updated_at,
+             p.nome AS psicologo_nome,
+             p.email AS psicologo_email
+           FROM public.feedbacks_usuarios f
+           JOIN public.psicologos p ON p.id = f.psicologo_id
+           ORDER BY
+             CASE f.status WHEN 'nova' THEN 0 WHEN 'lida' THEN 1 ELSE 2 END,
+             f.created_at DESC
+           LIMIT 300`,
+        )
+        feedbacksUsuarios = fbRes.rows
+
+        const seedRes = await pool.query(
+          `SELECT
+             s.id,
+             s.psicologo_id,
+             s.nome,
+             s.email,
+             s.created_at,
+             p.crp AS psicologo_crp,
+             p.telefone AS psicologo_telefone
+           FROM public.seedmkt_interesses s
+           JOIN public.psicologos p ON p.id = s.psicologo_id
+           ORDER BY s.created_at DESC
+           LIMIT 300`,
+        )
+        seedMktInteresses = seedRes.rows
       }
 
       return {
@@ -435,6 +476,8 @@ export async function executarAdminAction(params: {
           auditLogs,
           iaLimitePadrao,
           iaHistoricoMensal,
+          feedbacksUsuarios,
+          seedMktInteresses,
         },
       }
     }
@@ -2135,6 +2178,72 @@ export async function executarAdminAction(params: {
           ia_limite_padrao: limiteRaw,
           contas_atualizadas: contasAtualizadas,
         },
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 19. ATUALIZAR STATUS DE SUGESTÃO / RECLAMAÇÃO (EXCLUSIVO SUPER ADMIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'atualizar_status_feedback') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: {
+            error: 'Somente o administrador principal pode gerenciar sugestões e reclamações.',
+          },
+        }
+      }
+
+      const feedbackId = asTrimmed(reqData.feedbackId, 80)
+      const novoStatus = asTrimmed(reqData.status, 20)
+      if (
+        !feedbackId ||
+        (novoStatus !== 'nova' && novoStatus !== 'lida' && novoStatus !== 'resolvida')
+      ) {
+        return {
+          status: 400,
+          payload: { error: 'Informe o identificador e um status válido (nova, lida ou resolvida).' },
+        }
+      }
+
+      const { rows: updatedRows } = await pool.query<{
+        id: string
+        psicologo_id: string
+        titulo: string
+        status: string
+      }>(
+        `UPDATE public.feedbacks_usuarios
+         SET status = $1,
+             lida_em = CASE
+               WHEN $1 IN ('lida', 'resolvida') THEN COALESCE(lida_em, NOW())
+               ELSE NULL
+             END,
+             resolvida_em = CASE
+               WHEN $1 = 'resolvida' THEN NOW()
+               ELSE NULL
+             END,
+             updated_at = NOW()
+         WHERE id = $2
+         RETURNING id, psicologo_id, titulo, status`,
+        [novoStatus, feedbackId],
+      )
+
+      const updated = updatedRows[0]
+      if (!updated) {
+        return { status: 404, payload: { error: 'Mensagem não encontrada.' } }
+      }
+
+      await logAudit(
+        pool,
+        actor,
+        'atualizar_status_feedback',
+        { id: updated.psicologo_id, email: null },
+        { feedback_id: updated.id, titulo: updated.titulo, novo_status: updated.status },
+      )
+
+      return {
+        status: 200,
+        payload: { ok: true, id: updated.id, status: updated.status },
       }
     }
 

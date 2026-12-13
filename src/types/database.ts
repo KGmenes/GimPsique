@@ -456,6 +456,30 @@ export interface ReceitaSaudeCompetencia {
   updated_at: string
 }
 
+export type TipoFeedbackUsuario = 'sugestao' | 'reclamacao' | 'elogio' | 'outro'
+export type StatusFeedbackUsuario = 'nova' | 'lida' | 'resolvida'
+
+export interface FeedbackUsuario {
+  id: string
+  psicologo_id: string
+  tipo: TipoFeedbackUsuario
+  titulo: string
+  mensagem: string
+  status: StatusFeedbackUsuario
+  lida_em: string | null
+  resolvida_em: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface SeedMktInteresse {
+  id: string
+  psicologo_id: string
+  nome: string
+  email: string
+  created_at: string
+}
+
 export const EMOCOES_OPTIONS = [
   'Calmo',
   'Ansioso',
