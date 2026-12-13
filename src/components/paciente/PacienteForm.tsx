@@ -154,6 +154,9 @@ export function PacienteForm({
   const [receberLembreteEmail, setReceberLembreteEmail] = useState(() =>
     readDraftBool('receberLembreteEmail', initialData?.receber_lembrete_email ?? true),
   )
+  const [receberCobrancaGentil, setReceberCobrancaGentil] = useState(() =>
+    readDraftBool('receberCobrancaGentil', initialData?.receber_cobranca_gentil ?? true),
+  )
   const [endereco, setEndereco] = useState(() =>
     readDraftStr('endereco', initialData?.endereco ?? ''),
   )
@@ -733,6 +736,7 @@ export function PacienteForm({
       whatsapp: whatsapp.trim() || null,
       email: email.trim() || null,
       receber_lembrete_email: receberLembreteEmail,
+      receber_cobranca_gentil: receberCobrancaGentil,
       endereco: endereco.trim() || null,
       contato_emergencia_nome: contatoEmergenciaNome.trim() || null,
       contato_emergencia_telefone: contatoEmergenciaTelefone.trim() || null,
@@ -1140,6 +1144,19 @@ export function PacienteForm({
                       />
                       <span>
                         Receber lembrete de sessão por e-mail (24h antes)
+                      </span>
+                    </label>
+                    <label className="mt-1.5 flex items-start gap-2 text-xs text-slate-600 cursor-pointer">
+                      <input
+                        id="pac-receber-cobranca-gentil"
+                        type="checkbox"
+                        checked={receberCobrancaGentil}
+                        onChange={(e) => setReceberCobrancaGentil(e.target.checked)}
+                        disabled={submitting}
+                        className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                      />
+                      <span>
+                        Permitir cobrança gentil de sessões pendentes (desmarque se combinar pagamento mensal)
                       </span>
                     </label>
                   </div>

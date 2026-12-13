@@ -24,6 +24,7 @@ import {
   executarConfirmacaoPresencaGet,
   executarConfirmacaoPresencaPost,
 } from './api/confirmar-presenca'
+import { executarCobrancaGentilPost } from './api/cobranca-gentil'
 
 const MAX_BODY_BYTES = 32 * 1024
 
@@ -564,6 +565,51 @@ function localApiPlugin(
           res.statusCode = 500
           res.setHeader('Content-Type', 'application/json; charset=utf-8')
           res.end(JSON.stringify({ error: 'Erro interno na API local de confirmação.' }))
+        }
+      })
+
+      server.middlewares.use('/api/cobranca-gentil', async (req, res, next) => {
+        if (req.url && req.url !== '/' && !req.url.startsWith('/?')) {
+          next()
+          return
+        }
+        res.setHeader('Cache-Control', 'no-store, max-age=0')
+        res.setHeader('Pragma', 'no-cache')
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        if (req.method === 'OPTIONS') {
+          res.statusCode = 204
+          res.end()
+          return
+        }
+        if (req.method !== 'POST') {
+          res.statusCode = 405
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Método não permitido. Use POST.' }))
+          return
+        }
+        try {
+          const chunks: Buffer[] = []
+          for await (const chunk of req) {
+            chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer))
+          }
+          const raw = Buffer.concat(chunks).toString('utf8').trim()
+          const body = raw ? (JSON.parse(raw) as unknown) : null
+          const result = await executarCobrancaGentilPost({
+            authHeader: req.headers.authorization,
+            body,
+            databaseUrl,
+            neonDataApiUrl,
+            resendApiKey,
+            reminderEmailFrom,
+          })
+          res.statusCode = result.status
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify(result.payload))
+        } catch (err) {
+          console.error('[GimPsique dev middleware /api/cobranca-gentil]', err)
+          res.statusCode = 500
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Erro interno na API local de cobrança gentil.' }))
         }
       })
     },

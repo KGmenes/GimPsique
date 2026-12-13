@@ -4,6 +4,8 @@ import { Pool } from 'pg'
 
 const MAX_BODY_BYTES = 16 * 1024
 const DEFAULT_REMINDER_FROM = 'GimPsique <lembretes@gimpsique.com.br>'
+const DEFAULT_GENTLE_BILLING_TEMPLATE =
+  'Olá, {nome}! Passando para lembrar do pagamento da sessão do dia {data}, no valor de R$ {valor}. Pode ser por Pix: {chave_pix}. Qualquer dúvida, me chama por aqui. Obrigado(a)!'
 
 interface VercelLikeRequest extends IncomingMessage {
   body?: unknown
@@ -427,6 +429,189 @@ async function processPendingReminders(params: {
   }
 }
 
+async function processAutomaticGentleBillingEmails(params: {
+  pool: Pool
+  resendApiKey: string
+  fromEmail: string
+}): Promise<{ enviados: number; ignoradosSemEmail: number; falhas: number }> {
+  const { pool, resendApiKey, fromEmail } = params
+  const { rows } = await pool.query<{
+    sessao_id: string
+    psicologo_id: string
+    paciente_id: string
+    data_hora: string | Date
+    valor_pendente: number | string
+    paciente_nome: string
+    paciente_email: string | null
+    psicologo_nome: string
+    psicologo_clinica: string | null
+    psicologo_crp: string | null
+    chave_pix: string | null
+    mensagem_cobranca_padrao: string | null
+  }>(
+    `SELECT
+       s.id AS sessao_id,
+       s.psicologo_id,
+       s.paciente_id,
+       s.data_hora,
+       CASE
+         WHEN s.status_pagamento = 'parcial' THEN GREATEST(0, COALESCE(s.valor, 0) - COALESCE(s.valor_recebido, 0))
+         ELSE COALESCE(s.valor, 0)
+       END AS valor_pendente,
+       pac.nome AS paciente_nome,
+       pac.email AS paciente_email,
+       p.nome AS psicologo_nome,
+       p.clinica_nome AS psicologo_clinica,
+       p.crp AS psicologo_crp,
+       p.chave_pix,
+       p.mensagem_cobranca_padrao
+     FROM public.sessoes s
+     JOIN public.pacientes pac ON pac.id = s.paciente_id AND pac.psicologo_id = s.psicologo_id
+     JOIN public.psicologos p ON p.id = s.psicologo_id
+     WHERE p.status_conta = 'ativo'
+       AND COALESCE(p.cobranca_gentil_ativo, true) = true
+       AND p.cobranca_gentil_email_ativo = true
+       AND COALESCE(pac.receber_cobranca_gentil, true) = true
+       AND (
+         s.status = 'realizada'
+         OR (s.status IN ('falta', 'falta_justificada') AND COALESCE(s.cobrar_falta, false) = true)
+       )
+       AND s.status_pagamento IN ('pendente', 'parcial')
+       AND COALESCE(s.tratamento_cancelamento, '') NOT IN ('estorno', 'credito')
+       AND (
+         CASE
+           WHEN s.status_pagamento = 'parcial' THEN GREATEST(0, COALESCE(s.valor, 0) - COALESCE(s.valor_recebido, 0))
+           ELSE COALESCE(s.valor, 0)
+         END
+       ) > 0
+       AND s.data_hora <= NOW() - (COALESCE(p.cobranca_gentil_dias_apos_sessao, 3) * INTERVAL '1 day')
+       AND (
+         s.ultima_cobranca_em IS NULL
+         OR s.ultima_cobranca_em <= NOW() - (COALESCE(p.cobranca_gentil_intervalo_dias, 7) * INTERVAL '1 day')
+       )
+     ORDER BY s.data_hora ASC
+     LIMIT 200`,
+  )
+
+  let enviados = 0
+  let ignoradosSemEmail = 0
+  let falhas = 0
+
+  for (const row of rows) {
+    const valorNum = Number(row.valor_pendente ?? 0)
+    if (!Number.isFinite(valorNum) || valorNum <= 0) continue
+
+    const toEmail = row.paciente_email?.trim().toLowerCase() ?? ''
+    if (!isValidEmailAddress(toEmail)) {
+      ignoradosSemEmail += 1
+      continue
+    }
+
+    const firstName = row.paciente_nome.trim().split(/\s+/)[0] || 'Paciente'
+    const dataBr = getSaoPauloParts(row.data_hora).dateBr
+    const valorBr = valorNum.toLocaleString('pt-BR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })
+    const pixClean = (row.chave_pix ?? '').trim()
+    let bodyText = (row.mensagem_cobranca_padrao ?? '').trim() || DEFAULT_GENTLE_BILLING_TEMPLATE
+    if (!pixClean) {
+      bodyText = bodyText
+        .replace(
+          /Pode ser por Pix:\s*\{chave_pix\}\.?/gi,
+          'Caso prefira pagar por Pix, fale diretamente comigo para receber a chave.',
+        )
+        .replace(/\{chave_pix\}/gi, '(solicite a chave Pix)')
+    } else {
+      bodyText = bodyText.replace(/\{chave_pix\}/gi, pixClean)
+    }
+    bodyText = bodyText
+      .replace(/\{nome\}/gi, firstName)
+      .replace(/\{data\}/gi, dataBr)
+      .replace(/\{valor\}/gi, valorBr)
+
+    const profName = row.psicologo_nome.trim()
+    const clinicExtra =
+      row.psicologo_clinica &&
+      row.psicologo_clinica.trim().toLowerCase() !== profName.toLowerCase()
+        ? ` (${row.psicologo_clinica.trim()})`
+        : ''
+
+    const subject = `Lembrete de pagamento — sessão de ${dataBr}`
+    const text = [
+      bodyText,
+      '',
+      'Atenciosamente,',
+      `${profName}${clinicExtra}`,
+      '---',
+      'Mensagem enviada via GimPsique.',
+    ].join('\n')
+
+    const html = `
+      <div style="font-family: Arial, Helvetica, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; line-height: 1.6;">
+        <div style="background: #172554; color: #ffffff; padding: 18px 24px; border-radius: 12px 12px 0 0;">
+          <h1 style="margin: 0; font-size: 17px; font-weight: 700;">Lembrete de Pagamento</h1>
+          <p style="margin: 4px 0 0; font-size: 13px; color: #bfdbfe;">${escapeHtml(profName)}${escapeHtml(clinicExtra)}</p>
+        </div>
+        <div style="border: 1px solid #e2e8f0; border-top: 0; border-radius: 0 0 12px 12px; padding: 24px; background: #ffffff;">
+          <p style="margin-top: 0; white-space: pre-line;">${escapeHtml(bodyText)}</p>
+          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 18px; margin: 18px 0; font-size: 14px;">
+            <p style="margin: 0 0 6px;"><strong>Data da sessão:</strong> ${escapeHtml(dataBr)}</p>
+            <p style="margin: 0 0 6px;"><strong>Valor em aberto:</strong> R$ ${escapeHtml(valorBr)}</p>
+            ${pixClean ? `<p style="margin: 0;"><strong>Chave Pix:</strong> ${escapeHtml(pixClean)}</p>` : ''}
+          </div>
+          <p style="font-size: 13px; color: #334155;">
+            Caso o pagamento já tenha sido realizado, por favor desconsidere esta mensagem.
+          </p>
+          <p style="font-size: 12px; color: #64748b; margin-top: 22px; margin-bottom: 0; border-top: 1px solid #f1f5f9; padding-top: 12px;">
+            Lembrete enviado por ${escapeHtml(profName)}${row.psicologo_crp ? ` (CRP ${escapeHtml(row.psicologo_crp)})` : ''} via GimPsique.
+          </p>
+        </div>
+      </div>
+    `
+
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey.trim()}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromEmail.trim() || DEFAULT_REMINDER_FROM,
+          to: [toEmail],
+          subject,
+          text,
+          html,
+        }),
+      })
+      if (response.ok) {
+        await pool.query(
+          `INSERT INTO public.cobrancas_lembretes_historico
+             (psicologo_id, paciente_id, sessao_id, canal, valor, mensagem_resumo, enviado_em)
+           VALUES ($1, $2, $3, 'email', $4, $5, NOW())`,
+          [row.psicologo_id, row.paciente_id, row.sessao_id, valorNum, bodyText.slice(0, 400)],
+        )
+        await pool.query(
+          `UPDATE public.sessoes
+           SET ultima_cobranca_em = NOW(),
+               ultima_cobranca_canal = 'email',
+               total_cobrancas_enviadas = COALESCE(total_cobrancas_enviadas, 0) + 1
+           WHERE id = $1 AND psicologo_id = $2`,
+          [row.sessao_id, row.psicologo_id],
+        )
+        enviados += 1
+      } else {
+        falhas += 1
+      }
+    } catch {
+      falhas += 1
+    }
+  }
+
+  return { enviados, ignoradosSemEmail, falhas }
+}
+
 export async function executarLembreteSessoesCron(params: {
   req?: IncomingMessage
   authHeader: string | string[] | undefined
@@ -470,12 +655,18 @@ export async function executarLembreteSessoesCron(params: {
     fromEmail: reminderEmailFrom ?? '',
     appOrigin: resolveAppOrigin(req, appUrl),
   })
+  const cobrancasGentis = await processAutomaticGentleBillingEmails({
+    pool,
+    resendApiKey,
+    fromEmail: reminderEmailFrom ?? '',
+  })
 
   return {
     status: 200,
     payload: {
       ok: true,
       ...summary,
+      cobrancasGentis,
     },
   }
 }

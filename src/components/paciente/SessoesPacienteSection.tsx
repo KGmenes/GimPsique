@@ -40,6 +40,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { useThemePreferences } from '@/contexts/ThemeContext'
+import { formatShortDayMonthBr } from '@/lib/cobrancaGentil'
 import { buildSessionConfirmUrl, formatWhatsAppReminderMessage } from '@/lib/personalizacao'
 import { maskClinicalText, maskCurrency } from '@/lib/privacy'
 import { printDeclaracaoComparecimento } from '@/lib/printDocuments'
@@ -351,6 +352,11 @@ export function SessoesPacienteSection({
                               Lembrete e-mail enviado em{' '}
                               {formatShortDatePtBr(sessao.lembrete_email_enviado_em)} às{' '}
                               {formatTimePtBr(sessao.lembrete_email_enviado_em)}
+                            </Badge>
+                          )}
+                          {sessao.ultima_cobranca_em && (
+                            <Badge tone="amber">
+                              Cobrança enviada em {formatShortDayMonthBr(sessao.ultima_cobranca_em)}
                             </Badge>
                           )}
                         </div>

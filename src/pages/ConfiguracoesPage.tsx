@@ -44,6 +44,13 @@ import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { useThemePreferences } from '@/contexts/ThemeContext'
+import {
+  DEFAULT_GENTLE_BILLING_DAYS_AFTER,
+  DEFAULT_GENTLE_BILLING_INTERVAL_DAYS,
+  DEFAULT_GENTLE_BILLING_TEMPLATE,
+  dispararCobrancaGentilEmail,
+  formatGentleBillingMessage,
+} from '@/lib/cobrancaGentil'
 import { processSignatureImageUpload } from '@/lib/imageUpload'
 import { getAuthBearerToken, neon } from '@/lib/neon'
 import {
@@ -244,6 +251,22 @@ export function ConfiguracoesPage() {
     tone: 'success' | 'error'
     text: string
   } | null>(null)
+  const [cobrancaGentilAtivo, setCobrancaGentilAtivo] = useState(true)
+  const [cobrancaGentilEmailAtivo, setCobrancaGentilEmailAtivo] = useState(false)
+  const [cobrancaDiasApos, setCobrancaDiasApos] = useState(
+    String(DEFAULT_GENTLE_BILLING_DAYS_AFTER),
+  )
+  const [cobrancaIntervaloDias, setCobrancaIntervaloDias] = useState(
+    String(DEFAULT_GENTLE_BILLING_INTERVAL_DAYS),
+  )
+  const [mensagemCobrancaPadrao, setMensagemCobrancaPadrao] = useState(
+    DEFAULT_GENTLE_BILLING_TEMPLATE,
+  )
+  const [sendingBillingEmailsNow, setSendingBillingEmailsNow] = useState(false)
+  const [billingNotice, setBillingNotice] = useState<{
+    tone: 'success' | 'error'
+    text: string
+  } | null>(null)
 
   const [saving, setSaving] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -353,6 +376,17 @@ export function ConfiguracoesPage() {
         slugifyBookingAddress(psicologo.clinica_nome || psicologo.nome || ''),
     )
     setLembreteEmailAtivo(Boolean(psicologo.lembrete_email_ativo))
+    setCobrancaGentilAtivo(psicologo.cobranca_gentil_ativo !== false)
+    setCobrancaGentilEmailAtivo(Boolean(psicologo.cobranca_gentil_email_ativo))
+    setCobrancaDiasApos(
+      String(psicologo.cobranca_gentil_dias_apos_sessao ?? DEFAULT_GENTLE_BILLING_DAYS_AFTER),
+    )
+    setCobrancaIntervaloDias(
+      String(psicologo.cobranca_gentil_intervalo_dias ?? DEFAULT_GENTLE_BILLING_INTERVAL_DAYS),
+    )
+    setMensagemCobrancaPadrao(
+      (psicologo.mensagem_cobranca_padrao ?? '').trim() || DEFAULT_GENTLE_BILLING_TEMPLATE,
+    )
 
     setBackupEmailAtivo(Boolean(psicologo.backup_email_ativo))
     const savedDest = (psicologo.backup_email_destino ?? '').trim()
@@ -774,6 +808,42 @@ export function ConfiguracoesPage() {
     }
   }
 
+  function appendCobrancaPlaceholder(token: string) {
+    setMensagemCobrancaPadrao((prev) =>
+      prev.endsWith(' ') || prev.length === 0 ? `${prev}${token}` : `${prev} ${token}`,
+    )
+  }
+
+  async function handleEnviarCobrancasEmailAgora() {
+    if (sendingBillingEmailsNow) return
+    setSendingBillingEmailsNow(true)
+    setBillingNotice(null)
+    try {
+      const data = await dispararCobrancaGentilEmail()
+      if (data.enviados === 0) {
+        setBillingNotice({
+          tone: 'success',
+          text:
+            data.ignoradosSemEmail > 0
+              ? `Nenhuma cobrança com e-mail pendente no momento (${data.ignoradosSemEmail} paciente(s) sem e-mail cadastrado foram ignorados).`
+              : 'Nenhuma sessão realizada pendente elegível para cobrança por e-mail no momento.',
+        })
+      } else {
+        setBillingNotice({
+          tone: 'success',
+          text: `${data.enviados} cobrança(s) gentil(is) enviada(s) por e-mail e registrada(s) no histórico!`,
+        })
+      }
+    } catch (err) {
+      setBillingNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Erro ao enviar cobranças por e-mail.',
+      })
+    } finally {
+      setSendingBillingEmailsNow(false)
+    }
+  }
+
   async function handleEnviarLembretesAgora() {
     if (sendingRemindersNow) return
     setSendingRemindersNow(true)
@@ -887,6 +957,21 @@ export function ConfiguracoesPage() {
     }
     const slugParaSalvar = cleanSlug.length >= 3 ? cleanSlug : null
 
+    const parsedDiasCobranca = Number.parseInt(cobrancaDiasApos, 10)
+    if (!Number.isFinite(parsedDiasCobranca) || parsedDiasCobranca < 1 || parsedDiasCobranca > 90) {
+      setError('O prazo após a sessão para cobrança gentil deve ficar entre 1 e 90 dias.')
+      return
+    }
+    const parsedIntervaloCobranca = Number.parseInt(cobrancaIntervaloDias, 10)
+    if (
+      !Number.isFinite(parsedIntervaloCobranca) ||
+      parsedIntervaloCobranca < 1 ||
+      parsedIntervaloCobranca > 90
+    ) {
+      setError('O intervalo mínimo entre cobranças gentis deve ficar entre 1 e 90 dias.')
+      return
+    }
+
     const valorAnterior =
       psicologo.valor_sessao_padrao !== null && psicologo.valor_sessao_padrao !== undefined
         ? Number(psicologo.valor_sessao_padrao)
@@ -924,6 +1009,11 @@ export function ConfiguracoesPage() {
           agendamento_online_ativo: agendamentoOnlineAtivo,
           agendamento_slug: slugParaSalvar,
           lembrete_email_ativo: lembreteEmailAtivo,
+          cobranca_gentil_ativo: cobrancaGentilAtivo,
+          cobranca_gentil_email_ativo: cobrancaGentilAtivo && cobrancaGentilEmailAtivo,
+          cobranca_gentil_dias_apos_sessao: parsedDiasCobranca,
+          cobranca_gentil_intervalo_dias: parsedIntervaloCobranca,
+          mensagem_cobranca_padrao: mensagemCobrancaPadrao.trim() || null,
         })
         .eq('id', psicologo.id)
 
@@ -1636,6 +1726,198 @@ export function ConfiguracoesPage() {
                 />
               </div>
             </div>
+          </div>
+
+          {/* Cobrança gentil automática e assistida */}
+          <div className="border-t border-slate-100 pt-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <CreditCard className="h-4 w-4 text-blue-700" />
+                  Cobrança gentil de sessões pendentes
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Prepara mensagens educadas com o valor e a sua chave Pix acima quando uma sessão
+                  realizada ficar em aberto. Nunca cobra sessões canceladas, faltas não cobradas,
+                  isentas ou já pagas.
+                </p>
+              </div>
+              <Badge tone={cobrancaGentilAtivo ? 'emerald' : 'slate'}>
+                {cobrancaGentilAtivo ? 'Ativada' : 'Desativada'}
+              </Badge>
+            </div>
+
+            <div className="space-y-2.5">
+              <label className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50/40 p-4 cursor-pointer">
+                <input
+                  id="cfg-cobranca-gentil-ativo"
+                  type="checkbox"
+                  checked={cobrancaGentilAtivo}
+                  onChange={(e) => setCobrancaGentilAtivo(e.target.checked)}
+                  disabled={saving}
+                  className="mt-0.5 h-4 w-4 rounded border-blue-300 text-blue-700 focus:ring-blue-600"
+                />
+                <div>
+                  <span className="block text-sm font-semibold text-slate-900">
+                    Modo manual assistido no WhatsApp (Dashboard e Financeiro)
+                  </span>
+                  <span className="block text-xs text-slate-600 mt-0.5">
+                    Mostra a lista &ldquo;Pagamentos pendentes para cobrar&rdquo; com o texto pronto
+                    e o botão &ldquo;Cobrar no WhatsApp&rdquo; — nada é enviado pelo WhatsApp sem
+                    você conferir e apertar enviar.
+                  </span>
+                </div>
+              </label>
+
+              {cobrancaGentilAtivo && (
+                <label className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 cursor-pointer">
+                  <input
+                    id="cfg-cobranca-gentil-email"
+                    type="checkbox"
+                    checked={cobrancaGentilEmailAtivo}
+                    onChange={(e) => setCobrancaGentilEmailAtivo(e.target.checked)}
+                    disabled={saving}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                  />
+                  <div>
+                    <span className="block text-sm font-semibold text-slate-900">
+                      Também enviar lembrete automático de cobrança por e-mail
+                    </span>
+                    <span className="block text-xs text-slate-600 mt-0.5">
+                      Usa o mesmo serviço de e-mail dos lembretes de sessão. Envia somente para
+                      pacientes com e-mail cadastrado e sem restrição na ficha; para imediatamente ao
+                      marcar o pagamento como recebido.
+                    </span>
+                  </div>
+                </label>
+              )}
+            </div>
+
+            {cobrancaGentilAtivo && (
+              <>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 max-w-lg">
+                  <div>
+                    <Label htmlFor="cfg-cobranca-dias">
+                      Cobrar após quantos dias da sessão realizada?
+                    </Label>
+                    <Input
+                      id="cfg-cobranca-dias"
+                      type="number"
+                      min={1}
+                      max={90}
+                      value={cobrancaDiasApos}
+                      onChange={(e) => setCobrancaDiasApos(e.target.value)}
+                      disabled={saving}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="cfg-cobranca-intervalo">
+                      Intervalo mínimo entre cobranças (dias)
+                    </Label>
+                    <Input
+                      id="cfg-cobranca-intervalo"
+                      type="number"
+                      min={1}
+                      max={90}
+                      value={cobrancaIntervaloDias}
+                      onChange={(e) => setCobrancaIntervaloDias(e.target.value)}
+                      disabled={saving}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor="cfg-cobranca-msg" className="mb-0">
+                      Texto da mensagem gentil de cobrança
+                    </Label>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setMensagemCobrancaPadrao(DEFAULT_GENTLE_BILLING_TEMPLATE)}
+                      className="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
+                    >
+                      Restaurar texto modelo
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-slate-500">Inserir variável:</span>
+                    {(['{nome}', '{data}', '{valor}', '{chave_pix}'] as const).map((token) => (
+                      <button
+                        key={token}
+                        type="button"
+                        disabled={saving}
+                        onClick={() => appendCobrancaPlaceholder(token)}
+                        className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-800 hover:bg-blue-100 cursor-pointer"
+                      >
+                        {token}
+                      </button>
+                    ))}
+                  </div>
+
+                  <Textarea
+                    id="cfg-cobranca-msg"
+                    rows={3}
+                    value={mensagemCobrancaPadrao}
+                    onChange={(e) => setMensagemCobrancaPadrao(e.target.value)}
+                    disabled={saving}
+                  />
+
+                  <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 px-3.5 py-2.5 text-xs text-blue-950">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-blue-700 mb-1">
+                      Prévia da mensagem gentil:
+                    </p>
+                    <p className="leading-relaxed">
+                      {formatGentleBillingMessage({
+                        template: mensagemCobrancaPadrao,
+                        patientName: 'Maria Silva',
+                        dataHoraIso: '2026-12-10T14:00:00-03:00',
+                        valorPendente: 180,
+                        chavePix,
+                      })}
+                    </p>
+                  </div>
+                </div>
+
+                {billingNotice && (
+                  <Alert
+                    tone={billingNotice.tone === 'success' ? 'success' : 'error'}
+                    title={billingNotice.tone === 'success' ? 'Cobrança gentil' : 'Atenção'}
+                  >
+                    {billingNotice.text}
+                  </Alert>
+                )}
+
+                {psicologo?.cobranca_gentil_email_ativo && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={sendingBillingEmailsNow || saving}
+                      onClick={() => void handleEnviarCobrancasEmailAgora()}
+                    >
+                      {sendingBillingEmailsNow ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Verificando e enviando...
+                        </>
+                      ) : (
+                        <>
+                          <Send className="h-3.5 w-3.5" />
+                          Enviar cobranças pendentes por e-mail agora
+                        </>
+                      )}
+                    </Button>
+                    <span className="text-[11px] text-slate-500">
+                      Respeita o intervalo mínimo de {cobrancaIntervaloDias} dias e registra no
+                      histórico do paciente.
+                    </span>
+                  </div>
+                )}
+              </>
+            )}
           </div>
 
           {/* Lembrete automático de sessão por e-mail (24h antes) */}

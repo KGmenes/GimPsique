@@ -31,6 +31,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { CobrancaGentilPanel } from '@/components/financeiro/CobrancaGentilPanel'
 import { ConfirmPaymentModal } from '@/components/financeiro/ConfirmPaymentModal'
 import { ReceitaSaudeSection } from '@/components/financeiro/ReceitaSaudeSection'
 import { Alert } from '@/components/ui/alert'
@@ -51,6 +52,7 @@ import {
   listarAuditoriaFinanceira,
   registrarAuditoriaFinanceira,
 } from '@/lib/auditoriaFinanceira'
+import { formatShortDayMonthBr } from '@/lib/cobrancaGentil'
 import { neon } from '@/lib/neon'
 import {
   formatWhatsAppBillingMessage,
@@ -929,6 +931,17 @@ export function FinanceiroPage() {
         </Card>
       </div>
 
+      {/* Lista de pagamentos pendentes para cobrar (Cobrança Gentil) */}
+      {!loading && (
+        <CobrancaGentilPanel
+          sessoes={sessoes}
+          pacientesById={pacientesById}
+          psicologo={psicologo}
+          privacyMode={privacyMode}
+          onUpdated={loadFinanceiro}
+        />
+      )}
+
       {/* Gráfico 6 meses */}
       <Card>
         <CardHeader className="border-b border-slate-100 pb-4">
@@ -1086,6 +1099,12 @@ export function FinanceiroPage() {
                           {item.status === 'pago' || item.status === 'parcial'
                             ? 'Antecipado (futura)'
                             : 'Sessão futura'}
+                        </Badge>
+                      )}
+                      {item.source === 'sessao' && item.sessao?.ultima_cobranca_em && (
+                        <Badge tone="amber">
+                          Cobrança enviada em{' '}
+                          {formatShortDayMonthBr(item.sessao.ultima_cobranca_em)}
                         </Badge>
                       )}
                     </div>

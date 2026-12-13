@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Clock, Coins, Receipt, Wallet } from 'lucide-react'
+import { CheckCircle2, Clock, Coins, History, Mail, Receipt, Wallet } from 'lucide-react'
+import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { Button } from '@/components/ui/button'
 import { Badge, Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
+import { formatShortDayMonthBr } from '@/lib/cobrancaGentil'
 import { neon } from '@/lib/neon'
 import { maskCurrency } from '@/lib/privacy'
 import { emitirReciboSessaoComRegistro } from '@/lib/recibos'
@@ -19,7 +21,7 @@ import {
   shouldIncludeSessionInFinanceiro,
 } from '@/lib/sessionBilling'
 import { cn, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
-import type { Paciente, ReciboEmitido, Sessao } from '@/types/database'
+import type { CobrancaLembreteHistorico, Paciente, ReciboEmitido, Sessao } from '@/types/database'
 
 interface FinanceiroPacienteSectionProps {
   paciente: Paciente
@@ -35,15 +37,26 @@ export function FinanceiroPacienteSection({
   const { psicologo } = useAuth()
   const { privacyMode } = usePrivacy()
   const [recibos, setRecibos] = useState<ReciboEmitido[]>([])
+  const [cobrancasHist, setCobrancasHist] = useState<CobrancaLembreteHistorico[]>([])
 
   const loadRecibos = useCallback(async () => {
-    const { data } = await neon
-      .from('recibos_emitidos')
-      .select('*')
-      .eq('paciente_id', paciente.id)
-      .order('emitido_em', { ascending: false })
-    if (Array.isArray(data)) {
-      setRecibos(data as ReciboEmitido[])
+    const [recRes, cobRes] = await Promise.all([
+      neon
+        .from('recibos_emitidos')
+        .select('*')
+        .eq('paciente_id', paciente.id)
+        .order('emitido_em', { ascending: false }),
+      neon
+        .from('cobrancas_lembretes_historico')
+        .select('*')
+        .eq('paciente_id', paciente.id)
+        .order('enviado_em', { ascending: false }),
+    ])
+    if (Array.isArray(recRes.data)) {
+      setRecibos(recRes.data as ReciboEmitido[])
+    }
+    if (Array.isArray(cobRes.data)) {
+      setCobrancasHist(cobRes.data as CobrancaLembreteHistorico[])
     }
   }, [paciente.id])
 
@@ -231,6 +244,11 @@ export function FinanceiroPacienteSection({
                             Convertida em crédito
                           </span>
                         )}
+                        {sessao.ultima_cobranca_em && (
+                          <span className="ml-2 inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                            Cobrança enviada em {formatShortDayMonthBr(sessao.ultima_cobranca_em)}
+                          </span>
+                        )}
                       </p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                         <span className="inline-flex items-center gap-1">
@@ -342,6 +360,56 @@ export function FinanceiroPacienteSection({
           )}
         </CardContent>
       </Card>
+
+      {/* Histórico de cobranças gentis enviadas para este paciente */}
+      {cobrancasHist.length > 0 && (
+        <Card>
+          <CardHeader className="border-b border-slate-100 pb-4">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <History className="h-4.5 w-4.5 text-amber-700" />
+              Histórico de Cobranças Enviadas ({cobrancasHist.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4">
+            <div className="divide-y divide-slate-100">
+              {cobrancasHist.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={entry.canal === 'whatsapp' ? 'emerald' : 'blue'}>
+                      {entry.canal === 'whatsapp' ? (
+                        <>
+                          <WhatsAppLogo variant="color" className="h-3 w-3" />
+                          WhatsApp
+                        </>
+                      ) : (
+                        <>
+                          <Mail className="h-3 w-3" />
+                          E-mail
+                        </>
+                      )}
+                    </Badge>
+                    <span className="font-medium text-slate-700">
+                      Enviada em {formatShortDatePtBr(entry.enviado_em)} às{' '}
+                      {formatTimePtBr(entry.enviado_em)}
+                    </span>
+                  </div>
+                  <span
+                    className={cn(
+                      'font-semibold text-slate-800',
+                      privacyMode && 'text-slate-400 select-none',
+                    )}
+                  >
+                    {maskCurrency(privacyMode, Number(entry.valor))}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }

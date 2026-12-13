@@ -667,3 +667,80 @@ CREATE INDEX IF NOT EXISTS idx_confirmacao_tentativas_token
   ON public.confirmacao_presenca_tentativas (token_hash, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_confirmacao_tentativas_ip
   ON public.confirmacao_presenca_tentativas (ip_hash, created_at DESC);
+
+-- ----------------------------------------------------------------------------
+-- 12. Cobrança Gentil Automática e Assistida (WhatsApp + E-mail)
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.psicologos
+  ADD COLUMN IF NOT EXISTS cobranca_gentil_ativo boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS cobranca_gentil_email_ativo boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS cobranca_gentil_dias_apos_sessao integer NOT NULL DEFAULT 3,
+  ADD COLUMN IF NOT EXISTS cobranca_gentil_intervalo_dias integer NOT NULL DEFAULT 7,
+  ADD COLUMN IF NOT EXISTS mensagem_cobranca_padrao text;
+
+ALTER TABLE public.psicologos DROP CONSTRAINT IF EXISTS psicologos_cobranca_dias_check;
+ALTER TABLE public.psicologos
+  ADD CONSTRAINT psicologos_cobranca_dias_check
+  CHECK (cobranca_gentil_dias_apos_sessao >= 1 AND cobranca_gentil_dias_apos_sessao <= 90);
+
+ALTER TABLE public.psicologos DROP CONSTRAINT IF EXISTS psicologos_cobranca_intervalo_check;
+ALTER TABLE public.psicologos
+  ADD CONSTRAINT psicologos_cobranca_intervalo_check
+  CHECK (cobranca_gentil_intervalo_dias >= 1 AND cobranca_gentil_intervalo_dias <= 90);
+
+ALTER TABLE public.pacientes
+  ADD COLUMN IF NOT EXISTS receber_cobranca_gentil boolean NOT NULL DEFAULT true;
+
+ALTER TABLE public.sessoes
+  ADD COLUMN IF NOT EXISTS ultima_cobranca_em timestamptz,
+  ADD COLUMN IF NOT EXISTS ultima_cobranca_canal text,
+  ADD COLUMN IF NOT EXISTS total_cobrancas_enviadas integer NOT NULL DEFAULT 0;
+
+ALTER TABLE public.sessoes DROP CONSTRAINT IF EXISTS sessoes_ultima_cobranca_canal_check;
+ALTER TABLE public.sessoes
+  ADD CONSTRAINT sessoes_ultima_cobranca_canal_check
+  CHECK (ultima_cobranca_canal IS NULL OR ultima_cobranca_canal IN ('whatsapp', 'email'));
+
+CREATE TABLE IF NOT EXISTS public.cobrancas_lembretes_historico (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id uuid NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  paciente_id uuid NOT NULL REFERENCES public.pacientes(id) ON DELETE CASCADE,
+  sessao_id uuid NOT NULL REFERENCES public.sessoes(id) ON DELETE CASCADE,
+  canal text NOT NULL CHECK (canal IN ('whatsapp', 'email')),
+  valor numeric(10,2) NOT NULL CHECK (valor >= 0),
+  mensagem_resumo text,
+  enviado_em timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.cobrancas_lembretes_historico ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.cobrancas_lembretes_historico FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT ON public.cobrancas_lembretes_historico TO authenticated;
+
+DROP POLICY IF EXISTS cobrancas_lembretes_own_select ON public.cobrancas_lembretes_historico;
+CREATE POLICY cobrancas_lembretes_own_select ON public.cobrancas_lembretes_historico
+  FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = cobrancas_lembretes_historico.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+DROP POLICY IF EXISTS cobrancas_lembretes_own_insert ON public.cobrancas_lembretes_historico;
+CREATE POLICY cobrancas_lembretes_own_insert ON public.cobrancas_lembretes_historico
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = cobrancas_lembretes_historico.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+CREATE INDEX IF NOT EXISTS idx_cobrancas_lembretes_psicologo
+  ON public.cobrancas_lembretes_historico (psicologo_id, enviado_em DESC);
+CREATE INDEX IF NOT EXISTS idx_cobrancas_lembretes_paciente
+  ON public.cobrancas_lembretes_historico (paciente_id, enviado_em DESC);
+CREATE INDEX IF NOT EXISTS idx_cobrancas_lembretes_sessao
+  ON public.cobrancas_lembretes_historico (sessao_id, enviado_em DESC);

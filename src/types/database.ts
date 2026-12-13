@@ -31,6 +31,7 @@ export const SESSAO_STATUS_OPTIONS: { value: SessaoStatus; label: string; shortL
 export type StatusPagamentoSessao = 'pago' | 'parcial' | 'pendente' | 'isento' | 'pacote'
 export type TratamentoCancelamento = 'manter_receita' | 'estorno' | 'credito'
 export type ConfirmacaoPacienteStatus = 'confirmada' | 'remarcacao_solicitada'
+export type CanalCobrancaGentil = 'whatsapp' | 'email'
 
 export interface EvolucaoHistoricoEntry {
   texto: string
@@ -126,6 +127,12 @@ export interface Psicologo {
   agendamento_slug?: string | null
   // Lembrete automático de sessão por e-mail (24h antes)
   lembrete_email_ativo?: boolean
+  // Cobrança gentil automática e assistida
+  cobranca_gentil_ativo?: boolean
+  cobranca_gentil_email_ativo?: boolean
+  cobranca_gentil_dias_apos_sessao?: number | null
+  cobranca_gentil_intervalo_dias?: number | null
+  mensagem_cobranca_padrao?: string | null
   created_at: string
   updated_at: string
 }
@@ -174,6 +181,7 @@ export interface Paciente {
   observacoes: string | null
   origem_agendamento_online?: boolean
   receber_lembrete_email?: boolean
+  receber_cobranca_gentil?: boolean
   created_at: string
   updated_at: string
 }
@@ -210,6 +218,9 @@ export interface Sessao {
   confirmacao_token?: string | null
   confirmacao_paciente_status?: ConfirmacaoPacienteStatus | null
   confirmacao_paciente_em?: string | null
+  ultima_cobranca_em?: string | null
+  ultima_cobranca_canal?: CanalCobrancaGentil | null
+  total_cobrancas_enviadas?: number | null
   created_at: string
   updated_at: string
 }
@@ -242,6 +253,7 @@ export interface TransacaoFinanceira {
   observacoes: string | null
   origem_agendamento_online?: boolean
   receber_lembrete_email?: boolean
+  receber_cobranca_gentil?: boolean
   created_at: string
   updated_at: string
 }
@@ -356,6 +368,17 @@ export const QUALIDADE_SONO_OPTIONS = [
   'Irregular',
   'Insônia / Ruim',
 ] as const
+
+export interface CobrancaLembreteHistorico {
+  id: string
+  psicologo_id: string
+  paciente_id: string
+  sessao_id: string
+  canal: CanalCobrancaGentil
+  valor: number | string
+  mensagem_resumo: string | null
+  enviado_em: string
+}
 
 export interface ReceitaSaudeCompetencia {
   id: string

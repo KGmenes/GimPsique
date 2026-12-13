@@ -31,6 +31,7 @@ import {
 } from 'recharts'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
+import { CobrancaGentilPanel } from '@/components/financeiro/CobrancaGentilPanel'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -779,6 +780,16 @@ export function DashboardPage() {
           </CardContent>
         </Card>
       )}
+
+      {/* Lista de pagamentos pendentes para cobrar (Cobrança Gentil) */}
+      <CobrancaGentilPanel
+        sessoes={sessoes}
+        pacientesById={pacientesById}
+        psicologo={psicologo}
+        privacyMode={privacyMode}
+        onUpdated={() => loadDashboardData(true)}
+        maxItems={5}
+      />
 
       {/* 4 Executive KPI Cards */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
