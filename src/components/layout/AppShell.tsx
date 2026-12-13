@@ -232,14 +232,14 @@ export function AppShell() {
           </NavLink>
         ))}
 
-        {/* Item discreto SeedMKT — Anúncios com selo "Em breve" */}
+        {/* Item discreto SeedMKT — Anúncios com selo "Em breve" (sem cortar em tela estreita) */}
         <div className="pt-3 mt-2 border-t border-slate-100">
           <NavLink
             to="/seedmkt"
             onClick={() => setMobileMenuOpen(false)}
             className={({ isActive }) =>
               cn(
-                'group flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
+                'group flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
                 isActive
                   ? 'bg-gradient-to-r from-blue-800 to-emerald-700 text-white shadow-sm'
                   : 'text-slate-600 hover:bg-emerald-50/70 hover:text-emerald-900',
@@ -248,25 +248,27 @@ export function AppShell() {
           >
             {({ isActive }) => (
               <>
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Sprout
-                    className={cn(
-                      'h-4.5 w-4.5 shrink-0 transition-colors',
-                      isActive ? 'text-emerald-200' : 'text-emerald-600',
-                    )}
-                  />
-                  <span className="truncate">SeedMKT — Anúncios</span>
-                </span>
-                <span
+                <Sprout
                   className={cn(
-                    'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold',
-                    isActive
-                      ? 'bg-white/20 text-white'
-                      : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80',
+                    'mt-0.5 h-4.5 w-4.5 shrink-0 transition-colors',
+                    isActive ? 'text-emerald-200' : 'text-emerald-600',
                   )}
-                >
-                  Em breve
-                </span>
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <span className="block leading-snug whitespace-normal">
+                    SeedMKT — Anúncios
+                  </span>
+                  <span
+                    className={cn(
+                      'inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none',
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80',
+                    )}
+                  >
+                    Em breve
+                  </span>
+                </div>
               </>
             )}
           </NavLink>

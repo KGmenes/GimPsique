@@ -1274,12 +1274,19 @@ export function FinanceiroPage() {
                           )
                         }
 
-                        // Receita avulsa: respeita cobrança gentil ativa e opt-out por paciente + usa a mesma mensagem configurada
+                        // Receita avulsa: respeita cobrança gentil ativa, prazo mínimo de dias após vencimento e opt-out por paciente
                         const gentleCfg = getGentleBillingConfig(psicologo)
                         if (!gentleCfg.ativo || item.paciente.receber_cobranca_gentil === false) {
                           return null
                         }
                         if (item.valor <= 0) return null
+                        const dueMs = new Date(`${item.data}T12:00:00-03:00`).getTime()
+                        const diasAtrasoTx = Number.isFinite(dueMs)
+                          ? Math.floor((Date.now() - dueMs) / (24 * 60 * 60 * 1000))
+                          : -1
+                        if (diasAtrasoTx < gentleCfg.diasAposSessao) {
+                          return null
+                        }
                         const billingUrl = buildWhatsAppUrl(
                           phone,
                           formatGentleBillingMessage({

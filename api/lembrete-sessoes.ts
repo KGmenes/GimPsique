@@ -31,6 +31,7 @@ interface PendingReminderRow {
 }
 
 function resolveAppOrigin(req?: IncomingMessage, envAppUrl?: string): string | null {
+  const envUrl = envAppUrl?.trim().replace(/\/+$/, '') || ''
   if (req) {
     const protoRaw = req.headers['x-forwarded-proto']
     const proto =
@@ -38,22 +39,17 @@ function resolveAppOrigin(req?: IncomingMessage, envAppUrl?: string): string | n
     const hostRaw = req.headers['x-forwarded-host'] ?? req.headers.host
     const host = (Array.isArray(hostRaw) ? hostRaw[0] : hostRaw)?.split(',')[0]?.trim()
     if (host) {
-      const safeProto =
-        host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : proto
-      return `${safeProto}://${host}`
+      const isLocal = host.startsWith('localhost') || host.startsWith('127.0.0.1')
+      const isVercelInternal = host.endsWith('.vercel.app')
+      // Prioriza o domínio atual quando for o domínio próprio ou localhost; em chamadas internas do cron (*.vercel.app), usa APP_URL oficial
+      if (isLocal) return `http://${host}`
+      if (!isVercelInternal) return `${proto}://${host}`
+      if (envUrl) return envUrl
+      return `${proto}://${host}`
     }
   }
-  const prodHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim()
-  if (prodHost) {
-    return prodHost.startsWith('http') ? prodHost.replace(/\/+$/, '') : `https://${prodHost}`
-  }
-  const vercelUrl = process.env.VERCEL_URL?.trim()
-  if (vercelUrl) {
-    return vercelUrl.startsWith('http') ? vercelUrl.replace(/\/+$/, '') : `https://${vercelUrl}`
-  }
-  const envUrl = envAppUrl?.trim()
-  if (envUrl) return envUrl.replace(/\/+$/, '')
-  return null
+  if (envUrl) return envUrl
+  return 'https://www.gimpsique.com.br'
 }
 
 let cachedPool: Pool | null = null

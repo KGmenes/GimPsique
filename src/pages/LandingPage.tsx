@@ -857,7 +857,14 @@ export function LandingPage() {
 
           <div className="flex flex-col gap-2 border-t border-slate-200/80 pt-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
             <p>
-              © {currentYear} {SITE_CONFIG.brandName}. Todos os direitos reservados.
+              © {currentYear} {SITE_CONFIG.brandName} •{' '}
+              <a
+                href={SITE_CONFIG.siteUrl}
+                className="font-medium text-slate-600 hover:text-blue-700 transition-colors"
+              >
+                {SITE_CONFIG.siteDomain}
+              </a>
+              . Todos os direitos reservados.
             </p>
             <p className="inline-flex items-center gap-1.5">
               <Lock className="h-3.5 w-3.5 text-slate-400" />

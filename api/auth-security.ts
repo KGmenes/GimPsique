@@ -16,6 +16,8 @@ const LOGIN_WINDOW_MS = 30 * 60 * 1000 // 30 minutos
 const RESET_WINDOW_MS = 15 * 60 * 1000 // 15 minutos
 
 const ALLOWED_REDIRECT_ORIGINS = [
+  'https://www.gimpsique.com.br',
+  'https://gimpsique.com.br',
   'https://gim-psique.vercel.app',
   'https://gim-psique-cdtychu72-nutri-gimenes.vercel.app',
   'http://127.0.0.1:5173',
@@ -179,11 +181,20 @@ function resolveSafeOrigin(req: VercelLikeRequest): string {
   if (ALLOWED_REDIRECT_ORIGINS.includes(rawOrigin)) {
     return rawOrigin
   }
-  const host = typeof req.headers.host === 'string' ? req.headers.host.trim() : ''
+  const hostRaw = req.headers['x-forwarded-host'] ?? req.headers.host
+  const host = (Array.isArray(hostRaw) ? hostRaw[0] : hostRaw)?.split(',')[0]?.trim() || ''
   if (host === '127.0.0.1:5173' || host === 'localhost:5173') {
     return `http://${host}`
   }
-  return 'https://gim-psique.vercel.app'
+  const candidateHttps = host ? `https://${host}` : ''
+  if (ALLOWED_REDIRECT_ORIGINS.includes(candidateHttps)) {
+    return candidateHttps
+  }
+  const envUrl = process.env.APP_URL?.trim().replace(/\/+$/, '') || ''
+  if (ALLOWED_REDIRECT_ORIGINS.includes(envUrl)) {
+    return envUrl
+  }
+  return 'https://www.gimpsique.com.br'
 }
 
 interface AttemptRow {

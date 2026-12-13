@@ -53,7 +53,7 @@ export function LegalDocumentModal({ doc, onClose }: LegalDocumentModalProps) {
                   1. Objeto e Natureza do Serviço
                 </h4>
                 <p>
-                  O <strong>{SITE_CONFIG.brandName}</strong> é uma plataforma web de apoio à gestão
+                  O <strong>{SITE_CONFIG.brandName}</strong> ({SITE_CONFIG.siteDomain}) é uma plataforma web de apoio à gestão
                   administrativa e clínica para profissionais de psicologia que atuam de forma
                   independente, oferecendo agenda, cadastro de pacientes, registro de evolução em
                   prontuário, anotações privadas separadas, controle financeiro, emissão de recibos
@@ -229,8 +229,9 @@ export function LegalDocumentModal({ doc, onClose }: LegalDocumentModalProps) {
                 <p>
                   Nos termos do art. 18 da LGPD, você pode solicitar confirmação de tratamento,
                   acesso, correção, portabilidade ou eliminação de dados pessoais da sua conta pelo
-                  canal de suporte oficial no WhatsApp ({SITE_CONFIG.supportWhatsAppDisplay}) ou
-                  pelos recursos de exportação e edição disponíveis em Configurações.
+                  canal de suporte oficial no WhatsApp ({SITE_CONFIG.supportWhatsAppDisplay}), pelo
+                  e-mail {SITE_CONFIG.supportEmail} ou pelos recursos de exportação e edição
+                  disponíveis em Configurações ({SITE_CONFIG.siteDomain}).
                 </p>
               </section>
             </>

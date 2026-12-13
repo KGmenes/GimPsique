@@ -163,10 +163,11 @@ export async function executarCriarCheckoutAsaas(params: {
   const chargeType: 'DETACHED' | 'RECURRENT' = hasOneTimeDiscount ? 'DETACHED' : 'RECURRENT'
 
   const resolvedOrigin =
-    appUrl?.trim().replace(/\/+$/, '') ||
     (typeof originHeader === 'string' && /^https?:\/\//i.test(originHeader)
       ? originHeader.replace(/\/+$/, '')
-      : 'https://gim-psique.vercel.app')
+      : '') ||
+    appUrl?.trim().replace(/\/+$/, '') ||
+    'https://www.gimpsique.com.br'
 
   const externalReference = `gimpsique:${psicologo.id}`
   const asaasBaseUrl = getAsaasBaseUrl(asaasEnv)

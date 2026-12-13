@@ -234,7 +234,7 @@ export function SystemPreviewCarousel() {
 
             <div className="hidden sm:flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-1 text-xs font-medium text-slate-500">
               <Lock className="h-3 w-3 text-emerald-600" />
-              <span>app.gimpsique.com.br/{currentSlide.id}</span>
+              <span>www.gimpsique.com.br/{currentSlide.id}</span>
             </div>
 
             <div className="flex items-center gap-1.5">

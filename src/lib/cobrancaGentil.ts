@@ -121,6 +121,9 @@ export function evaluateSessionGentleBilling(params: {
   if (!Number.isFinite(sessionMs) || sessionMs > nowMs) return empty
 
   const msPerDay = 24 * 60 * 60 * 1000
+  const diasAtraso = Math.floor((nowMs - sessionMs) / msPerDay)
+  if (diasAtraso < cfg.diasAposSessao) return empty
+
   let canBillNow = true
   let daysUntilNext = 0
   if (sessao.ultima_cobranca_em) {

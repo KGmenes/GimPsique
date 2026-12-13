@@ -44,7 +44,7 @@ const MINI_NAV: { id: SidebarSection; label: string; icon: typeof LayoutDashboar
 ]
 
 /* ============================================================================
-   Moldura Fiel do Navegador GimPsique (barra curta "gim-psique.vercel.app")
+   Moldura Fiel do Navegador GimPsique (barra curta "www.gimpsique.com.br")
    ============================================================================ */
 export function BrowserStageFrame({
   activeNav,
@@ -111,7 +111,7 @@ export function BrowserStageFrame({
             )}
           >
             <Lock className="h-3 w-3 shrink-0 text-emerald-500" />
-            <span className="font-mono">gim-psique.vercel.app</span>
+            <span className="font-mono">www.gimpsique.com.br</span>
           </div>
 
           <div className="shrink-0">{badge ?? <span className="inline-block w-6" />}</div>

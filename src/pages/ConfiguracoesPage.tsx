@@ -1497,7 +1497,7 @@ export function ConfiguracoesPage() {
             const origin =
               typeof window !== 'undefined' && window.location?.origin
                 ? window.location.origin
-                : 'https://gim-psique.vercel.app'
+                : 'https://www.gimpsique.com.br'
             const publicBookingUrl = normalizedPreviewSlug
               ? `${origin}/agendar/${normalizedPreviewSlug}`
               : ''

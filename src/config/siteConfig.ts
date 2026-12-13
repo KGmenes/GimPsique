@@ -4,6 +4,8 @@
  */
 export const SITE_CONFIG = {
   brandName: 'GimPsique',
+  siteDomain: 'www.gimpsique.com.br',
+  siteUrl: 'https://www.gimpsique.com.br',
   planName: 'Plano único',
   planPriceBrl: 49,
   trialDays: 14,
