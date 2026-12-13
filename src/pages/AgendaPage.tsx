@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
+  CalendarClock,
   CalendarDays,
   CalendarPlus,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -24,6 +26,7 @@ import { usePrivacy } from '@/contexts/PrivacyContext'
 import { registrarAuditoriaFinanceira } from '@/lib/auditoriaFinanceira'
 import { neon } from '@/lib/neon'
 import {
+  buildSessionConfirmUrl,
   formatWhatsAppReminderMessage,
   getAttendanceSchedule,
   isDateTimeWithinAttendanceSchedule,
@@ -349,6 +352,27 @@ export function AgendaPage() {
   }
 
   const today = new Date()
+  const tomorrow = new Date(today)
+  tomorrow.setDate(today.getDate() + 1)
+
+  const rescheduleRequestedSessions = sessoes
+    .filter(
+      (s) =>
+        s.confirmacao_paciente_status === 'remarcacao_solicitada' &&
+        (s.status === 'agendada' ||
+          s.status === 'confirmada' ||
+          s.status === 'aguardando_confirmacao'),
+    )
+    .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
+
+  const tomorrowUnconfirmedSessions = sessoes
+    .filter(
+      (s) =>
+        s.status === 'agendada' &&
+        !s.confirmacao_paciente_status &&
+        isSameDate(new Date(s.data_hora), tomorrow),
+    )
+    .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
 
   return (
     <div className="space-y-6">
@@ -468,6 +492,151 @@ export function AgendaPage() {
         </Alert>
       )}
 
+      {/* Alerta de pacientes que pediram remarcação pelo link de confirmação */}
+      {!loading && rescheduleRequestedSessions.length > 0 && (
+        <Card className="border-rose-200 bg-rose-50/60 shadow-xs">
+          <CardContent className="p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-bold text-rose-950 flex items-center gap-2">
+                <CalendarClock className="h-4 w-4 text-rose-600" />
+                {rescheduleRequestedSessions.length === 1
+                  ? '1 paciente pediu remarcação'
+                  : `${rescheduleRequestedSessions.length} pacientes pediram remarcação`}
+              </p>
+              <span className="text-[11px] text-rose-800/80">
+                O horário original continua reservado até você remarcar ou cancelar
+              </span>
+            </div>
+            <div className="space-y-2">
+              {rescheduleRequestedSessions.map((sessao) => {
+                const pac = pacientesById.get(sessao.paciente_id)
+                const pacName = pac?.nome ?? 'Paciente'
+                const whatsUrl = privacyMode
+                  ? null
+                  : buildWhatsAppUrl(
+                      pac?.whatsapp || pac?.telefone,
+                      `Olá, ${pacName.split(/\s+/)[0] || ''}! Recebi seu pedido de remarcação da sessão de ${formatShortDatePtBr(sessao.data_hora)} às ${formatTimePtBr(sessao.data_hora)}. Qual novo horário fica melhor para você?`,
+                    )
+                return (
+                  <div
+                    key={sessao.id}
+                    className="flex flex-col gap-2 rounded-xl border border-rose-200/80 bg-white px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="text-xs sm:text-sm min-w-0">
+                      <span
+                        className={cn(
+                          'font-bold text-slate-900',
+                          privacyMode && 'text-slate-500 italic select-none',
+                        )}
+                      >
+                        {maskPatientName(privacyMode, pacName)}
+                      </span>
+                      <span className="text-slate-600">
+                        {' '}
+                        • {formatShortDatePtBr(sessao.data_hora)} às{' '}
+                        {formatTimePtBr(sessao.data_hora)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {whatsUrl && (
+                        <a
+                          href={whatsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                        >
+                          <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
+                          Combinar no WhatsApp
+                        </a>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setEditingSessao(sessao)
+                          setModalOpen(true)
+                        }}
+                      >
+                        Remarcar horário
+                      </Button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Aviso das sessões de amanhã ainda sem confirmação de presença */}
+      {!loading && tomorrowUnconfirmedSessions.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50/50 shadow-xs">
+          <CardContent className="p-4 sm:p-5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-bold text-amber-950 flex items-center gap-2">
+                <Clock className="h-4 w-4 text-amber-700" />
+                Amanhã ({formatShortDatePtBr(tomorrow.toISOString())}):{' '}
+                {tomorrowUnconfirmedSessions.length}{' '}
+                {tomorrowUnconfirmedSessions.length === 1
+                  ? 'sessão ainda sem confirmação'
+                  : 'sessões ainda sem confirmação'}
+              </p>
+              <span className="text-[11px] text-amber-900/80">
+                A sessão segue agendada normalmente — envie o link pelo WhatsApp se desejar
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {tomorrowUnconfirmedSessions.map((sessao) => {
+                const pac = pacientesById.get(sessao.paciente_id)
+                const pacName = pac?.nome ?? 'Paciente'
+                const confirmUrl = buildSessionConfirmUrl(sessao.confirmacao_token)
+                const whatsUrl = privacyMode
+                  ? null
+                  : buildWhatsAppUrl(
+                      pac?.whatsapp || pac?.telefone,
+                      formatWhatsAppReminderMessage({
+                        template: psicologo?.mensagem_whatsapp_padrao,
+                        patientName: pacName,
+                        dataHoraIso: sessao.data_hora,
+                        confirmUrl,
+                      }),
+                    )
+                return (
+                  <div
+                    key={sessao.id}
+                    className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-amber-200/90 bg-white px-3 py-1.5 text-xs"
+                  >
+                    <span className="font-bold text-amber-900">
+                      {formatTimePtBr(sessao.data_hora)}
+                    </span>
+                    <span
+                      className={cn(
+                        'font-medium text-slate-800',
+                        privacyMode && 'text-slate-400 italic select-none',
+                      )}
+                    >
+                      {maskPatientName(privacyMode, pacName)}
+                    </span>
+                    {whatsUrl && (
+                      <a
+                        href={whatsUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                      >
+                        <WhatsAppLogo variant="color" className="h-3 w-3" />
+                        Lembrar no WhatsApp
+                      </a>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Grade Semanal / Diária */}
       {loading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-7 animate-pulse">
@@ -582,6 +751,7 @@ export function AgendaPage() {
                         sessao.status === 'agendada' ||
                         sessao.status === 'confirmada' ||
                         sessao.status === 'aguardando_confirmacao'
+                      const confirmUrl = buildSessionConfirmUrl(sessao.confirmacao_token)
                       const whatsUrl =
                         privacyMode || !canSendWhatsappReminder
                           ? null
@@ -591,8 +761,13 @@ export function AgendaPage() {
                                 template: psicologo?.mensagem_whatsapp_padrao,
                                 patientName,
                                 dataHoraIso: sessao.data_hora,
+                                confirmUrl,
                               }),
                             )
+                      const isTomorrowUnconfirmed =
+                        isSameDate(day, tomorrow) &&
+                        sessao.status === 'agendada' &&
+                        !sessao.confirmacao_paciente_status
 
                       return (
                         <div
@@ -631,6 +806,24 @@ export function AgendaPage() {
                                   </span>
                                 )}
                               </div>
+                              {sessao.confirmacao_paciente_status === 'confirmada' && (
+                                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                  <CheckCircle2 className="h-3 w-3 shrink-0" />
+                                  Presença confirmada
+                                </span>
+                              )}
+                              {sessao.confirmacao_paciente_status === 'remarcacao_solicitada' && (
+                                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
+                                  <CalendarClock className="h-3 w-3 shrink-0" />
+                                  Paciente pediu remarcação
+                                </span>
+                              )}
+                              {isTomorrowUnconfirmed && (
+                                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                                  <Clock className="h-3 w-3 shrink-0" />
+                                  Sem confirmação (amanhã)
+                                </span>
+                              )}
                               <p
                                 className={cn(
                                   'mt-1 truncate text-sm font-semibold text-slate-900 hover:text-blue-700',

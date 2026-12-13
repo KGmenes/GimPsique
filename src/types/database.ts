@@ -30,6 +30,7 @@ export const SESSAO_STATUS_OPTIONS: { value: SessaoStatus; label: string; shortL
 
 export type StatusPagamentoSessao = 'pago' | 'parcial' | 'pendente' | 'isento' | 'pacote'
 export type TratamentoCancelamento = 'manter_receita' | 'estorno' | 'credito'
+export type ConfirmacaoPacienteStatus = 'confirmada' | 'remarcacao_solicitada'
 
 export interface EvolucaoHistoricoEntry {
   texto: string
@@ -206,6 +207,9 @@ export interface Sessao {
   origem_agendamento_online?: boolean
   lembrete_email_enviado_em?: string | null
   lembrete_email_para_data_hora?: string | null
+  confirmacao_token?: string | null
+  confirmacao_paciente_status?: ConfirmacaoPacienteStatus | null
+  confirmacao_paciente_em?: string | null
   created_at: string
   updated_at: string
 }

@@ -246,16 +246,33 @@ function getSaoPauloYmd(date: Date): string {
 }
 
 /**
+ * Monta o link único de confirmação de presença com o domínio atual do sistema (sem URL fixa no código).
+ */
+export function buildSessionConfirmUrl(
+  confirmacaoToken: string | null | undefined,
+): string | null {
+  const token = (confirmacaoToken ?? '').trim()
+  if (!token) return null
+  if (typeof window === 'undefined' || !window.location?.origin) return null
+  return `${window.location.origin}/confirmar/${encodeURIComponent(token)}`
+}
+
+/**
  * Formata a mensagem padrão de lembrete/confirmação de WhatsApp substituindo {nome}, {data} e {hora}.
+ * Quando confirmUrl é informado, inclui o link único de confirmação em 1 clique.
  */
 export function formatWhatsAppReminderMessage(params: {
   template?: string | null
   patientName: string
   dataHoraIso?: string | null
+  confirmUrl?: string | null
 }): string {
   const firstName = params.patientName.trim().split(/\s+/)[0] || 'Paciente'
   const customTemplate = (params.template ?? '').trim()
   const rawTemplate = customTemplate || DEFAULT_WHATSAPP_TEMPLATE
+  const confirmSuffix = params.confirmUrl
+    ? `\n\nConfirme sua presença ou peça remarcação em 1 clique:\n${params.confirmUrl}`
+    : ''
 
   if (!params.dataHoraIso) {
     // Quando não há sessão específica (ex.: botão geral no perfil do paciente), usa saudação educada
@@ -285,13 +302,15 @@ export function formatWhatsAppReminderMessage(params: {
           ? `hoje, ${dataStr}`
           : `no dia ${dataStr}`
 
-    return `Olá, ${firstName}! Passando para lembrar da nossa sessão ${whenLabel}, às ${horaStr}. Qualquer imprevisto, me avise por aqui.`
+    return `Olá, ${firstName}! Passando para lembrar da nossa sessão ${whenLabel}, às ${horaStr}. Qualquer imprevisto, me avise por aqui.${confirmSuffix}`
   }
 
-  return rawTemplate
-    .replace(/\{nome\}/gi, firstName)
-    .replace(/\{data\}/gi, dataStr)
-    .replace(/\{hora\}/gi, horaStr)
+  return (
+    rawTemplate
+      .replace(/\{nome\}/gi, firstName)
+      .replace(/\{data\}/gi, dataStr)
+      .replace(/\{hora\}/gi, horaStr) + confirmSuffix
+  )
 }
 
 /**

@@ -14,6 +14,7 @@ import { AgendamentoPublicoPage } from '@/pages/AgendamentoPublicoPage'
 import { AgendaPage } from '@/pages/AgendaPage'
 import { CadastroPage } from '@/pages/CadastroPage'
 import { ConfiguracoesPage } from '@/pages/ConfiguracoesPage'
+import { ConfirmarPresencaPage } from '@/pages/ConfirmarPresencaPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { EsqueciSenhaPage } from '@/pages/EsqueciSenhaPage'
 import { FinanceiroPage } from '@/pages/FinanceiroPage'
@@ -40,6 +41,9 @@ export function App() {
 
             {/* Página pública de agendamento online por psicólogo */}
             <Route path="/agendar/:slug" element={<AgendamentoPublicoPage />} />
+
+            {/* Página pública de confirmação de presença em 1 clique por sessão */}
+            <Route path="/confirmar/:codigo" element={<ConfirmarPresencaPage />} />
 
             <Route element={<PublicOnlyRoute />}>
               <Route path="/login" element={<LoginPage />} />

@@ -30,7 +30,7 @@ import { Input, Label } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
-import { formatWhatsAppReminderMessage } from '@/lib/personalizacao'
+import { buildSessionConfirmUrl, formatWhatsAppReminderMessage } from '@/lib/personalizacao'
 import {
   maskClinicalText,
   maskCurrency,
@@ -301,6 +301,9 @@ export function PacienteDetalhesPage() {
           template: psicologo?.mensagem_whatsapp_padrao,
           patientName: paciente.nome,
           dataHoraIso: nextUpcomingSession?.data_hora ?? null,
+          confirmUrl: nextUpcomingSession
+            ? buildSessionConfirmUrl(nextUpcomingSession.confirmacao_token)
+            : null,
         }),
       )
 

@@ -20,6 +20,10 @@ import {
   executarLembreteSessoesCron,
   executarLembreteSessoesPost,
 } from './api/lembrete-sessoes'
+import {
+  executarConfirmacaoPresencaGet,
+  executarConfirmacaoPresencaPost,
+} from './api/confirmar-presenca'
 
 const MAX_BODY_BYTES = 32 * 1024
 
@@ -455,6 +459,7 @@ function localApiPlugin(
         try {
           if (req.method === 'GET') {
             const result = await executarLembreteSessoesCron({
+              req,
               authHeader: req.headers.authorization,
               cronSecret,
               databaseUrl,
@@ -474,6 +479,7 @@ function localApiPlugin(
             const raw = Buffer.concat(chunks).toString('utf8').trim()
             const body = raw ? (JSON.parse(raw) as unknown) : null
             const result = await executarLembreteSessoesPost({
+              req,
               authHeader: req.headers.authorization,
               body,
               databaseUrl,
@@ -494,6 +500,70 @@ function localApiPlugin(
           res.statusCode = 500
           res.setHeader('Content-Type', 'application/json; charset=utf-8')
           res.end(JSON.stringify({ error: 'Erro interno na API local de lembretes.' }))
+        }
+      })
+
+      server.middlewares.use('/api/confirmar-presenca', async (req, res, next) => {
+        if (req.url && req.url !== '/' && !req.url.startsWith('/?')) {
+          next()
+          return
+        }
+        res.setHeader('Cache-Control', 'no-store, max-age=0')
+        res.setHeader('Pragma', 'no-cache')
+        res.setHeader('X-Content-Type-Options', 'nosniff')
+        if (req.method === 'OPTIONS') {
+          res.statusCode = 204
+          res.end()
+          return
+        }
+        try {
+          if (req.method === 'GET') {
+            const parsedUrl = new URL(req.url ?? '/', 'http://localhost')
+            const codigo = parsedUrl.searchParams.get('codigo') ?? undefined
+            const result = await executarConfirmacaoPresencaGet({
+              req,
+              codigo,
+              databaseUrl,
+            })
+            res.statusCode = result.status
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify(result.payload))
+            return
+          }
+          if (req.method === 'POST') {
+            const chunks: Buffer[] = []
+            let totalBytes = 0
+            for await (const chunk of req) {
+              const buf = typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer)
+              totalBytes += buf.length
+              if (totalBytes > MAX_BODY_BYTES) {
+                res.statusCode = 413
+                res.setHeader('Content-Type', 'application/json; charset=utf-8')
+                res.end(JSON.stringify({ error: 'Conteúdo enviado excede o limite permitido.' }))
+                return
+              }
+              chunks.push(buf)
+            }
+            const raw = Buffer.concat(chunks).toString('utf8').trim()
+            const body = raw ? (JSON.parse(raw) as unknown) : null
+            const result = await executarConfirmacaoPresencaPost({
+              req,
+              body,
+              databaseUrl,
+            })
+            res.statusCode = result.status
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.end(JSON.stringify(result.payload))
+            return
+          }
+          res.statusCode = 405
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Método não permitido. Use GET ou POST.' }))
+        } catch (err) {
+          console.error('[GimPsique dev middleware /api/confirmar-presenca]', err)
+          res.statusCode = 500
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Erro interno na API local de confirmação.' }))
         }
       })
     },

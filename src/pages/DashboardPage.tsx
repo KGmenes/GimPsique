@@ -45,7 +45,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { useThemePreferences } from '@/contexts/ThemeContext'
 import { neon } from '@/lib/neon'
-import { formatWhatsAppReminderMessage } from '@/lib/personalizacao'
+import { buildSessionConfirmUrl, formatWhatsAppReminderMessage } from '@/lib/personalizacao'
 import { maskCurrency, maskInitials, maskPatientName } from '@/lib/privacy'
 import {
   getSessionPendingAmount,
@@ -268,6 +268,17 @@ export function DashboardPage() {
       .filter((s) => s.status === 'aguardando_confirmacao')
       .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
 
+    // Sessões em que o paciente clicou em "Preciso remarcar" no link de confirmação
+    const rescheduleRequestedSessions = sessoes
+      .filter(
+        (s) =>
+          s.confirmacao_paciente_status === 'remarcacao_solicitada' &&
+          (s.status === 'agendada' ||
+            s.status === 'confirmada' ||
+            s.status === 'aguardando_confirmacao'),
+      )
+      .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
+
     // Próxima sessão agendada ou confirmada (mesmo que seja na semana seguinte)
     const nextUpcomingSession =
       sessoes
@@ -406,6 +417,7 @@ export function DashboardPage() {
       weekRescheduled,
       weekCanceled,
       pendingOnlineBookings,
+      rescheduleRequestedSessions,
       weekRangeLabel,
       nextUpcomingSession,
       receivedMonth,
@@ -679,6 +691,95 @@ export function DashboardPage() {
         </Card>
       )}
 
+      {/* Aviso de pacientes que pediram remarcação pelo link de 1 clique */}
+      {metrics.rescheduleRequestedSessions.length > 0 && (
+        <Card className="border-rose-300 bg-rose-50/60 shadow-xs">
+          <CardHeader className="border-b border-rose-200/80 pb-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-base sm:text-lg text-rose-950">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-600 text-white">
+                  <CalendarClock className="h-4 w-4" />
+                </span>
+                Pacientes que pediram remarcação ({metrics.rescheduleRequestedSessions.length})
+              </CardTitle>
+              <Link
+                to="/agenda"
+                className="text-xs font-semibold text-rose-900 hover:underline inline-flex items-center gap-1"
+              >
+                Abrir na agenda
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+            <CardDescription className="text-rose-900/80">
+              O horário original continua reservado até você combinar uma nova data e atualizar na
+              agenda.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-2.5">
+            {metrics.rescheduleRequestedSessions.map((sessao) => {
+              const patient = pacientesById.get(sessao.paciente_id)
+              const patientName = patient?.nome ?? 'Paciente'
+              const whatsUrl = privacyMode
+                ? null
+                : buildWhatsAppUrl(
+                    patient?.whatsapp || patient?.telefone,
+                    `Olá, ${patientName.split(/\s+/)[0] || ''}! Vi que você pediu para remarcar a sessão de ${formatShortDatePtBr(sessao.data_hora)} às ${formatTimePtBr(sessao.data_hora)}. Qual horário fica melhor para você?`,
+                  )
+
+              return (
+                <div
+                  key={sessao.id}
+                  className="flex flex-col gap-3 rounded-2xl border border-rose-200/90 bg-white p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to={`/pacientes/${sessao.paciente_id}`}
+                        className={cn(
+                          'font-display text-sm sm:text-base font-bold text-slate-900 hover:text-blue-700 truncate',
+                          privacyMode && 'text-slate-500 italic select-none',
+                        )}
+                      >
+                        {maskPatientName(privacyMode, patientName)}
+                      </Link>
+                      <Badge tone="rose">Paciente pediu remarcação</Badge>
+                    </div>
+                    <p className="text-xs text-slate-600">
+                      Horário original reservado:{' '}
+                      <strong className="text-slate-800">
+                        {formatShortDatePtBr(sessao.data_hora)} às {formatTimePtBr(sessao.data_hora)}
+                      </strong>
+                      {sessao.confirmacao_paciente_em
+                        ? ` • Pedido em ${formatShortDatePtBr(sessao.confirmacao_paciente_em)} às ${formatTimePtBr(sessao.confirmacao_paciente_em)}`
+                        : ''}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {whatsUrl && (
+                      <a
+                        href={whatsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                      >
+                        <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
+                        Combinar no WhatsApp
+                      </a>
+                    )}
+                    <Link to="/agenda">
+                      <Button size="sm" variant="outline">
+                        Remarcar na Agenda
+                      </Button>
+                    </Link>
+                  </div>
+                </div>
+              )
+            })}
+          </CardContent>
+        </Card>
+      )}
+
       {/* 4 Executive KPI Cards */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card className="transition-shadow hover:shadow-md">
@@ -920,6 +1021,7 @@ export function DashboardPage() {
                     (sessao.status === 'agendada' ||
                       sessao.status === 'confirmada' ||
                       sessao.status === 'aguardando_confirmacao')
+                  const confirmUrl = buildSessionConfirmUrl(sessao.confirmacao_token)
                   const whatsUrl = canWhatsRemind
                     ? buildWhatsAppUrl(
                         patient?.whatsapp || patient?.telefone,
@@ -927,6 +1029,7 @@ export function DashboardPage() {
                           template: psicologo?.mensagem_whatsapp_padrao,
                           patientName,
                           dataHoraIso: sessao.data_hora,
+                          confirmUrl,
                         }),
                       )
                     : null
@@ -959,6 +1062,18 @@ export function DashboardPage() {
                           </Link>
                           <div className="mt-1 flex flex-wrap items-center gap-2">
                             <Badge tone={badgeInfo.tone}>{badgeInfo.label}</Badge>
+                            {sessao.confirmacao_paciente_status === 'confirmada' && (
+                              <Badge tone="emerald">
+                                <CheckCircle2 className="h-3 w-3" />
+                                Presença confirmada
+                              </Badge>
+                            )}
+                            {sessao.confirmacao_paciente_status === 'remarcacao_solicitada' && (
+                              <Badge tone="rose">
+                                <CalendarClock className="h-3 w-3" />
+                                Paciente pediu remarcação
+                              </Badge>
+                            )}
                             <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                               {sessao.modalidade === 'online' ? (
                                 <>

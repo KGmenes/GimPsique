@@ -605,3 +605,65 @@ CREATE TRIGGER trg_sessoes_reset_lembrete_reschedule
   BEFORE UPDATE ON public.sessoes
   FOR EACH ROW
   EXECUTE FUNCTION public.reset_sessao_lembrete_on_reschedule();
+
+-- ----------------------------------------------------------------------------
+-- 11. Confirmação de Presença em 1 Clique (/confirmar/:codigo)
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.sessoes
+  ADD COLUMN IF NOT EXISTS confirmacao_token text DEFAULT encode(gen_random_bytes(24), 'hex'),
+  ADD COLUMN IF NOT EXISTS confirmacao_paciente_status text,
+  ADD COLUMN IF NOT EXISTS confirmacao_paciente_em timestamptz;
+
+UPDATE public.sessoes
+SET confirmacao_token = encode(gen_random_bytes(24), 'hex')
+WHERE confirmacao_token IS NULL;
+
+ALTER TABLE public.sessoes
+  ALTER COLUMN confirmacao_token SET DEFAULT encode(gen_random_bytes(24), 'hex'),
+  ALTER COLUMN confirmacao_token SET NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sessoes_confirmacao_token_unique
+  ON public.sessoes (confirmacao_token);
+
+ALTER TABLE public.sessoes DROP CONSTRAINT IF EXISTS sessoes_confirmacao_paciente_status_check;
+ALTER TABLE public.sessoes
+  ADD CONSTRAINT sessoes_confirmacao_paciente_status_check
+  CHECK (
+    confirmacao_paciente_status IS NULL
+    OR confirmacao_paciente_status IN ('confirmada', 'remarcacao_solicitada')
+  );
+
+CREATE INDEX IF NOT EXISTS idx_sessoes_remarcacao_solicitada
+  ON public.sessoes (psicologo_id, data_hora)
+  WHERE confirmacao_paciente_status = 'remarcacao_solicitada';
+
+CREATE OR REPLACE FUNCTION public.reset_sessao_lembrete_on_reschedule()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.data_hora IS DISTINCT FROM OLD.data_hora THEN
+    NEW.lembrete_email_enviado_em := NULL;
+    NEW.lembrete_email_para_data_hora := NULL;
+    NEW.confirmacao_paciente_status := NULL;
+    NEW.confirmacao_paciente_em := NULL;
+    NEW.confirmacao_token := encode(gen_random_bytes(24), 'hex');
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TABLE IF NOT EXISTS public.confirmacao_presenca_tentativas (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ip_hash text NOT NULL,
+  token_hash text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.confirmacao_presenca_tentativas ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.confirmacao_presenca_tentativas FROM PUBLIC, anonymous, authenticated;
+
+CREATE INDEX IF NOT EXISTS idx_confirmacao_tentativas_token
+  ON public.confirmacao_presenca_tentativas (token_hash, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_confirmacao_tentativas_ip
+  ON public.confirmacao_presenca_tentativas (ip_hash, created_at DESC);

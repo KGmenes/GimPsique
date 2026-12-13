@@ -20,11 +20,38 @@ interface PendingReminderRow {
   data_hora: string | Date
   modalidade: string
   duracao_minutos: number | null
+  confirmacao_token: string | null
   paciente_nome: string
   paciente_email: string | null
   psicologo_nome: string
   psicologo_clinica: string | null
   psicologo_crp: string | null
+}
+
+function resolveAppOrigin(req?: IncomingMessage, envAppUrl?: string): string | null {
+  if (req) {
+    const protoRaw = req.headers['x-forwarded-proto']
+    const proto =
+      (Array.isArray(protoRaw) ? protoRaw[0] : protoRaw)?.split(',')[0]?.trim() || 'https'
+    const hostRaw = req.headers['x-forwarded-host'] ?? req.headers.host
+    const host = (Array.isArray(hostRaw) ? hostRaw[0] : hostRaw)?.split(',')[0]?.trim()
+    if (host) {
+      const safeProto =
+        host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : proto
+      return `${safeProto}://${host}`
+    }
+  }
+  const prodHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim()
+  if (prodHost) {
+    return prodHost.startsWith('http') ? prodHost.replace(/\/+$/, '') : `https://${prodHost}`
+  }
+  const vercelUrl = process.env.VERCEL_URL?.trim()
+  if (vercelUrl) {
+    return vercelUrl.startsWith('http') ? vercelUrl.replace(/\/+$/, '') : `https://${vercelUrl}`
+  }
+  const envUrl = envAppUrl?.trim()
+  if (envUrl) return envUrl.replace(/\/+$/, '')
+  return null
 }
 
 let cachedPool: Pool | null = null
@@ -159,8 +186,9 @@ async function sendReminderViaResend(params: {
   resendApiKey: string
   fromEmail: string
   row: PendingReminderRow
+  confirmUrl: string | null
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { resendApiKey, fromEmail, row } = params
+  const { resendApiKey, fromEmail, row, confirmUrl } = params
   const toEmail = row.paciente_email?.trim().toLowerCase() ?? ''
   if (!isValidEmailAddress(toEmail)) {
     return { ok: false, error: 'E-mail do paciente ausente ou inválido.' }
@@ -186,11 +214,20 @@ async function sendReminderViaResend(params: {
   // E-mail curto, objetivo e profissional — sem nenhum dado clínico (LGPD/CFP)
   const subject = `Lembrete da sua sessão — ${sp.dateBr} às ${sp.timeBr}`
 
-  const text = [
+  const textLines = [
     `Olá, ${firstName}!`,
     '',
     `Passando para lembrar da sua sessão ${whenPhrase} (${sp.weekday}), com ${profName}${clinicExtra}.`,
     `Modalidade: ${modalidadeLabel}.`,
+  ]
+  if (confirmUrl) {
+    textLines.push(
+      '',
+      'Para confirmar sua presença ou solicitar remarcação em 1 clique, acesse:',
+      confirmUrl,
+    )
+  }
+  textLines.push(
     '',
     `Caso aconteça algum imprevisto ou precise remarcar, entre em contato diretamente com ${profName}.`,
     '',
@@ -198,7 +235,21 @@ async function sendReminderViaResend(params: {
     `${profName}${clinicExtra}`,
     '---',
     'Lembrete automático enviado via GimPsique.',
-  ].join('\n')
+  )
+  const text = textLines.join('\n')
+
+  const confirmBlockHtml = confirmUrl
+    ? `
+        <div style="margin: 20px 0; text-align: center;">
+          <a href="${escapeHtml(confirmUrl)}" style="display: inline-block; background: #15803d; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 22px; border-radius: 10px;">
+            Confirmar presença ou remarcar
+          </a>
+          <p style="margin: 10px 0 0; font-size: 11px; color: #64748b; word-break: break-all;">
+            Ou acesse: <a href="${escapeHtml(confirmUrl)}" style="color: #1d4ed8;">${escapeHtml(confirmUrl)}</a>
+          </p>
+        </div>
+      `
+    : ''
 
   const html = `
     <div style="font-family: Arial, Helvetica, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto; line-height: 1.6;">
@@ -214,8 +265,9 @@ async function sendReminderViaResend(params: {
           <p style="margin: 0 0 6px;"><strong>Data e horário:</strong> ${escapeHtml(sp.dateBr)} às ${escapeHtml(sp.timeBr)} (horário de Brasília)</p>
           <p style="margin: 0;"><strong>Modalidade:</strong> ${escapeHtml(modalidadeLabel)}</p>
         </div>
+        ${confirmBlockHtml}
         <p style="font-size: 14px; color: #334155;">
-          Caso aconteça algum imprevisto ou precise remarcar, entre em contato diretamente com ${escapeHtml(profName)}.
+          Caso aconteça algum imprevisto ou precise remarcar, você também pode falar diretamente com ${escapeHtml(profName)}.
         </p>
         <p style="font-size: 12px; color: #64748b; margin-top: 22px; margin-bottom: 0; border-top: 1px solid #f1f5f9; padding-top: 12px;">
           Lembrete automático enviado pelo GimPsique. Este e-mail não contém informações clínicas.
@@ -264,6 +316,7 @@ async function processPendingReminders(params: {
   pool: Pool
   resendApiKey: string
   fromEmail: string
+  appOrigin: string | null
   psicologoIdFilter?: string
   sessaoIdFilter?: string
 }): Promise<{
@@ -272,7 +325,7 @@ async function processPendingReminders(params: {
   falhas: number
   detalhesErro?: string
 }> {
-  const { pool, resendApiKey, fromEmail, psicologoIdFilter, sessaoIdFilter } = params
+  const { pool, resendApiKey, fromEmail, appOrigin, psicologoIdFilter, sessaoIdFilter } = params
   const endWindowIso = getEndOfTomorrowSaoPauloIso()
 
   const values: unknown[] = [endWindowIso]
@@ -299,6 +352,7 @@ async function processPendingReminders(params: {
        s.data_hora,
        s.modalidade,
        s.duracao_minutos,
+       s.confirmacao_token,
        pac.nome AS paciente_nome,
        pac.email AS paciente_email,
        p.nome AS psicologo_nome,
@@ -333,10 +387,21 @@ async function processPendingReminders(params: {
       continue
     }
 
+    let token = row.confirmacao_token?.trim() || ''
+    if (!token) {
+      token = crypto.randomBytes(24).toString('hex')
+      await pool.query(
+        `UPDATE public.sessoes SET confirmacao_token = $1 WHERE id = $2 AND psicologo_id = $3`,
+        [token, row.sessao_id, row.psicologo_id],
+      )
+    }
+    const confirmUrl = appOrigin ? `${appOrigin}/confirmar/${token}` : null
+
     const sendRes = await sendReminderViaResend({
       resendApiKey,
       fromEmail,
       row,
+      confirmUrl,
     })
 
     if (sendRes.ok) {
@@ -363,13 +428,16 @@ async function processPendingReminders(params: {
 }
 
 export async function executarLembreteSessoesCron(params: {
+  req?: IncomingMessage
   authHeader: string | string[] | undefined
   cronSecret: string | undefined
   databaseUrl: string | undefined
   resendApiKey: string | undefined
   reminderEmailFrom: string | undefined
+  appUrl?: string
 }): Promise<{ status: number; payload: Record<string, unknown> }> {
-  const { authHeader, cronSecret, databaseUrl, resendApiKey, reminderEmailFrom } = params
+  const { req, authHeader, cronSecret, databaseUrl, resendApiKey, reminderEmailFrom, appUrl } =
+    params
 
   if (!cronSecret?.trim()) {
     return {
@@ -400,6 +468,7 @@ export async function executarLembreteSessoesCron(params: {
     pool,
     resendApiKey,
     fromEmail: reminderEmailFrom ?? '',
+    appOrigin: resolveAppOrigin(req, appUrl),
   })
 
   return {
@@ -412,14 +481,25 @@ export async function executarLembreteSessoesCron(params: {
 }
 
 export async function executarLembreteSessoesPost(params: {
+  req?: IncomingMessage
   authHeader: string | string[] | undefined
   body: unknown
   databaseUrl: string | undefined
   neonDataApiUrl: string | undefined
   resendApiKey: string | undefined
   reminderEmailFrom: string | undefined
+  appUrl?: string
 }): Promise<{ status: number; payload: Record<string, unknown> }> {
-  const { authHeader, body, databaseUrl, neonDataApiUrl, resendApiKey, reminderEmailFrom } = params
+  const {
+    req,
+    authHeader,
+    body,
+    databaseUrl,
+    neonDataApiUrl,
+    resendApiKey,
+    reminderEmailFrom,
+    appUrl,
+  } = params
 
   if (!databaseUrl?.trim()) {
     return { status: 503, payload: { error: 'Banco de dados não configurado no servidor.' } }
@@ -461,6 +541,7 @@ export async function executarLembreteSessoesPost(params: {
     pool,
     resendApiKey,
     fromEmail: reminderEmailFrom ?? '',
+    appOrigin: resolveAppOrigin(req, appUrl),
     psicologoIdFilter: psicologo.id,
     sessaoIdFilter: sessaoId,
   })
@@ -535,11 +616,13 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
 
   if (req.method === 'GET') {
     const result = await executarLembreteSessoesCron({
+      req,
       authHeader: req.headers.authorization,
       cronSecret: process.env.CRON_SECRET,
       databaseUrl: process.env.DATABASE_URL,
       resendApiKey: process.env.RESEND_API_KEY,
       reminderEmailFrom: reminderFrom,
+      appUrl: process.env.APP_URL,
     })
     sendJson(res, result.status, result.payload)
     return
@@ -559,12 +642,14 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     }
 
     const result = await executarLembreteSessoesPost({
+      req,
       authHeader: req.headers.authorization,
       body,
       databaseUrl: process.env.DATABASE_URL,
       neonDataApiUrl: process.env.VITE_NEON_DATA_API_URL,
       resendApiKey: process.env.RESEND_API_KEY,
       reminderEmailFrom: reminderFrom,
+      appUrl: process.env.APP_URL,
     })
     sendJson(res, result.status, result.payload)
     return

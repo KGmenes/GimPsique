@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
   Activity,
+  CalendarClock,
   CalendarPlus,
   CheckCircle2,
   Clock,
@@ -39,7 +40,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { useThemePreferences } from '@/contexts/ThemeContext'
-import { formatWhatsAppReminderMessage } from '@/lib/personalizacao'
+import { buildSessionConfirmUrl, formatWhatsAppReminderMessage } from '@/lib/personalizacao'
 import { maskClinicalText, maskCurrency } from '@/lib/privacy'
 import { printDeclaracaoComparecimento } from '@/lib/printDocuments'
 import { emitirReciboSessaoComRegistro } from '@/lib/recibos'
@@ -298,6 +299,7 @@ export function SessoesPacienteSection({
                       template: psicologo?.mensagem_whatsapp_padrao,
                       patientName: paciente.nome,
                       dataHoraIso: sessao.data_hora,
+                      confirmUrl: buildSessionConfirmUrl(sessao.confirmacao_token),
                     }),
                   )
                 : null
@@ -314,6 +316,18 @@ export function SessoesPacienteSection({
                             {formatTimePtBr(sessao.data_hora)}
                           </span>
                           <Badge tone={info.tone}>{info.label}</Badge>
+                          {sessao.confirmacao_paciente_status === 'confirmada' && (
+                            <Badge tone="emerald">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Presença confirmada
+                            </Badge>
+                          )}
+                          {sessao.confirmacao_paciente_status === 'remarcacao_solicitada' && (
+                            <Badge tone="rose">
+                              <CalendarClock className="h-3 w-3" />
+                              Paciente pediu remarcação
+                            </Badge>
+                          )}
                           <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                             <Clock className="h-3.5 w-3.5" />
                             {sessao.duracao_minutos} min

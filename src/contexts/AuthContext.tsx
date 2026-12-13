@@ -247,7 +247,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             path === '/cadastro' ||
             path === '/esqueci-senha' ||
             path === '/redefinir-senha' ||
-            path.startsWith('/agendar/')
+            path.startsWith('/agendar/') ||
+            path.startsWith('/confirmar/')
           if (loggedOutFlag && !isPublic) {
             window.location.replace('/login')
           }
