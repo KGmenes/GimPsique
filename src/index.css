@@ -176,11 +176,11 @@
 @keyframes gpAuroraBreathe {
   0%, 100% {
     transform: translate3d(0, 0, 0) scale(1);
-    opacity: 0.42;
+    opacity: 0.55;
   }
   50% {
-    transform: translate3d(0, -10px, 0) scale(1.07);
-    opacity: 0.68;
+    transform: translate3d(0, -14px, 0) scale(1.09);
+    opacity: 0.88;
   }
 }
 
@@ -189,28 +189,28 @@
     transform: translate3d(-45%, 0, 0);
     opacity: 0;
   }
-  18% {
-    opacity: 0.5;
+  16% {
+    opacity: 0.72;
   }
-  82% {
-    opacity: 0.45;
+  84% {
+    opacity: 0.65;
   }
   100% {
-    transform: translate3d(135%, 0, 0);
+    transform: translate3d(140%, 0, 0);
     opacity: 0;
   }
 }
 
 @keyframes gpBeamGlideReverse {
   0% {
-    transform: translate3d(135%, 0, 0);
+    transform: translate3d(140%, 0, 0);
     opacity: 0;
   }
-  20% {
-    opacity: 0.42;
+  16% {
+    opacity: 0.68;
   }
-  80% {
-    opacity: 0.38;
+  84% {
+    opacity: 0.6;
   }
   100% {
     transform: translate3d(-45%, 0, 0);
@@ -218,41 +218,65 @@
   }
 }
 
+@keyframes gpFloatCard {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -11px, 0);
+  }
+}
+
 .gp-aurora-breathe {
-  animation: gpAuroraBreathe 13s ease-in-out infinite;
+  animation: gpAuroraBreathe 11s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
 .gp-aurora-breathe-slow {
-  animation: gpAuroraBreathe 18s ease-in-out 2.5s infinite;
+  animation: gpAuroraBreathe 15s ease-in-out 2s infinite;
   will-change: transform, opacity;
 }
 
 .gp-beam-glide {
-  animation: gpBeamGlide 18s linear infinite;
+  animation: gpBeamGlide 15s linear infinite;
   will-change: transform, opacity;
 }
 
 .gp-beam-glide-slow {
-  animation: gpBeamGlide 24s linear 6s infinite;
+  animation: gpBeamGlide 20s linear 4.5s infinite;
   will-change: transform, opacity;
 }
 
 .gp-beam-glide-reverse {
-  animation: gpBeamGlideReverse 21s linear 3s infinite;
+  animation: gpBeamGlideReverse 17s linear 2s infinite;
   will-change: transform, opacity;
 }
 
+.gp-float-card {
+  animation: gpFloatCard 5.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.gp-float-card-delayed {
+  animation: gpFloatCard 6.2s ease-in-out 1.6s infinite;
+  will-change: transform;
+}
+
 .gp-dot-grid {
-  background-image: radial-gradient(rgba(148, 163, 184, 0.2) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(148, 163, 184, 0.24) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.gp-dot-grid-light {
+  background-image: radial-gradient(rgba(37, 99, 235, 0.16) 1.1px, transparent 1.1px);
   background-size: 28px 28px;
 }
 
 .gp-stage-reveal {
   opacity: 0;
-  transform: translate3d(0, 24px, 0) scale(0.975);
-  transition: opacity 700ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translate3d(0, 32px, 0) scale(0.955);
+  transition: opacity 750ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 750ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform, opacity;
 }
 
@@ -263,6 +287,14 @@
 
 .gp-slide-enter {
   animation: gpFadeUpIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gp-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.gp-no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* ============================================================================
@@ -600,6 +632,8 @@ html[data-gp-app="true"][data-gp-theme="escuro"] .gp-paper-preview * {
   .gp-beam-glide,
   .gp-beam-glide-slow,
   .gp-beam-glide-reverse,
+  .gp-float-card,
+  .gp-float-card-delayed,
   .gp-slide-enter {
     animation: none !important;
   }

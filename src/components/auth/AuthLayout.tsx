@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { FileCheck2, Lock, Sparkles, ShieldCheck } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 
@@ -79,10 +80,12 @@ export function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {
       </aside>
 
       {/* Painel do formulário em branco limpo */}
-      <main className="flex min-h-screen flex-col justify-center px-6 py-10 sm:px-10 lg:col-span-7 xl:col-span-7 bg-slate-50/50 lg:bg-white">
-        <div className="mx-auto w-full max-w-md">
-          <div className="mb-8 flex justify-center lg:justify-start">
-            <GimPsiqueLogo size="lg" />
+      <main className="flex min-h-screen flex-col px-6 py-8 sm:px-10 sm:py-10 lg:col-span-7 xl:col-span-7 bg-slate-50/50 lg:bg-white">
+        <div className="mx-auto my-auto w-full max-w-md">
+          <div className="mb-7 flex justify-center lg:justify-start">
+            <Link to="/" aria-label="Voltar para a página inicial do GimPsique" className="inline-flex shrink-0">
+              <GimPsiqueLogo size="lg" />
+            </Link>
           </div>
 
           <div className="rounded-3xl border border-slate-200/80 bg-white p-7 sm:p-9 shadow-sm lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">

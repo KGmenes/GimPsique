@@ -11,6 +11,11 @@ export const SITE_CONFIG = {
   supportWhatsAppDisplay: '(11) 91711-5620',
   supportWhatsAppMessage: 'Olá! Quero saber mais sobre o GimPsique.',
   supportEmail: 'gimeneskevin@gmail.com',
+  // Redes sociais oficiais: basta preencher a URL quando os perfis forem lançados
+  socialLinks: {
+    instagram: '',
+    facebook: '',
+  },
   // Controle de status de funcionalidades
   featuresStatus: {
     receitaSaudeReady: true,
