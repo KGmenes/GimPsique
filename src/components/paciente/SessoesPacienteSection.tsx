@@ -36,6 +36,7 @@ import {
 } from '@/components/ui/card'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
+import { useThemePreferences } from '@/contexts/ThemeContext'
 import { maskClinicalText, maskCurrency } from '@/lib/privacy'
 import { printDeclaracaoComparecimento } from '@/lib/printDocuments'
 import { emitirReciboSessaoComRegistro } from '@/lib/recibos'
@@ -82,6 +83,10 @@ export function SessoesPacienteSection({
 }: SessoesPacienteSectionProps) {
   const { psicologo } = useAuth()
   const { privacyMode } = usePrivacy()
+  const { palette, isDark } = useThemePreferences()
+  const chartAccent = isDark ? palette.chartStrokeDark : palette.chartStroke
+  const gridStroke = isDark ? '#243249' : '#E2E8F0'
+  const axisTickFill = isDark ? '#94A3B8' : '#475569'
   const [revealedPrivateIds, setRevealedPrivateIds] = useState<Record<string, boolean>>({})
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({})
 
@@ -171,29 +176,31 @@ export function SessoesPacienteSection({
               <div className="h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={chartData} margin={{ top: 12, right: 24, left: -8, bottom: 8 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                    <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
                     <XAxis
                       dataKey="pointKey"
                       tickFormatter={(val: string) => chartLabelByKey.get(val) ?? val}
-                      axisLine={{ stroke: '#CBD5E1' }}
+                      axisLine={{ stroke: gridStroke }}
                       tickLine={false}
                       minTickGap={28}
                       interval="preserveStartEnd"
                       padding={{ left: 24, right: 24 }}
-                      tick={{ fill: '#475569', fontSize: 12 }}
+                      tick={{ fill: axisTickFill, fontSize: 12 }}
                     />
                     <YAxis
                       domain={[1, 10]}
                       ticks={[1, 2, 4, 6, 8, 10]}
-                      axisLine={{ stroke: '#CBD5E1' }}
+                      axisLine={{ stroke: gridStroke }}
                       tickLine={false}
-                      tick={{ fill: '#475569', fontSize: 12 }}
+                      tick={{ fill: axisTickFill, fontSize: 12 }}
                     />
                     <Tooltip
                       contentStyle={{
                         borderRadius: '12px',
-                        border: '1px solid #DBEAFE',
-                        boxShadow: '0 8px 24px -8px rgba(30, 58, 138, 0.16)',
+                        border: `1px solid ${isDark ? '#334155' : palette.softRing}`,
+                        backgroundColor: isDark ? '#0f172a' : '#ffffff',
+                        color: isDark ? '#f1f5f9' : '#0f172a',
+                        boxShadow: '0 8px 24px -8px rgba(15, 23, 42, 0.2)',
                         fontSize: '13px',
                       }}
                       labelFormatter={(_, payload) =>
@@ -212,12 +219,12 @@ export function SessoesPacienteSection({
                       type="linear"
                       dataKey="humor"
                       name="Humor (1–10)"
-                      stroke="#1D4ED8"
+                      stroke={chartAccent}
                       strokeWidth={3}
                       connectNulls
                       isAnimationActive={false}
-                      dot={{ r: 5, fill: '#1D4ED8', stroke: '#FFFFFF', strokeWidth: 2 }}
-                      activeDot={{ r: 7, fill: '#1D4ED8', stroke: '#BFDBFE', strokeWidth: 3 }}
+                      dot={{ r: 5, fill: chartAccent, stroke: isDark ? '#0f172a' : '#FFFFFF', strokeWidth: 2 }}
+                      activeDot={{ r: 7, fill: chartAccent, stroke: palette.softBorder, strokeWidth: 3 }}
                     />
                     <Line
                       type="linear"

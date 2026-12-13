@@ -58,6 +58,7 @@ export type PacienteFormPayload = Omit<
 interface PacienteFormProps {
   initialData?: Partial<Paciente>
   defaultValorSessao?: number | null
+  defaultModalidade?: ModalidadePreferida | null
   draftKey?: string
   submitLabel?: string
   submitting?: boolean
@@ -87,6 +88,7 @@ const tabs: { id: FormTab; label: string; description: string; icon: typeof User
 export function PacienteForm({
   initialData,
   defaultValorSessao,
+  defaultModalidade,
   draftKey,
   submitLabel = 'Salvar Paciente',
   submitting = false,
@@ -168,7 +170,7 @@ export function PacienteForm({
     () =>
       readDraftStr(
         'modalidadePreferida',
-        initialData?.modalidade_preferida ?? 'online',
+        initialData?.modalidade_preferida ?? defaultModalidade ?? 'online',
       ) as ModalidadePreferida,
   )
   const [valorSessao, setValorSessao] = useState<string>(() => {
@@ -376,7 +378,7 @@ export function PacienteForm({
       contatoEmergenciaTelefone: initialData?.contato_emergencia_telefone ?? '',
       contatoEmergenciaParentesco: initialData?.contato_emergencia_parentesco ?? '',
       responsavelLegal: initialData?.responsavel_legal ?? '',
-      modalidadePreferida: initialData?.modalidade_preferida ?? 'online',
+      modalidadePreferida: initialData?.modalidade_preferida ?? defaultModalidade ?? 'online',
       valorSessao:
         initialData?.valor_sessao !== null && initialData?.valor_sessao !== undefined
           ? formatMonetaryInputBr(Number(initialData.valor_sessao))

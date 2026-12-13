@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -11,15 +11,24 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  KeyRound,
   Loader2,
   Mail,
+  MessageCircle,
+  PenTool,
   RefreshCw,
   Save,
   Send,
   ShieldCheck,
   Sparkles,
   Stethoscope,
+  Trash2,
+  Upload,
 } from 'lucide-react'
+import {
+  PersonalizacaoSection,
+  type PersonalizacaoDraftState,
+} from '@/components/configuracoes/PersonalizacaoSection'
 import {
   LegalDocumentModal,
   type LegalDocKind,
@@ -30,35 +39,63 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
+import { useThemePreferences } from '@/contexts/ThemeContext'
+import { processSignatureImageUpload } from '@/lib/imageUpload'
 import { getAuthBearerToken, neon } from '@/lib/neon'
 import {
   exportarBackupCompletoExcel,
   exportarPacientesExcel,
 } from '@/lib/pacientesImportExport'
+import {
+  CHAVE_PIX_TIPO_OPTIONS,
+  DEFAULT_DIAS_ATENDIMENTO,
+  DEFAULT_HORARIO_FIM,
+  DEFAULT_HORARIO_INICIO,
+  DEFAULT_PERSONALIZACAO_RESET,
+  DEFAULT_WHATSAPP_TEMPLATE,
+  DIAS_SEMANA_OPTIONS,
+  formatWhatsAppReminderMessage,
+  normalizeCorPrincipal,
+  normalizeLogoFormato,
+  normalizeModalidadePadrao,
+  normalizeTamanhoFonte,
+  normalizeTelaInicial,
+  normalizeTemaSistema,
+} from '@/lib/personalizacao'
 import { confirmPrivacyDocumentExport } from '@/lib/printDocuments'
 import {
   criarCheckoutAssinaturaAsaas,
   evaluateSubscriptionAccess,
 } from '@/lib/subscriptionAccess'
 import {
+  cn,
   formatCrp,
   formatCurrency,
   formatDateBrInput,
   formatMonetaryInputBr,
   formatPhoneBr,
   formatShortDatePtBr,
+  formatTimeBrInput,
   formatTimePtBr,
   getTodaySaoPauloIso,
   isValidEmail,
   MAX_SESSION_VALUE,
   parseDateBrToIso,
+  parseTimeBr,
   toSaoPauloDateIso,
   validateMonetaryValue,
 } from '@/lib/utils'
 import {
   ABORDAGENS_TERAPEUTICAS,
+  type ChavePixTipo,
+  type CorPrincipal,
+  type LogoFormato,
+  type ModalidadeSessao,
   type Paciente,
   type Sessao,
+  type TamanhoFonte,
+  type TelaInicial,
+  type TemaSistema,
   type TransacaoFinanceira,
 } from '@/types/database'
 
@@ -146,6 +183,8 @@ function resolveExportPeriodRange(
 export function ConfiguracoesPage() {
   const { psicologo, user, refreshProfile } = useAuth()
   const { privacyMode } = usePrivacy()
+  const { setLivePreview } = useThemePreferences()
+  const signatureInputRef = useRef<HTMLInputElement | null>(null)
   const [searchParams] = useSearchParams()
   const returnedFromCheckout = searchParams.get('checkout') === 'enviado'
 
@@ -158,7 +197,29 @@ export function ConfiguracoesPage() {
   const [valorPadrao, setValorPadrao] = useState('')
   const [aplicarValorAosPacientes, setAplicarValorAosPacientes] = useState(true)
   const [duracaoPadrao, setDuracaoPadrao] = useState('50')
+  const [modalidadePadrao, setModalidadePadrao] = useState<ModalidadeSessao>('online')
   const [bioAssinatura, setBioAssinatura] = useState('')
+
+  // Personalização visual & conforto (Partes 1 e 3)
+  const [logoUrl, setLogoUrl] = useState<string | null>(null)
+  const [logoFormato, setLogoFormato] = useState<LogoFormato>('quadrado')
+  const [corPrincipal, setCorPrincipal] = useState<CorPrincipal>('azul')
+  const [tema, setTema] = useState<TemaSistema>('claro')
+  const [fotoUrl, setFotoUrl] = useState<string | null>(null)
+  const [tamanhoFonte, setTamanhoFonte] = useState<TamanhoFonte>('normal')
+  const [telaInicial, setTelaInicial] = useState<TelaInicial>('dashboard')
+  const [resettingPersonalizacao, setResettingPersonalizacao] = useState(false)
+
+  // Identidade profissional nos documentos e cobranças (Parte 4)
+  const [assinaturaUrl, setAssinaturaUrl] = useState<string | null>(null)
+  const [uploadingAssinatura, setUploadingAssinatura] = useState(false)
+  const [assinaturaError, setAssinaturaError] = useState<string | null>(null)
+  const [chavePixTipo, setChavePixTipo] = useState<ChavePixTipo>('aleatoria')
+  const [chavePix, setChavePix] = useState('')
+  const [mensagemWhatsappPadrao, setMensagemWhatsappPadrao] = useState(DEFAULT_WHATSAPP_TEMPLATE)
+  const [diasAtendimento, setDiasAtendimento] = useState<number[]>(DEFAULT_DIAS_ATENDIMENTO)
+  const [horarioInicio, setHorarioInicio] = useState(DEFAULT_HORARIO_INICIO)
+  const [horarioFim, setHorarioFim] = useState(DEFAULT_HORARIO_FIM)
 
   const [saving, setSaving] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -234,7 +295,35 @@ export function ConfiguracoesPage() {
         : '',
     )
     setDuracaoPadrao(String(psicologo.duracao_sessao_padrao ?? 50))
+    setModalidadePadrao(normalizeModalidadePadrao(psicologo.modalidade_sessao_padrao))
     setBioAssinatura(psicologo.bio_assinatura ?? '')
+
+    setLogoUrl(psicologo.logo_url ?? null)
+    setLogoFormato(normalizeLogoFormato(psicologo.logo_formato))
+    setCorPrincipal(normalizeCorPrincipal(psicologo.cor_principal))
+    setTema(normalizeTemaSistema(psicologo.tema))
+    setFotoUrl(psicologo.foto_url ?? null)
+    setTamanhoFonte(normalizeTamanhoFonte(psicologo.tamanho_fonte))
+    setTelaInicial(normalizeTelaInicial(psicologo.tela_inicial))
+
+    setAssinaturaUrl(psicologo.assinatura_url ?? null)
+    setChavePix(psicologo.chave_pix ?? '')
+    setChavePixTipo(
+      (CHAVE_PIX_TIPO_OPTIONS.some((o) => o.value === psicologo.chave_pix_tipo)
+        ? psicologo.chave_pix_tipo
+        : 'aleatoria') as ChavePixTipo,
+    )
+    setMensagemWhatsappPadrao(
+      (psicologo.mensagem_whatsapp_padrao ?? '').trim() || DEFAULT_WHATSAPP_TEMPLATE,
+    )
+    setDiasAtendimento(
+      Array.isArray(psicologo.dias_atendimento) && psicologo.dias_atendimento.length > 0
+        ? psicologo.dias_atendimento
+        : DEFAULT_DIAS_ATENDIMENTO,
+    )
+    setHorarioInicio(psicologo.horario_atendimento_inicio || DEFAULT_HORARIO_INICIO)
+    setHorarioFim(psicologo.horario_atendimento_fim || DEFAULT_HORARIO_FIM)
+
     setBackupEmailAtivo(Boolean(psicologo.backup_email_ativo))
     const savedDest = (psicologo.backup_email_destino ?? '').trim()
     setBackupEmailDestino(savedDest || psicologo.email || '')
@@ -245,6 +334,98 @@ export function ConfiguracoesPage() {
       ),
     )
   }, [psicologo])
+
+  // Aplica prévia ao vivo da cor, tema e tamanho da fonte enquanto edita nas Configurações
+  useEffect(() => {
+    setLivePreview({
+      cor_principal: corPrincipal,
+      tema,
+      tamanho_fonte: tamanhoFonte,
+    })
+  }, [corPrincipal, tema, tamanhoFonte, setLivePreview])
+
+  useEffect(() => {
+    return () => {
+      setLivePreview(null)
+    }
+  }, [setLivePreview])
+
+  function handlePersonalizacaoChange(patch: Partial<PersonalizacaoDraftState>) {
+    if ('logoUrl' in patch) setLogoUrl(patch.logoUrl ?? null)
+    if (patch.logoFormato) setLogoFormato(patch.logoFormato)
+    if (patch.corPrincipal) setCorPrincipal(patch.corPrincipal)
+    if (patch.clinicaNome !== undefined) setClinicaNome(patch.clinicaNome)
+    if (patch.tema) setTema(patch.tema)
+    if ('fotoUrl' in patch) setFotoUrl(patch.fotoUrl ?? null)
+    if (patch.tamanhoFonte) setTamanhoFonte(patch.tamanhoFonte)
+    if (patch.telaInicial) setTelaInicial(patch.telaInicial)
+  }
+
+  async function handleResetPersonalizacao() {
+    if (!psicologo || resettingPersonalizacao) return
+    setResettingPersonalizacao(true)
+    setError(null)
+    setSuccess(null)
+    try {
+      const { error: resetErr } = await neon
+        .from('psicologos')
+        .update(DEFAULT_PERSONALIZACAO_RESET)
+        .eq('id', psicologo.id)
+      if (resetErr) throw new Error(resetErr.message)
+
+      setLogoUrl(null)
+      setLogoFormato('quadrado')
+      setCorPrincipal('azul')
+      setClinicaNome('')
+      setTema('claro')
+      setFotoUrl(null)
+      setTamanhoFonte('normal')
+      setTelaInicial('dashboard')
+      setLivePreview(null)
+      await refreshProfile()
+      setSuccess(
+        'Personalização restaurada para o padrão GimPsique! Cor, tema, letra, logo, foto, nome da clínica e tela inicial voltaram ao padrão.',
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível restaurar o padrão GimPsique agora.',
+      )
+    } finally {
+      setResettingPersonalizacao(false)
+    }
+  }
+
+  async function handleUploadAssinatura(file: File | null | undefined) {
+    if (!file) return
+    setAssinaturaError(null)
+    setUploadingAssinatura(true)
+    try {
+      const dataUrl = await processSignatureImageUpload(file)
+      setAssinaturaUrl(dataUrl)
+    } catch (err) {
+      setAssinaturaError(
+        err instanceof Error ? err.message : 'Não foi possível carregar a imagem da assinatura.',
+      )
+    } finally {
+      setUploadingAssinatura(false)
+      if (signatureInputRef.current) signatureInputRef.current.value = ''
+    }
+  }
+
+  function toggleDiaAtendimento(day: number) {
+    setDiasAtendimento((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b),
+    )
+  }
+
+  function appendWhatsappPlaceholder(token: '{nome}' | '{data}' | '{hora}') {
+    setMensagemWhatsappPadrao((prev) => {
+      const trimmedEnd = prev.trimEnd()
+      return trimmedEnd ? `${trimmedEnd} ${token}` : token
+    })
+  }
 
   async function handleExportarPacientesExcel() {
     if (!psicologo || exportingPacientesXlsx) return
@@ -587,6 +768,26 @@ export function ConfiguracoesPage() {
       return
     }
     const parsedDuracao = parsedDuracaoRaw
+
+    if (diasAtendimento.length === 0) {
+      setError('Selecione pelo menos um dia da semana nos dias de atendimento.')
+      return
+    }
+    const parsedInicio = parseTimeBr(horarioInicio)
+    const parsedFim = parseTimeBr(horarioFim)
+    if (!parsedInicio || !parsedFim) {
+      setError('Informe horários de atendimento válidos no formato HH:MM (ex.: 08:00 e 19:00).')
+      return
+    }
+    const inicioMins = parsedInicio.hour * 60 + parsedInicio.minute
+    const fimMins = parsedFim.hour * 60 + parsedFim.minute
+    if (fimMins <= inicioMins) {
+      setError('O horário final de atendimento precisa ser maior que o horário inicial.')
+      return
+    }
+    const normInicio = `${String(parsedInicio.hour).padStart(2, '0')}:${String(parsedInicio.minute).padStart(2, '0')}`
+    const normFim = `${String(parsedFim.hour).padStart(2, '0')}:${String(parsedFim.minute).padStart(2, '0')}`
+
     const valorAnterior =
       psicologo.valor_sessao_padrao !== null && psicologo.valor_sessao_padrao !== undefined
         ? Number(psicologo.valor_sessao_padrao)
@@ -605,7 +806,22 @@ export function ConfiguracoesPage() {
           cidade_uf: cidadeUf.trim() || null,
           valor_sessao_padrao: valorParaSalvar,
           duracao_sessao_padrao: parsedDuracao,
+          modalidade_sessao_padrao: modalidadePadrao,
           bio_assinatura: bioAssinatura.trim() || null,
+          logo_url: logoUrl,
+          logo_formato: logoFormato,
+          cor_principal: corPrincipal,
+          tema,
+          foto_url: fotoUrl,
+          tamanho_fonte: tamanhoFonte,
+          tela_inicial: telaInicial,
+          assinatura_url: assinaturaUrl,
+          chave_pix: chavePix.trim() || null,
+          chave_pix_tipo: chavePix.trim() ? chavePixTipo : null,
+          mensagem_whatsapp_padrao: mensagemWhatsappPadrao.trim() || null,
+          dias_atendimento: diasAtendimento,
+          horario_atendimento_inicio: normInicio,
+          horario_atendimento_fim: normFim,
         })
         .eq('id', psicologo.id)
 
@@ -624,9 +840,11 @@ export function ConfiguracoesPage() {
           .eq('valor_sessao', valorAnterior)
       }
 
+      setHorarioInicio(normInicio)
+      setHorarioFim(normFim)
       await refreshProfile()
       setSuccess(
-        'Configurações salvas! Seus novos agendamentos, recibos, declarações e prompts da IA já refletirão estes dados.',
+        'Configurações salvas! Sua personalização visual, padrões do consultório, recibos, PDFs e mensagens já refletem estas escolhas.',
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao salvar configurações.')
@@ -863,88 +1081,360 @@ export function ConfiguracoesPage() {
         </CardContent>
       </Card>
 
+      {/* Personalização visual e conforto (Partes 1 e 3) */}
+      <PersonalizacaoSection
+        value={{
+          logoUrl,
+          logoFormato,
+          corPrincipal,
+          clinicaNome,
+          tema,
+          fotoUrl,
+          tamanhoFonte,
+          telaInicial,
+        }}
+        profissionalNome={nome || psicologo?.nome || ''}
+        profissionalCrp={crp}
+        assinaturaUrl={assinaturaUrl}
+        chavePix={chavePix}
+        chavePixTipo={chavePixTipo}
+        disabled={saving}
+        resetting={resettingPersonalizacao}
+        onChange={handlePersonalizacaoChange}
+        onResetToDefault={handleResetPersonalizacao}
+      />
+
       <Card>
         <CardHeader className="border-b border-slate-100 pb-4">
           <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
             <Building2 className="h-5 w-5 text-blue-700" />
-            Consultório e Padrões de Atendimento
+            Meu Consultório — Padrões, Assinatura, Pix e Horários
           </CardTitle>
           <CardDescription>
-            Valores pré-preenchidos ao cadastrar pacientes, agendar sessões e emitir documentos
+            Identidade nos documentos em PDF, cobranças via Pix, mensagem padrão de WhatsApp,
+            padrões de sessão e disponibilidade semanal
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="pt-6 space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="sm:col-span-1">
-              <Label htmlFor="cfg-clinica">Nome do consultório / clínica</Label>
-              <Input
-                id="cfg-clinica"
-                placeholder="Ex.: Clínica GimPsique"
-                value={clinicaNome}
-                onChange={(e) => setClinicaNome(e.target.value)}
-                disabled={saving}
-              />
+        <CardContent className="pt-6 space-y-6">
+          {/* Padrões da sessão */}
+          <div className="space-y-3">
+            <p className="text-sm font-bold text-slate-900">Padrões da sessão</p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <Label htmlFor="cfg-valor">Valor padrão da sessão (R$)</Label>
+                <Input
+                  id="cfg-valor"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="Ex.: 150,00 ou 1.234,56"
+                  value={valorPadrao}
+                  onChange={(e) => setValorPadrao(e.target.value)}
+                  onBlur={() => {
+                    const check = validateMonetaryValue(valorPadrao, MAX_SESSION_VALUE)
+                    if (!check.error && check.value !== null) {
+                      setValorPadrao(formatMonetaryInputBr(check.value))
+                    }
+                  }}
+                  disabled={saving}
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Pré-preenchido ao criar sessão ou paciente (sempre editável).
+                </p>
+              </div>
+
+              <div>
+                <Label htmlFor="cfg-duracao">Duração padrão (minutos)</Label>
+                <Input
+                  id="cfg-duracao"
+                  type="number"
+                  min="15"
+                  max="240"
+                  step="5"
+                  value={duracaoPadrao}
+                  onChange={(e) => setDuracaoPadrao(e.target.value)}
+                  disabled={saving}
+                />
+              </div>
+
+              <div>
+                <Label htmlFor="cfg-modalidade">Modalidade padrão</Label>
+                <Select
+                  id="cfg-modalidade"
+                  value={modalidadePadrao}
+                  onChange={(e) => setModalidadePadrao(e.target.value as ModalidadeSessao)}
+                  disabled={saving}
+                >
+                  <option value="online">Online (Teleconsulta)</option>
+                  <option value="presencial">Presencial (Consultório)</option>
+                </Select>
+              </div>
             </div>
 
+            {psicologo?.valor_sessao_padrao !== null &&
+              psicologo?.valor_sessao_padrao !== undefined &&
+              valorPadrao.trim() !==
+                formatMonetaryInputBr(Number(psicologo.valor_sessao_padrao)) && (
+                <label className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/50 px-3.5 py-2.5 text-xs text-blue-950 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={aplicarValorAosPacientes}
+                    onChange={(e) => setAplicarValorAosPacientes(e.target.checked)}
+                    disabled={saving}
+                    className="mt-0.5 h-4 w-4 rounded border-blue-300 text-blue-700 focus:ring-blue-600"
+                  />
+                  <span>
+                    Aplicar o novo valor padrão também aos pacientes que ainda estavam com o padrão
+                    anterior (R${' '}
+                    {Number(psicologo.valor_sessao_padrao).toFixed(2).replace('.', ',')}). Pacientes
+                    com valor diferenciado não são alterados.
+                  </span>
+                </label>
+              )}
+          </div>
+
+          {/* Dias e horários de atendimento */}
+          <div className="border-t border-slate-100 pt-5 space-y-3">
             <div>
-              <Label htmlFor="cfg-valor">Valor padrão da sessão (R$)</Label>
-              <Input
-                id="cfg-valor"
-                type="text"
-                inputMode="decimal"
-                placeholder="Ex.: 150,00 ou 1.234,56"
-                value={valorPadrao}
-                onChange={(e) => setValorPadrao(e.target.value)}
-                onBlur={() => {
-                  const check = validateMonetaryValue(valorPadrao, MAX_SESSION_VALUE)
-                  if (!check.error && check.value !== null) {
-                    setValorPadrao(formatMonetaryInputBr(check.value))
-                  }
-                }}
-                disabled={saving}
-              />
-              <p className="mt-1 text-[11px] text-slate-500">
-                Preenchido automaticamente ao agendar novas sessões (opcional).
+              <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <Clock className="h-4 w-4 text-blue-700" />
+                Dias e horários de atendimento
+              </p>
+              <p className="text-xs text-slate-500">
+                A agenda destaca quando uma sessão cai fora desta faixa, e o agendamento online
+                oferecerá apenas horários dentro dela.
               </p>
             </div>
 
-            <div>
-              <Label htmlFor="cfg-duracao">Duração padrão (minutos)</Label>
-              <Input
-                id="cfg-duracao"
-                type="number"
-                min="15"
-                max="240"
-                step="5"
-                value={duracaoPadrao}
-                onChange={(e) => setDuracaoPadrao(e.target.value)}
-                disabled={saving}
-              />
+            <div className="flex flex-wrap gap-2">
+              {DIAS_SEMANA_OPTIONS.map((item) => {
+                const active = diasAtendimento.includes(item.day)
+                return (
+                  <button
+                    key={item.day}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => toggleDiaAtendimento(item.day)}
+                    className={cn(
+                      'rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer',
+                      active
+                        ? 'border-blue-600 bg-blue-700 text-white shadow-xs'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                )
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 max-w-sm">
+              <div>
+                <Label htmlFor="cfg-hora-inicio">Início do expediente</Label>
+                <Input
+                  id="cfg-hora-inicio"
+                  placeholder="08:00"
+                  value={horarioInicio}
+                  onChange={(e) => setHorarioInicio(formatTimeBrInput(e.target.value))}
+                  disabled={saving}
+                />
+              </div>
+              <div>
+                <Label htmlFor="cfg-hora-fim">Fim do expediente</Label>
+                <Input
+                  id="cfg-hora-fim"
+                  placeholder="19:00"
+                  value={horarioFim}
+                  onChange={(e) => setHorarioFim(formatTimeBrInput(e.target.value))}
+                  disabled={saving}
+                />
+              </div>
             </div>
           </div>
 
-          {psicologo?.valor_sessao_padrao !== null &&
-            psicologo?.valor_sessao_padrao !== undefined &&
-            valorPadrao.trim() !==
-              formatMonetaryInputBr(Number(psicologo.valor_sessao_padrao)) && (
-              <label className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/50 px-3.5 py-2.5 text-xs text-blue-950 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={aplicarValorAosPacientes}
-                  onChange={(e) => setAplicarValorAosPacientes(e.target.checked)}
-                  disabled={saving}
-                  className="mt-0.5 h-4 w-4 rounded border-blue-300 text-blue-700 focus:ring-blue-600"
-                />
-                <span>
-                  Aplicar o novo valor padrão também aos pacientes que ainda estavam com o padrão
-                  anterior (R$ {Number(psicologo.valor_sessao_padrao).toFixed(2).replace('.', ',')}).
-                  Pacientes com valor diferenciado não são alterados.
-                </span>
-              </label>
+          {/* Assinatura digitalizada */}
+          <div className="border-t border-slate-100 pt-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <PenTool className="h-4 w-4 text-blue-700" />
+                  Assinatura digitalizada para documentos em PDF
+                </p>
+                <p className="text-xs text-slate-500">
+                  Envie uma imagem PNG ou JPG da sua assinatura (fundo transparente ou branco). Ela
+                  aparece acima do seu nome e CRP em recibos, declarações e relatórios.
+                </p>
+              </div>
+              {assinaturaUrl && (
+                <button
+                  type="button"
+                  disabled={saving || uploadingAssinatura}
+                  onClick={() => setAssinaturaUrl(null)}
+                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Remover assinatura
+                </button>
+              )}
+            </div>
+
+            {assinaturaError && (
+              <Alert tone="error" title="Assinatura não aceita">
+                {assinaturaError}
+              </Alert>
             )}
 
-          <div>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+              <div className="gp-paper-preview flex h-24 w-full sm:w-64 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-3">
+                {assinaturaUrl ? (
+                  <img
+                    src={assinaturaUrl}
+                    alt="Assinatura digitalizada"
+                    className="max-h-16 max-w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-xs text-slate-400">Nenhuma assinatura enviada</span>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <input
+                  ref={signatureInputRef}
+                  type="file"
+                  accept=".png,.jpg,.jpeg,image/png,image/jpeg"
+                  className="hidden"
+                  onChange={(e) => void handleUploadAssinatura(e.target.files?.[0])}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={saving || uploadingAssinatura}
+                  onClick={() => signatureInputRef.current?.click()}
+                >
+                  {uploadingAssinatura ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Processando...
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="h-3.5 w-3.5" />
+                      {assinaturaUrl ? 'Trocar assinatura' : 'Enviar assinatura (PNG/JPG)'}
+                    </>
+                  )}
+                </Button>
+                <p className="text-[11px] text-slate-500">
+                  Até 2 MB. Dica: assine em papel branco com caneta escura ou use PNG sem fundo.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Chave Pix do psicólogo */}
+          <div className="border-t border-slate-100 pt-5 space-y-3">
+            <div>
+              <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <KeyRound className="h-4 w-4 text-blue-700" />
+                Chave Pix do psicólogo (para recibos e cobranças)
+              </p>
+              <p className="text-xs text-slate-500">
+                Exibida no recibo/comprovante e na mensagem de cobrança enviada ao paciente. A chave
+                é apenas exibida — o GimPsique nunca movimenta dinheiro nem pede senha de banco.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <Label htmlFor="cfg-pix-tipo">Tipo da chave</Label>
+                <Select
+                  id="cfg-pix-tipo"
+                  value={chavePixTipo}
+                  onChange={(e) => setChavePixTipo(e.target.value as ChavePixTipo)}
+                  disabled={saving}
+                >
+                  {CHAVE_PIX_TIPO_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <Label htmlFor="cfg-pix-chave">Sua chave Pix (opcional)</Label>
+                <Input
+                  id="cfg-pix-chave"
+                  placeholder="Ex.: chave aleatória, e-mail, telefone ou CPF"
+                  value={chavePix}
+                  onChange={(e) => setChavePix(e.target.value)}
+                  disabled={saving}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Mensagem padrão de WhatsApp */}
+          <div className="border-t border-slate-100 pt-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <MessageCircle className="h-4 w-4 text-emerald-600" />
+                  Mensagem padrão de WhatsApp (lembrete / confirmação)
+                </p>
+                <p className="text-xs text-slate-500">
+                  Usada automaticamente nos botões de WhatsApp da Agenda, Dashboard e perfil do
+                  paciente.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setMensagemWhatsappPadrao(DEFAULT_WHATSAPP_TEMPLATE)}
+                className="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
+              >
+                Restaurar texto modelo
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-medium text-slate-500">Inserir variável:</span>
+              {(['{nome}', '{data}', '{hora}'] as const).map((token) => (
+                <button
+                  key={token}
+                  type="button"
+                  disabled={saving}
+                  onClick={() => appendWhatsappPlaceholder(token)}
+                  className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-800 hover:bg-blue-100 cursor-pointer"
+                >
+                  {token}
+                </button>
+              ))}
+            </div>
+
+            <Textarea
+              id="cfg-whatsapp-msg"
+              rows={3}
+              value={mensagemWhatsappPadrao}
+              onChange={(e) => setMensagemWhatsappPadrao(e.target.value)}
+              disabled={saving}
+            />
+
+            <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 px-3.5 py-2.5 text-xs text-emerald-950">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700 mb-1">
+                Exemplo de como sairá no WhatsApp:
+              </p>
+              <p className="leading-relaxed">
+                {formatWhatsAppReminderMessage({
+                  template: mensagemWhatsappPadrao,
+                  patientName: 'Maria Silva',
+                  dataHoraIso: '2026-12-15T14:00:00-03:00',
+                })}
+              </p>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-100 pt-5">
             <Label htmlFor="cfg-bio">Texto de assinatura / rodapé para documentos PDF</Label>
             <Textarea
               id="cfg-bio"

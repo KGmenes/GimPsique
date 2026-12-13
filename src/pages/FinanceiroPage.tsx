@@ -12,6 +12,7 @@ import {
   ExternalLink,
   History,
   Loader2,
+  MessageCircle,
   Plus,
   Receipt,
   RefreshCw,
@@ -44,11 +45,16 @@ import {
 import { Input, Label, Select } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
+import { useThemePreferences } from '@/contexts/ThemeContext'
 import {
   listarAuditoriaFinanceira,
   registrarAuditoriaFinanceira,
 } from '@/lib/auditoriaFinanceira'
 import { neon } from '@/lib/neon'
+import {
+  formatWhatsAppBillingMessage,
+  getClinicDisplayName,
+} from '@/lib/personalizacao'
 import { maskClinicalText, maskCurrency, maskPatientName } from '@/lib/privacy'
 import { emitirReciboSessaoComRegistro } from '@/lib/recibos'
 import {
@@ -63,6 +69,7 @@ import {
   shouldIncludeSessionInFinanceiro,
 } from '@/lib/sessionBilling'
 import {
+  buildWhatsAppUrl,
   cn,
   formatCurrency,
   formatDateBrInput,
@@ -115,6 +122,8 @@ const CATEGORIAS_DESPESA = ['Aluguel / Sublocação', 'Supervisão clínica', 'A
 export function FinanceiroPage() {
   const { psicologo } = useAuth()
   const { privacyMode } = usePrivacy()
+  const { palette, isDark } = useThemePreferences()
+  const chartReceitaFill = isDark ? palette.chartStrokeDark : palette.chartStroke
 
   const now = new Date()
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth())
@@ -867,24 +876,30 @@ export function FinanceiroPage() {
             <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartSeries} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  vertical={false}
+                  stroke={isDark ? '#243249' : '#E2E8F0'}
+                />
                 <XAxis
                   dataKey="mes"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: '#64748B', fontSize: 12 }}
+                  tick={{ fill: isDark ? '#94A3B8' : '#64748B', fontSize: 12 }}
                 />
                 <YAxis
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: '#64748B', fontSize: 12 }}
+                  tick={{ fill: isDark ? '#94A3B8' : '#64748B', fontSize: 12 }}
                   width={76}
                   tickFormatter={(v: number) => `R$ ${v}`}
                 />
                 <Tooltip
                   contentStyle={{
                     borderRadius: '12px',
-                    border: '1px solid #DBEAFE',
+                    border: `1px solid ${isDark ? '#334155' : palette.softRing}`,
+                    backgroundColor: isDark ? '#0f172a' : '#ffffff',
+                    color: isDark ? '#f1f5f9' : '#0f172a',
                     fontSize: '13px',
                   }}
                   formatter={(value, name) => [
@@ -896,8 +911,8 @@ export function FinanceiroPage() {
                   wrapperStyle={{ fontSize: '12px' }}
                   formatter={(val) => (val === 'receitas' ? 'Receitas' : 'Despesas')}
                 />
-                <Bar dataKey="receitas" fill="#1D4ED8" radius={[8, 8, 0, 0]} maxBarSize={36} />
-                <Bar dataKey="despesas" fill="#94A3B8" radius={[8, 8, 0, 0]} maxBarSize={36} />
+                <Bar dataKey="receitas" fill={chartReceitaFill} radius={[8, 8, 0, 0]} maxBarSize={36} />
+                <Bar dataKey="despesas" fill={isDark ? '#64748B' : '#94A3B8'} radius={[8, 8, 0, 0]} maxBarSize={36} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1102,6 +1117,49 @@ export function FinanceiroPage() {
                         {item.status === 'parcial' ? 'Completar' : 'Confirmar'}
                       </Button>
                     )}
+
+                    {!privacyMode &&
+                      item.tipo === 'receita' &&
+                      (item.status === 'pendente' ||
+                        item.status === 'atrasado' ||
+                        item.status === 'parcial') &&
+                      item.paciente &&
+                      (item.paciente.whatsapp || item.paciente.telefone) &&
+                      (() => {
+                        const pendingVal =
+                          item.source === 'sessao' && item.sessao
+                            ? getSessionPendingAmount(item.sessao)
+                            : item.valor
+                        if (pendingVal <= 0) return null
+                        const billingUrl = buildWhatsAppUrl(
+                          item.paciente.whatsapp || item.paciente.telefone,
+                          formatWhatsAppBillingMessage({
+                            patientName: item.paciente.nome,
+                            amount: pendingVal,
+                            dateLabel: isoDateToBr(item.data),
+                            pixKey: psicologo?.chave_pix,
+                            pixType: psicologo?.chave_pix_tipo,
+                            clinicOrProfName: getClinicDisplayName(psicologo),
+                          }),
+                        )
+                        if (!billingUrl) return null
+                        return (
+                          <a
+                            href={billingUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            title={
+                              psicologo?.chave_pix?.trim()
+                                ? 'Enviar cobrança pelo WhatsApp já com sua Chave Pix'
+                                : 'Enviar lembrete de pagamento pelo WhatsApp'
+                            }
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            Cobrar
+                          </a>
+                        )
+                      })()}
 
                     {item.source === 'sessao' &&
                       item.sessao &&

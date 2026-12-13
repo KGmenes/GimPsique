@@ -8,6 +8,7 @@ import {
 import { AppShell } from '@/components/layout/AppShell'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { PrivacyProvider } from '@/contexts/PrivacyContext'
+import { ThemeProvider } from '@/contexts/ThemeContext'
 import { AdminPage } from '@/pages/AdminPage'
 import { AgendaPage } from '@/pages/AgendaPage'
 import { CadastroPage } from '@/pages/CadastroPage'
@@ -26,8 +27,9 @@ export function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <PrivacyProvider>
-          <Routes>
+        <ThemeProvider>
+          <PrivacyProvider>
+            <Routes>
             {/* Raiz "/": página de vendas para visitantes deslogados; Dashboard para quem está logado */}
             <Route element={<RootHomeGate publicElement={<LandingPage />} />}>
               <Route element={<AppShell />}>
@@ -57,8 +59,9 @@ export function App() {
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </PrivacyProvider>
+            </Routes>
+          </PrivacyProvider>
+        </ThemeProvider>
       </AuthProvider>
     </BrowserRouter>
   )

@@ -99,6 +99,7 @@ export function NovoPacientePage() {
         key={draftKey ?? 'no-draft'}
         draftKey={draftKey}
         defaultValorSessao={psicologo?.valor_sessao_padrao}
+        defaultModalidade={psicologo?.modalidade_sessao_padrao}
         submitLabel="Salvar Paciente"
         submitting={submitting}
         error={error}

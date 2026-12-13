@@ -39,7 +39,9 @@ import {
 } from '@/components/ui/card'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
+import { useThemePreferences } from '@/contexts/ThemeContext'
 import { neon } from '@/lib/neon'
+import { formatWhatsAppReminderMessage } from '@/lib/personalizacao'
 import { maskCurrency, maskInitials, maskPatientName } from '@/lib/privacy'
 import {
   getSessionPendingAmount,
@@ -159,6 +161,9 @@ function DashboardSkeleton() {
 export function DashboardPage() {
   const { user, psicologo, loading: authLoading } = useAuth()
   const { privacyMode } = usePrivacy()
+  const { palette, isDark } = useThemePreferences()
+  const chartStroke = isDark ? palette.chartStrokeDark : palette.chartStroke
+  const chartFill = isDark ? palette.chartStrokeDark : palette.chartFill
 
   const [pacientes, setPacientes] = useState<Paciente[]>([])
   const [sessoes, setSessoes] = useState<Sessao[]>([])
@@ -712,7 +717,11 @@ export function DashboardPage() {
                     ? null
                     : buildWhatsAppUrl(
                         patient?.whatsapp || patient?.telefone,
-                        `Olá ${patientName.split(' ')[0]}, passando para confirmar nossa sessão de hoje às ${timeStr}. Qualquer imprevisto, pode me avisar por aqui!`,
+                        formatWhatsAppReminderMessage({
+                          template: psicologo?.mensagem_whatsapp_padrao,
+                          patientName,
+                          dataHoraIso: sessao.data_hora,
+                        }),
                       )
 
                   return (
@@ -916,22 +925,26 @@ export function DashboardPage() {
                 >
                   <defs>
                     <linearGradient id="gpBlueArea" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#2563EB" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="#2563EB" stopOpacity={0.02} />
+                      <stop offset="5%" stopColor={chartFill} stopOpacity={0.28} />
+                      <stop offset="95%" stopColor={chartFill} stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke={isDark ? '#243249' : '#E2E8F0'}
+                  />
                   <XAxis
                     dataKey="mes"
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fill: '#64748B', fontSize: 12 }}
+                    tick={{ fill: isDark ? '#94A3B8' : '#64748B', fontSize: 12 }}
                   />
                   <YAxis
                     allowDecimals={false}
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fill: '#64748B', fontSize: 12 }}
+                    tick={{ fill: isDark ? '#94A3B8' : '#64748B', fontSize: 12 }}
                     width={chartMetric === 'receita' ? 76 : 36}
                     tickFormatter={(val: number) =>
                       chartMetric === 'receita' ? `R$ ${val}` : String(val)
@@ -940,8 +953,10 @@ export function DashboardPage() {
                   <Tooltip
                     contentStyle={{
                       borderRadius: '12px',
-                      border: '1px solid #DBEAFE',
-                      boxShadow: '0 8px 24px -8px rgba(30, 58, 138, 0.16)',
+                      border: `1px solid ${isDark ? '#334155' : palette.softRing}`,
+                      backgroundColor: isDark ? '#0f172a' : '#ffffff',
+                      color: isDark ? '#f1f5f9' : '#0f172a',
+                      boxShadow: '0 8px 24px -8px rgba(15, 23, 42, 0.2)',
                       fontSize: '13px',
                     }}
                     formatter={(value) => {
@@ -954,10 +969,15 @@ export function DashboardPage() {
                   <Area
                     type="monotone"
                     dataKey={chartMetric}
-                    stroke="#1D4ED8"
+                    stroke={chartStroke}
                     strokeWidth={2.5}
                     fill="url(#gpBlueArea)"
-                    activeDot={{ r: 5, fill: '#1D4ED8', stroke: '#FFFFFF', strokeWidth: 2 }}
+                    activeDot={{
+                      r: 5,
+                      fill: chartStroke,
+                      stroke: isDark ? '#0f172a' : '#FFFFFF',
+                      strokeWidth: 2,
+                    }}
                   />
                 </AreaChart>
               </ResponsiveContainer>

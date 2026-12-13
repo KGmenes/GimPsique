@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { getSupportWhatsAppUrl, SITE_CONFIG } from '@/config/siteConfig'
 import { useAuth } from '@/contexts/AuthContext'
+import { getInitialRouteForPsicologo } from '@/lib/personalizacao'
 import {
   criarCheckoutAssinaturaAsaas,
   evaluateSubscriptionAccess,
@@ -254,6 +255,26 @@ export function RootHomeGate({ publicElement }: { publicElement: ReactNode }) {
     )
   }
 
+  // Na primeira entrada da sessão, direciona para a tela inicial configurada (Dashboard, Agenda ou Pacientes)
+  const initialRoute = getInitialRouteForPsicologo(psicologo)
+  const routeKey = `gimpsique:initial_routed:${user.id}`
+  let alreadyRouted = false
+  try {
+    alreadyRouted = window.sessionStorage.getItem(routeKey) === '1'
+  } catch {
+    alreadyRouted = false
+  }
+  if (!alreadyRouted && psicologo) {
+    try {
+      window.sessionStorage.setItem(routeKey, '1')
+    } catch {
+      // ignore storage errors
+    }
+    if (initialRoute !== '/') {
+      return <Navigate to={initialRoute} replace />
+    }
+  }
+
   return <Outlet />
 }
 
@@ -297,10 +318,18 @@ export function AdminRoute() {
 }
 
 export function PublicOnlyRoute() {
-  const { user, loading } = useAuth()
+  const { user, psicologo, loading } = useAuth()
 
   if (loading) return <FullPageLoader />
-  if (user) return <Navigate to="/" replace />
+  if (user) {
+    const initialRoute = getInitialRouteForPsicologo(psicologo)
+    try {
+      window.sessionStorage.setItem(`gimpsique:initial_routed:${user.id}`, '1')
+    } catch {
+      // ignore
+    }
+    return <Navigate to={initialRoute} replace />
+  }
 
   return <Outlet />
 }

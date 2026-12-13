@@ -1,3 +1,8 @@
+import {
+  formatChavePixTipoLabel,
+  getAccentPalette,
+  normalizeLogoFormato,
+} from '@/lib/personalizacao'
 import { getReciboMotivoSessao, getSessionReceivedAmount } from '@/lib/sessionBilling'
 import { formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
 import type {
@@ -39,7 +44,14 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
     return
   }
 
-  const clinicTitle = escapeHtml(psicologo?.clinica_nome || 'GimPsique — Consultório de Psicologia')
+  const palette = getAccentPalette(psicologo?.cor_principal)
+  const logoFormato = normalizeLogoFormato(psicologo?.logo_formato)
+  const hasCustomLogo = Boolean(psicologo?.logo_url?.trim())
+  const clinicTitle = escapeHtml(
+    psicologo?.clinica_nome?.trim() ||
+      psicologo?.nome?.trim() ||
+      'GimPsique — Consultório de Psicologia',
+  )
   const profName = escapeHtml(psicologo?.nome || 'Psicólogo(a) Responsável')
   const crpText = psicologo?.crp ? `CRP ${escapeHtml(psicologo.crp)}` : 'Psicólogo(a)'
   const abordagemText = psicologo?.abordagem ? ` • ${escapeHtml(psicologo.abordagem)}` : ''
@@ -48,8 +60,15 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
   const bioAssinatura = psicologo?.bio_assinatura
     ? `<p class="signature-bio">${escapeHtml(psicologo.bio_assinatura)}</p>`
     : ''
+  const signatureImgHtml = psicologo?.assinatura_url?.trim()
+    ? `<img src="${escapeHtml(psicologo.assinatura_url.trim())}" alt="Assinatura" class="sig-image" />`
+    : ''
 
-  const logoIconUrl = `${window.location.origin}/brand/logo-icon.png`
+  const logoIconUrl = hasCustomLogo
+    ? escapeHtml(psicologo!.logo_url!.trim())
+    : `${window.location.origin}/brand/logo-icon.png`
+  const logoRadius = logoFormato === 'redondo' ? '999px' : '12px'
+  const logoObjectFit = hasCustomLogo ? 'cover' : 'contain'
 
   const todayFormatted = new Intl.DateTimeFormat('pt-BR', {
     day: 'numeric',
@@ -75,14 +94,14 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
       max-width: 760px;
       margin: 0 auto;
       background: #ffffff;
-      border: 1px solid #dbeafe;
+      border: 1px solid ${palette.softRing};
       border-radius: 16px;
       overflow: hidden;
-      box-shadow: 0 12px 32px rgba(30, 58, 138, 0.08);
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
     }
     .top-bar {
       height: 8px;
-      background: linear-gradient(90deg, #1e3a8a, #1d4ed8, #2563eb);
+      background: linear-gradient(90deg, ${palette.primaryDark}, ${palette.primary}, ${palette.primaryLight});
     }
     .header {
       padding: 28px 36px 20px;
@@ -98,22 +117,24 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
       gap: 12px;
     }
     .brand-mark {
-      width: 46px;
-      height: 46px;
-      border-radius: 12px;
+      width: 48px;
+      height: 48px;
+      border-radius: ${logoRadius};
       overflow: hidden;
       flex-shrink: 0;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
     }
     .brand-mark img {
       width: 100%;
       height: 100%;
-      object-fit: contain;
+      object-fit: ${logoObjectFit};
       display: block;
     }
     .clinic-name {
       font-size: 16px;
       font-weight: 700;
-      color: #1e3a8a;
+      color: ${palette.primaryDark};
       margin: 0;
     }
     .prof-meta {
@@ -122,9 +143,9 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
       margin: 4px 0 0;
     }
     .doc-tag {
-      background: #eff6ff;
-      color: #1d4ed8;
-      border: 1px solid #bfdbfe;
+      background: ${palette.softBg};
+      color: ${palette.primary};
+      border: 1px solid ${palette.softBorder};
       font-size: 11px;
       font-weight: 600;
       padding: 5px 12px;
@@ -171,16 +192,16 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
     .amount {
       font-size: 24px;
       font-weight: 800;
-      color: #1d4ed8;
+      color: ${palette.primary};
       margin: 4px 0 0;
     }
     h2 {
       font-size: 14px;
       font-weight: 700;
-      color: #1e3a8a;
+      color: ${palette.primaryDark};
       margin: 22px 0 8px;
       padding-bottom: 5px;
-      border-bottom: 1px solid #dbeafe;
+      border-bottom: 1px solid ${palette.softRing};
       text-transform: uppercase;
       letter-spacing: 0.04em;
     }
@@ -199,8 +220,8 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
     }
     .phase-card {
       background: #ffffff;
-      border: 1px solid #dbeafe;
-      border-left: 4px solid #1d4ed8;
+      border: 1px solid ${palette.softRing};
+      border-left: 4px solid ${palette.primary};
       border-radius: 10px;
       padding: 14px 16px;
       margin: 12px 0;
@@ -208,9 +229,9 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
     }
     .meta-pill {
       display: inline-block;
-      background: #eff6ff;
-      color: #1d4ed8;
-      border: 1px solid #bfdbfe;
+      background: ${palette.softBg};
+      color: ${palette.primary};
+      border: 1px solid ${palette.softBorder};
       border-radius: 999px;
       font-size: 11px;
       font-weight: 600;
@@ -218,8 +239,8 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
       margin-bottom: 10px;
     }
     .reflection-box {
-      border: 1px dashed #93c5fd;
-      background: #f8fbff;
+      border: 1px dashed ${palette.softBorder};
+      background: ${palette.softBg};
       border-radius: 10px;
       padding: 12px 14px;
       margin: 10px 0;
@@ -227,13 +248,20 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
       page-break-inside: avoid;
     }
     .signature-block {
-      margin-top: 52px;
+      margin-top: 48px;
       text-align: center;
     }
     .date-line {
       font-size: 13px;
       color: #475569;
-      margin-bottom: 44px;
+      margin-bottom: 24px;
+    }
+    .sig-image {
+      display: block;
+      max-height: 76px;
+      max-width: 240px;
+      object-fit: contain;
+      margin: 0 auto 6px;
     }
     .sig-line {
       width: 280px;
@@ -275,7 +303,7 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
       gap: 10px;
     }
     .btn {
-      background: #1d4ed8;
+      background: ${palette.primary};
       color: #fff;
       border: none;
       border-radius: 10px;
@@ -284,7 +312,7 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
       font-weight: 600;
       cursor: pointer;
     }
-    .btn:hover { background: #1e40af; }
+    .btn:hover { background: ${palette.primaryHover}; }
     @media print {
       body { padding: 0; background: #fff; }
       .actions { display: none; }
@@ -312,6 +340,7 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
       ${bodyHtml}
       <div class="signature-block">
         <p class="date-line">${cidadeUf}, ${todayFormatted}.</p>
+        ${signatureImgHtml}
         <div class="sig-line"></div>
         <p class="sig-name">${profName}</p>
         <p class="sig-crp">Psicólogo(a) • ${crpText}</p>
@@ -319,7 +348,7 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
       </div>
     </div>
     <div class="footer-note">
-      <span>Documento emitido pelo sistema GimPsique</span>
+      <span>Gerado pelo GimPsique</span>
       <span>Sigilo profissional — Resolução CFP</span>
     </div>
   </div>
@@ -489,6 +518,18 @@ export function printReciboSessao(params: {
         </div>
       </div>
     </div>
+    ${
+      psicologo?.chave_pix?.trim()
+        ? `<div class="box" style="margin-top:12px;">
+            <p class="label">Chave Pix do(a) Profissional (${escapeHtml(
+              formatChavePixTipoLabel(psicologo.chave_pix_tipo),
+            )})</p>
+            <p class="value" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(
+              psicologo.chave_pix.trim(),
+            )}</p>
+          </div>`
+        : ''
+    }
   `
 
   openPrintDocument(

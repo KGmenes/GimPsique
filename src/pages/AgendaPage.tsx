@@ -22,6 +22,12 @@ import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { registrarAuditoriaFinanceira } from '@/lib/auditoriaFinanceira'
 import { neon } from '@/lib/neon'
+import {
+  formatWhatsAppReminderMessage,
+  getAttendanceSchedule,
+  isDateTimeWithinAttendanceSchedule,
+  isDateWithinAttendanceDays,
+} from '@/lib/personalizacao'
 import { maskPatientName } from '@/lib/privacy'
 import {
   getSessionReceivedAmount,
@@ -480,6 +486,7 @@ export function AgendaPage() {
               .format(day)
               .replace('.', '')
             const dayNumber = day.getDate()
+            const isWorkingDay = isDateWithinAttendanceDays(day, psicologo)
 
             return (
               <Card
@@ -487,15 +494,20 @@ export function AgendaPage() {
                 className={cn(
                   'flex flex-col overflow-hidden',
                   isToday && 'border-blue-400 ring-2 ring-blue-100',
+                  !isWorkingDay && !isToday && 'border-dashed border-slate-300/90 opacity-90',
                 )}
               >
                 <div
                   className={cn(
                     'flex items-center justify-between border-b px-3.5 py-2.5',
-                    isToday ? 'bg-blue-700 text-white border-blue-700' : 'bg-slate-50/80 border-slate-100',
+                    isToday
+                      ? 'bg-blue-700 text-white border-blue-700'
+                      : !isWorkingDay
+                        ? 'bg-slate-100/90 border-slate-200/80'
+                        : 'bg-slate-50/80 border-slate-100',
                   )}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <span
                       className={cn(
                         'text-xs font-semibold uppercase',
@@ -512,6 +524,19 @@ export function AgendaPage() {
                     >
                       {dayNumber}
                     </span>
+                    {!isWorkingDay && (
+                      <span
+                        title="Dia fora dos seus dias de atendimento configurados"
+                        className={cn(
+                          'rounded-full px-1.5 py-0.5 text-[9px] font-semibold truncate',
+                          isToday
+                            ? 'bg-white/20 text-white'
+                            : 'bg-amber-100/80 text-amber-800',
+                        )}
+                      >
+                        Fora
+                      </span>
+                    )}
                   </div>
 
                   {pacientes.length > 0 && (
@@ -535,7 +560,7 @@ export function AgendaPage() {
                   {daySessions.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-8 text-center text-xs text-slate-400">
                       <CalendarDays className="h-5 w-5 opacity-40 mb-1" />
-                      Livre
+                      {isWorkingDay ? 'Livre' : 'Fora do expediente'}
                     </div>
                   ) : (
                     daySessions.map((sessao) => {
@@ -543,13 +568,19 @@ export function AgendaPage() {
                       const patientName = patient?.nome ?? 'Paciente'
                       const timeStr = formatTimePtBr(sessao.data_hora)
                       const st = statusStyles[sessao.status]
+                      const scheduleCheck = isDateTimeWithinAttendanceSchedule(
+                        sessao.data_hora,
+                        psicologo,
+                      )
                       const whatsUrl = privacyMode
                         ? null
                         : buildWhatsAppUrl(
                             patient?.whatsapp || patient?.telefone,
-                            `Olá ${patientName.split(' ')[0]}, passando para confirmar nossa sessão no dia ${formatShortDatePtBr(
-                              sessao.data_hora,
-                            )} às ${timeStr}. Qualquer imprevisto, pode me avisar!`,
+                            formatWhatsAppReminderMessage({
+                              template: psicologo?.mensagem_whatsapp_padrao,
+                              patientName,
+                              dataHoraIso: sessao.data_hora,
+                            }),
                           )
 
                       return (
@@ -569,12 +600,20 @@ export function AgendaPage() {
                               }}
                               className="text-left min-w-0 flex-1 cursor-pointer"
                             >
-                              <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900">
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-blue-900">
                                 <Clock className="h-3 w-3 shrink-0" />
                                 <span>{timeStr}</span>
                                 <span className="font-normal text-slate-500">
                                   ({sessao.duracao_minutos}m)
                                 </span>
+                                {!scheduleCheck.inSchedule && (
+                                  <span
+                                    title={`Fora do seu expediente (${getAttendanceSchedule(psicologo).startTime}–${getAttendanceSchedule(psicologo).endTime})`}
+                                    className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800"
+                                  >
+                                    Fora do horário
+                                  </span>
+                                )}
                               </div>
                               <p
                                 className={cn(

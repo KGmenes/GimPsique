@@ -26,6 +26,11 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import {
+  getClinicDisplayName,
+  hasCustomWorkspaceBrand,
+  normalizeLogoFormato,
+} from '@/lib/personalizacao'
+import {
   criarCheckoutAssinaturaAsaas,
   evaluateSubscriptionAccess,
 } from '@/lib/subscriptionAccess'
@@ -101,6 +106,11 @@ export function AppShell() {
 
   const displayName = psicologo?.nome || user?.name || 'Psicólogo(a)'
   const initials = getInitials(displayName)
+  const customBrand = hasCustomWorkspaceBrand(psicologo)
+  const clinicBrandName = getClinicDisplayName(psicologo)
+  const logoFormato = normalizeLogoFormato(psicologo?.logo_formato)
+  const customLogoUrl = psicologo?.logo_url || null
+  const customFotoUrl = psicologo?.foto_url || null
   const pageMeta = getPageMeta(location.pathname)
   const normalizedEmail = (psicologo?.email || user?.email || '').trim().toLowerCase()
   const isSuperAdmin =
@@ -128,14 +138,50 @@ export function AppShell() {
   const sidebarContent = (
     <div className="flex h-full flex-col bg-white border-r border-slate-200/80">
       {/* Brand header */}
-      <div className="flex h-20 items-center justify-between px-5 border-b border-slate-100">
-        <Link to="/" onClick={() => setMobileMenuOpen(false)} className="flex items-center">
-          <GimPsiqueLogo size="md" />
+      <div className="flex h-20 items-center justify-between gap-2 px-5 border-b border-slate-100">
+        <Link
+          to="/"
+          onClick={() => setMobileMenuOpen(false)}
+          className="flex items-center gap-2.5 min-w-0 flex-1"
+        >
+          {customBrand ? (
+            <>
+              {customLogoUrl ? (
+                <img
+                  src={customLogoUrl}
+                  alt={clinicBrandName}
+                  className={cn(
+                    'h-10 w-10 shrink-0 object-cover border border-slate-200 bg-white shadow-xs',
+                    logoFormato === 'redondo' ? 'rounded-full' : 'rounded-xl',
+                  )}
+                />
+              ) : (
+                <div
+                  className={cn(
+                    'flex h-10 w-10 shrink-0 items-center justify-center bg-blue-700 text-xs font-bold text-white shadow-xs',
+                    logoFormato === 'redondo' ? 'rounded-full' : 'rounded-xl',
+                  )}
+                >
+                  {getInitials(clinicBrandName)}
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="font-display text-sm font-bold text-slate-900 truncate leading-tight">
+                  {clinicBrandName}
+                </p>
+                <p className="text-[11px] font-medium text-slate-500 truncate mt-0.5">
+                  por <span className="font-semibold text-blue-700">GimPsique</span>
+                </p>
+              </div>
+            </>
+          ) : (
+            <GimPsiqueLogo size="md" />
+          )}
         </Link>
         <button
           type="button"
           onClick={() => setMobileMenuOpen(false)}
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:hidden cursor-pointer"
+          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:hidden cursor-pointer shrink-0"
           aria-label="Fechar menu"
         >
           <X className="h-5 w-5" />
@@ -253,11 +299,19 @@ export function AppShell() {
       </div>
 
       {/* Psychologist profile footer */}
-      <div className="border-t border-slate-100 p-3.5">
+      <div className="border-t border-slate-100 p-3.5 space-y-2.5">
         <div className="flex items-center gap-3 rounded-xl bg-slate-50/90 p-2.5">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-800 to-blue-600 text-xs font-bold text-white shadow-xs">
-            {initials}
-          </div>
+          {customFotoUrl ? (
+            <img
+              src={customFotoUrl}
+              alt={displayName}
+              className="h-10 w-10 shrink-0 rounded-full object-cover border border-slate-200 shadow-xs"
+            />
+          ) : (
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-800 to-blue-600 text-xs font-bold text-white shadow-xs">
+              {initials}
+            </div>
+          )}
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-slate-900 leading-tight">
               {displayName}
@@ -281,6 +335,19 @@ export function AppShell() {
           >
             <LogOut className="h-4 w-4" />
           </button>
+        </div>
+
+        {/* Marca GimPsique sempre presente e discreta no rodapé do menu */}
+        <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 select-none">
+          <img
+            src="/brand/logo-icon.png"
+            alt=""
+            aria-hidden="true"
+            className="h-3.5 w-3.5 object-contain opacity-80"
+          />
+          <span>
+            <strong className="font-semibold text-slate-500">GimPsique</strong> • Gestão Clínica
+          </span>
         </div>
       </div>
     </div>
@@ -317,7 +384,18 @@ export function AppShell() {
               <Menu className="h-5 w-5" />
             </button>
             <Link to="/" className="lg:hidden shrink-0">
-              <GimPsiqueLogo variant="icon" size="sm" />
+              {customLogoUrl ? (
+                <img
+                  src={customLogoUrl}
+                  alt={clinicBrandName}
+                  className={cn(
+                    'h-8 w-8 object-cover border border-slate-200 bg-white',
+                    logoFormato === 'redondo' ? 'rounded-full' : 'rounded-lg',
+                  )}
+                />
+              ) : (
+                <GimPsiqueLogo variant="icon" size="sm" />
+              )}
             </Link>
             <div className="min-w-0">
               <h1 className="font-display text-sm sm:text-lg font-bold tracking-tight text-slate-900 truncate">

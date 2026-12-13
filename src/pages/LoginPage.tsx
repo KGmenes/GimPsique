@@ -48,6 +48,16 @@ export function LoginPage() {
       return
     }
 
+    try {
+      for (const k of Object.keys(window.sessionStorage)) {
+        if (k.startsWith('gimpsique:initial_routed:')) {
+          window.sessionStorage.removeItem(k)
+        }
+      }
+    } catch {
+      // ignore
+    }
+
     navigate('/', { replace: true })
   }
 

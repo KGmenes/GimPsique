@@ -59,6 +59,13 @@ export interface PermissoesColaborador {
   pode_editar_perfil_suporte: boolean
 }
 
+export type LogoFormato = 'quadrado' | 'redondo'
+export type CorPrincipal = 'azul' | 'verde' | 'roxo' | 'rosa' | 'laranja' | 'cinza'
+export type TemaSistema = 'claro' | 'escuro'
+export type TamanhoFonte = 'pequeno' | 'normal' | 'grande'
+export type TelaInicial = 'dashboard' | 'agenda' | 'pacientes'
+export type ChavePixTipo = 'aleatoria' | 'email' | 'telefone' | 'cpf' | 'cnpj'
+
 export interface Psicologo {
   id: string
   auth_user_id: string
@@ -88,6 +95,24 @@ export interface Psicologo {
   backup_email_ativo?: boolean
   backup_email_destino?: string | null
   ultimo_backup_em?: string | null
+  // Parte 1 — Personalização visual
+  logo_url?: string | null
+  logo_formato?: LogoFormato | null
+  cor_principal?: CorPrincipal | null
+  // Parte 3 — Conforto visual
+  tema?: TemaSistema | null
+  foto_url?: string | null
+  tamanho_fonte?: TamanhoFonte | null
+  tela_inicial?: TelaInicial | null
+  // Parte 4 — Identidade profissional nos documentos e cobranças
+  assinatura_url?: string | null
+  chave_pix?: string | null
+  chave_pix_tipo?: ChavePixTipo | string | null
+  mensagem_whatsapp_padrao?: string | null
+  modalidade_sessao_padrao?: ModalidadeSessao | null
+  dias_atendimento?: number[] | null
+  horario_atendimento_inicio?: string | null
+  horario_atendimento_fim?: string | null
   created_at: string
   updated_at: string
 }

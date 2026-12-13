@@ -30,6 +30,7 @@ import { Input, Label } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
+import { formatWhatsAppReminderMessage } from '@/lib/personalizacao'
 import {
   maskClinicalText,
   maskCurrency,
@@ -274,11 +275,22 @@ export function PacienteDetalhesPage() {
 
   const age = calculateAge(paciente.data_nascimento)
   const statusInfo = statusMeta[paciente.status]
+  const nextUpcomingSession = sessoes
+    .filter(
+      (s) =>
+        (s.status === 'agendada' || s.status === 'confirmada') &&
+        new Date(s.data_hora).getTime() >= Date.now(),
+    )
+    .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())[0]
   const whatsUrl = privacyMode
     ? null
     : buildWhatsAppUrl(
         paciente.whatsapp || paciente.telefone,
-        `Olá ${paciente.nome.split(' ')[0]}, tudo bem?`,
+        formatWhatsAppReminderMessage({
+          template: psicologo?.mensagem_whatsapp_padrao,
+          patientName: paciente.nome,
+          dataHoraIso: nextUpcomingSession?.data_hora ?? null,
+        }),
       )
 
   return (

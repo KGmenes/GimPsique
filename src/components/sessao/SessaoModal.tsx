@@ -27,6 +27,11 @@ import { usePrivacy } from '@/contexts/PrivacyContext'
 import { estruturarEvolucaoIA } from '@/lib/assistenteClinico'
 import { registrarAuditoriaFinanceira } from '@/lib/auditoriaFinanceira'
 import { neon } from '@/lib/neon'
+import {
+  getAttendanceSchedule,
+  isDateTimeWithinAttendanceSchedule,
+  normalizeModalidadePadrao,
+} from '@/lib/personalizacao'
 import { maskPatientName } from '@/lib/privacy'
 import {
   getSessionReceivedAmount,
@@ -312,8 +317,13 @@ export function SessaoModal({
     const initData = formatDatePartFromDate(initialDate)
     const initHora = formatTimePartFromDate(initialDate)
     const initDur = String(psicologo?.duracao_sessao_padrao ?? 50)
+    const defaultOfficeMod = normalizeModalidadePadrao(psicologo?.modalidade_sessao_padrao)
     const initMod: ModalidadeSessao =
-      selectedPatient?.modalidade_preferida === 'presencial' ? 'presencial' : 'online'
+      selectedPatient?.modalidade_preferida === 'presencial'
+        ? 'presencial'
+        : selectedPatient?.modalidade_preferida === 'online'
+          ? 'online'
+          : defaultOfficeMod
     const defaultPrice =
       selectedPatient?.valor_sessao ?? psicologo?.valor_sessao_padrao ?? null
     const initValor =
@@ -482,6 +492,8 @@ export function SessaoModal({
         setModalidade('presencial')
       } else if (found.modalidade_preferida === 'online') {
         setModalidade('online')
+      } else {
+        setModalidade(normalizeModalidadePadrao(psicologo?.modalidade_sessao_padrao))
       }
     }
   }
@@ -1771,6 +1783,21 @@ export function SessaoModal({
                   />
                 </div>
               </div>
+
+              {(() => {
+                const candidate = buildLocalDateFromParts(dataText, horaText)
+                if (!candidate) return null
+                const check = isDateTimeWithinAttendanceSchedule(candidate, psicologo)
+                if (check.inSchedule) return null
+                const sched = getAttendanceSchedule(psicologo)
+                return (
+                  <p className="sm:col-span-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+                    <strong>Atenção:</strong> este horário está fora do seu expediente configurado (
+                    {sched.startTime} às {sched.endTime}). Você pode agendar normalmente se for um
+                    encaixe.
+                  </p>
+                )
+              })()}
 
               <div>
                 <Label htmlFor="ses-duracao">Duração (minutos)</Label>
