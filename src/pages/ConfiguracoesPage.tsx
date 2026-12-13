@@ -898,7 +898,7 @@ export function ConfiguracoesPage() {
 
       {/* Estado da Conta e Assinatura Asaas */}
       {subscriptionAccess.state !== 'owner_or_staff' && (
-        <Card className="border-blue-200/80 bg-gradient-to-br from-white via-white to-blue-50/40">
+        <Card className="border-blue-200/80 bg-white">
           <CardHeader className="border-b border-slate-100 pb-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -987,7 +987,7 @@ export function ConfiguracoesPage() {
             </div>
 
             {subscriptionAccess.discountPercent > 0 && (
-              <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/75 px-4 py-3 text-xs text-emerald-950">
+              <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-950">
                 <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
                 <span>
                   <strong>Desconto ativo na sua próxima fatura:</strong>{' '}

@@ -379,8 +379,18 @@ html[data-gp-app="true"][data-gp-theme="escuro"] .text-blue-950 {
   color: var(--gp-dark-accent-text) !important;
 }
 
+/* Gradientes claros (ex.: cartões com fundo branco/azul claro) no tema escuro */
+html[data-gp-app="true"][data-gp-theme="escuro"] .from-white,
+html[data-gp-app="true"][data-gp-theme="escuro"] .from-blue-50,
+html[data-gp-app="true"][data-gp-theme="escuro"] .from-blue-50\/70,
+html[data-gp-app="true"][data-gp-theme="escuro"] .from-blue-50\/80 {
+  background-image: none !important;
+  background-color: #111a2e !important;
+}
+
 /* Alertas e badges semânticos no tema escuro */
 html[data-gp-app="true"][data-gp-theme="escuro"] .bg-emerald-50,
+html[data-gp-app="true"][data-gp-theme="escuro"] .bg-emerald-50\/75,
 html[data-gp-app="true"][data-gp-theme="escuro"] .bg-emerald-50\/70,
 html[data-gp-app="true"][data-gp-theme="escuro"] .bg-emerald-50\/60,
 html[data-gp-app="true"][data-gp-theme="escuro"] .bg-emerald-50\/40,

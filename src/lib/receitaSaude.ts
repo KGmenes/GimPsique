@@ -4,6 +4,7 @@ import {
 } from '@/lib/sessionBilling'
 import {
   formatCpf,
+  getTodaySaoPauloIso,
   isoDateToBr,
   isValidCpf,
   toSaoPauloDateIso,
@@ -40,13 +41,23 @@ export interface ReceitaSaudeItemSemCpf {
   valor: number
 }
 
+export interface ReceitaSaudeItemFuturo {
+  sessaoId: string
+  pacienteId: string
+  pacienteNome: string
+  dataPagamentoIso: string
+  valor: number
+}
+
 export interface ReceitaSaudeResumoMes {
   ano: number
   mes: number // 1..12
   aptos: ReceitaSaudeItemApto[]
   semCpf: ReceitaSaudeItemSemCpf[]
+  futuros: ReceitaSaudeItemFuturo[]
   totalValorAptos: number
   totalValorSemCpf: number
+  totalValorFuturos: number
   quantidadeArquivos: number
 }
 
@@ -102,8 +113,10 @@ export function buildReceitaSaudeResumoMes(
   mes1Based: number,
 ): ReceitaSaudeResumoMes {
   const targetPrefix = `${ano}-${String(mes1Based).padStart(2, '0')}`
+  const todayIso = getTodaySaoPauloIso()
   const aptos: ReceitaSaudeItemApto[] = []
   const semCpf: ReceitaSaudeItemSemCpf[] = []
+  const futuros: ReceitaSaudeItemFuturo[] = []
 
   for (const s of sessoes) {
     // Regra obrigatória: apenas sessões efetivamente pagas e recebidas
@@ -118,6 +131,19 @@ export function buildReceitaSaudeResumoMes(
 
     const paciente = pacientesById.get(s.paciente_id)
     const pacienteNome = paciente?.nome ?? 'Paciente'
+
+    // Recibo oficial não pode ter data futura: separa antes de entrar no arquivo ou na lista de pendência de CPF
+    if (dataPagamentoIso > todayIso) {
+      futuros.push({
+        sessaoId: s.id,
+        pacienteId: s.paciente_id,
+        pacienteNome,
+        dataPagamentoIso,
+        valor,
+      })
+      continue
+    }
+
     const rawCpf = (paciente?.cpf ?? '').trim()
     const cpfDigits = rawCpf.replace(/\D/g, '')
 
@@ -167,11 +193,14 @@ export function buildReceitaSaudeResumoMes(
 
   aptos.sort((a, b) => a.dataPagamentoIso.localeCompare(b.dataPagamentoIso))
   semCpf.sort((a, b) => a.dataPagamentoIso.localeCompare(b.dataPagamentoIso))
+  futuros.sort((a, b) => a.dataPagamentoIso.localeCompare(b.dataPagamentoIso))
 
   const totalValorAptos =
     Math.round(aptos.reduce((acc, item) => acc + item.valor, 0) * 100) / 100
   const totalValorSemCpf =
     Math.round(semCpf.reduce((acc, item) => acc + item.valor, 0) * 100) / 100
+  const totalValorFuturos =
+    Math.round(futuros.reduce((acc, item) => acc + item.valor, 0) * 100) / 100
   const quantidadeArquivos =
     aptos.length === 0 ? 0 : Math.ceil(aptos.length / RECEITA_SAUDE_MAX_ROWS_PER_FILE)
 
@@ -180,8 +209,10 @@ export function buildReceitaSaudeResumoMes(
     mes: mes1Based,
     aptos,
     semCpf,
+    futuros,
     totalValorAptos,
     totalValorSemCpf,
+    totalValorFuturos,
     quantidadeArquivos,
   }
 }
@@ -285,6 +316,7 @@ export function getPendingReceitaSaudeMonths(
     competencias.filter((c) => c.emitido).map((c) => `${c.ano}-${String(c.mes).padStart(2, '0')}`),
   )
 
+  const todayIso = getTodaySaoPauloIso()
   const bucket = new Map<string, ReceitaSaudeMesPendente>()
 
   for (const s of sessoes) {
@@ -294,6 +326,7 @@ export function getPendingReceitaSaudeMonths(
     if (valor <= 0) continue
 
     const payIso = getSessaoPaymentDateIso(s)
+    if (payIso > todayIso) continue
     const key = payIso.slice(0, 7) // YYYY-MM
     if (emittedSet.has(key)) continue
 

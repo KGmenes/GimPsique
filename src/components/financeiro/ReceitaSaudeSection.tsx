@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
+  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -477,6 +478,47 @@ export function ReceitaSaudeSection({
         </Card>
       )}
 
+      {/* Aviso separado: Pagamentos com data futura (fora do arquivo até a data chegar) */}
+      {!loading && resumo.futuros.length > 0 && (
+        <Card className="border-sky-200 bg-sky-50/50">
+          <CardHeader className="border-b border-sky-200/80 pb-3.5">
+            <CardTitle className="flex items-center gap-2 text-sm sm:text-base text-slate-900">
+              <CalendarClock className="h-5 w-5 text-blue-700 shrink-0" />
+              Estes pagamentos têm data futura e entrarão quando a data chegar (
+              {resumo.futuros.length})
+            </CardTitle>
+            <CardDescription>
+              Recibos oficiais do Receita Saúde não podem ter data futura. Estes pagamentos (
+              {maskCurrency(privacyMode, resumo.totalValorFuturos)}) ficam de fora por enquanto sem
+              impedir a geração do arquivo dos demais.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="divide-y divide-slate-200/70">
+              {resumo.futuros.map((item) => (
+                <div
+                  key={item.sessaoId}
+                  className="flex flex-col gap-1 px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <p
+                    className={cn(
+                      'text-sm font-semibold text-slate-900 truncate',
+                      privacyMode && 'text-slate-500 italic select-none',
+                    )}
+                  >
+                    {maskPatientName(privacyMode, item.pacienteNome)}
+                  </p>
+                  <p className="text-xs text-slate-600 whitespace-nowrap">
+                    Data do pagamento: <strong>{isoDateToBr(item.dataPagamentoIso)}</strong> •{' '}
+                    <strong>{maskCurrency(privacyMode, item.valor)}</strong>
+                  </p>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Lista de pagamentos prontos para o arquivo CSV */}
       <Card>
         <CardHeader className="border-b border-slate-100 pb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -486,8 +528,8 @@ export function ReceitaSaudeSection({
               Pagamentos recebidos prontos para o Receita Saúde — {mesNome}/{selectedYear}
             </CardTitle>
             <CardDescription>
-              Somente sessões efetivamente pagas (status Pago) com data de recebimento em {mesNome}/
-              {selectedYear} e CPF válido
+              Somente sessões efetivamente pagas (status Pago) com data de recebimento até hoje em{' '}
+              {mesNome}/{selectedYear} e CPF válido
             </CardDescription>
           </div>
           {!loading && (
