@@ -16,6 +16,8 @@ export function WhatsAppLogo({
   if (variant === 'color') {
     return (
       <svg
+        width="20"
+        height="20"
         viewBox="0 0 32 32"
         fill="none"
         aria-hidden="true"
@@ -35,6 +37,8 @@ export function WhatsAppLogo({
 
   return (
     <svg
+      width="20"
+      height="20"
       viewBox="0 0 32 32"
       fill="currentColor"
       aria-hidden="true"

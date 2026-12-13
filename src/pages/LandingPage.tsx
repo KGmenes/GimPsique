@@ -179,6 +179,61 @@ function OnceCounter({ target }: { target: number }) {
   return <span ref={ref}>{val}</span>
 }
 
+function SceneAmbientLight({
+  tint = 'blue',
+  reverse = false,
+}: {
+  tint?: 'blue' | 'emerald' | 'violet'
+  reverse?: boolean
+}) {
+  const beamColor =
+    tint === 'emerald'
+      ? 'via-emerald-500/45'
+      : tint === 'violet'
+        ? 'via-violet-500/45'
+        : 'via-blue-500/45'
+  const auroraColor =
+    tint === 'emerald'
+      ? 'from-emerald-200/40 via-sky-200/30 to-transparent'
+      : tint === 'violet'
+        ? 'from-violet-200/40 via-blue-200/30 to-transparent'
+        : 'from-blue-200/40 via-sky-200/30 to-transparent'
+
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div
+        className="gp-dot-grid-light absolute -inset-y-16 inset-x-0 opacity-50"
+        style={{ transform: 'translate3d(0, var(--gp-py-grid, 0px), 0)' }}
+      />
+      <div
+        className={cn(
+          'gp-aurora-breathe-slow absolute -top-24 h-72 w-[540px] rounded-full bg-gradient-to-b blur-3xl',
+          reverse ? 'left-0' : 'right-0',
+          auroraColor,
+        )}
+      />
+      <div className="absolute top-[22%] left-0 right-0 h-[1.5px] overflow-hidden">
+        <div
+          className={cn(
+            reverse ? 'gp-beam-glide-reverse' : 'gp-beam-glide',
+            'h-full w-[38%] bg-gradient-to-r from-transparent to-transparent',
+            beamColor,
+          )}
+        />
+      </div>
+      <div className="absolute bottom-[16%] left-0 right-0 h-[1.5px] overflow-hidden">
+        <div
+          className={cn(
+            reverse ? 'gp-beam-glide-slow' : 'gp-beam-glide-reverse',
+            'h-full w-[32%] bg-gradient-to-r from-transparent to-transparent',
+            beamColor,
+          )}
+        />
+      </div>
+    </div>
+  )
+}
+
 export function LandingPage() {
   const [openFaq, setOpenFaq] = useState<number | null>(0)
   const [legalModal, setLegalModal] = useState<LegalDocKind | null>(null)
@@ -227,12 +282,12 @@ export function LandingPage() {
       className="relative min-h-screen overflow-x-clip bg-[#f8fbff] text-slate-900 antialiased selection:bg-blue-200 selection:text-blue-950"
     >
       {/* =================================================================== */}
-      {/* 1. TOPO FIXO CLARO — LOGO, ENTRAR SEMPRE VISÍVEL E TESTAR GRÁTIS    */}
+      {/* 1. TOPO FIXO CLARO — LOGO COMPLETA (2 LINHAS), ENTRAR E TESTAR      */}
       {/* =================================================================== */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
-          <a href="#inicio" className="shrink-0" aria-label="GimPsique — Início">
-            <GimPsiqueLogo size="sm" showSubtitle={false} />
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 sm:h-18 w-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
+          <a href="#inicio" className="shrink-0" aria-label="GimPsique — Sistema para Psicólogos">
+            <GimPsiqueLogo size="sm" />
           </a>
 
           <nav
@@ -262,17 +317,17 @@ export function LandingPage() {
             </a>
           </nav>
 
-          {/* Entrar e Testar grátis sempre visíveis no celular e no computador */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          {/* Entrar e Testar grátis sempre visíveis sem apertar a logo no celular */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <Link
               to="/login"
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 sm:px-4 text-xs sm:text-sm font-semibold text-slate-700 transition-all hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-800"
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 sm:px-4 text-xs sm:text-sm font-semibold text-slate-700 transition-all hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-800 whitespace-nowrap"
             >
               Entrar
             </Link>
             <Link
               to="/cadastro"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-3.5 py-2 sm:px-4.5 text-xs sm:text-sm font-bold text-white shadow-md shadow-blue-700/25 transition-all hover:bg-blue-800 hover:-translate-y-0.5"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-3 py-2 sm:px-4.5 text-xs sm:text-sm font-bold text-white shadow-md shadow-blue-700/25 transition-all hover:bg-blue-800 hover:-translate-y-0.5 whitespace-nowrap"
             >
               <span>Testar grátis</span>
               <ArrowRight className="hidden sm:inline h-3.5 w-3.5" />
@@ -380,13 +435,14 @@ export function LandingPage() {
         </section>
 
         {/* =================================================================== */}
-        {/* 3. CENA AGENDA (CLARA)                                              */}
+        {/* 3. CENA AGENDA (CLARA COM MOVIMENTO SUTIL CONTÍNUO)                 */}
         {/* =================================================================== */}
         <section
           id="agenda"
-          className="scroll-mt-24 border-t border-slate-200/70 bg-[#f8fbff] py-18 sm:py-26"
+          className="relative overflow-hidden scroll-mt-24 border-t border-slate-200/70 bg-[#f8fbff] py-18 sm:py-26"
         >
-          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 space-y-10">
+          <SceneAmbientLight tint="blue" />
+          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 space-y-10">
             <SceneReveal className="max-w-2xl space-y-3.5">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-700">
                 01 — Agenda clínica
@@ -461,10 +517,14 @@ export function LandingPage() {
         />
 
         {/* =================================================================== */}
-        {/* 5. CENA FINANCEIRO + RECEITA SAÚDE (CLARA)                          */}
+        {/* 5. CENA FINANCEIRO + RECEITA SAÚDE (CLARA COM MOVIMENTO SUTIL)      */}
         {/* =================================================================== */}
-        <section id="financeiro" className="scroll-mt-24 bg-[#f8fbff] py-16 sm:py-26">
-          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 space-y-10">
+        <section
+          id="financeiro"
+          className="relative overflow-hidden scroll-mt-24 bg-[#f8fbff] py-18 sm:py-26"
+        >
+          <SceneAmbientLight tint="emerald" reverse />
+          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 space-y-10">
             <SceneReveal className="max-w-2xl space-y-3.5">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">
                 03 — Financeiro + Receita Saúde
@@ -485,13 +545,14 @@ export function LandingPage() {
         </section>
 
         {/* =================================================================== */}
-        {/* 6. CENA MIGRAÇÃO FÁCIL & BACKUP AUTOMÁTICO (CLARA)                  */}
+        {/* 6. CENA MIGRAÇÃO FÁCIL & BACKUP AUTOMÁTICO (CLARA COM MOVIMENTO)    */}
         {/* =================================================================== */}
         <section
           id="migracao"
-          className="scroll-mt-24 border-t border-slate-200/70 bg-white py-18 sm:py-26"
+          className="relative overflow-hidden scroll-mt-24 border-t border-slate-200/70 bg-white py-18 sm:py-26"
         >
-          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 space-y-10">
+          <SceneAmbientLight tint="blue" />
+          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 space-y-10">
             <SceneReveal className="max-w-2xl space-y-3.5">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-700">
                 04 — Migração fácil e backup automático
@@ -517,15 +578,16 @@ export function LandingPage() {
         {/* =================================================================== */}
         <section
           id="personalizacao"
-          className="scroll-mt-24 border-t border-slate-200/70 bg-[#f8fbff] py-18 sm:py-26"
+          className="relative overflow-hidden scroll-mt-24 border-t border-slate-200/70 bg-[#f8fbff] py-18 sm:py-26"
         >
-          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 space-y-10">
+          <SceneAmbientLight tint="violet" reverse />
+          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 space-y-10">
             <SceneReveal className="max-w-2xl space-y-3.5">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-violet-700">
                 05 — Personalização
               </p>
               <h2 className="font-display text-3xl font-extrabold tracking-[-0.025em] text-slate-950 sm:text-4xl lg:text-5xl leading-[1.1]">
-                O sistema com a sua cara, por GimPsique.
+                O sistema com a sua cara — e a marca GimPsique sempre junto.
               </h2>
               <p className="text-base sm:text-lg text-slate-600 leading-relaxed">
                 Seu logo, sua paleta de cores, tema claro ou escuro, tamanho da letra, assinatura
@@ -544,9 +606,10 @@ export function LandingPage() {
         {/* =================================================================== */}
         <section
           id="preco"
-          className="scroll-mt-28 border-t border-slate-200/70 bg-white pt-20 pb-20 sm:pt-28 sm:pb-28"
+          className="relative overflow-hidden scroll-mt-28 border-t border-slate-200/70 bg-white pt-20 pb-20 sm:pt-28 sm:pb-28"
         >
-          <div className="mx-auto w-full max-w-5xl px-4 sm:px-6 lg:px-8">
+          <SceneAmbientLight tint="blue" />
+          <div className="relative z-10 mx-auto w-full max-w-5xl px-4 sm:px-6 lg:px-8">
             <SceneReveal className="mx-auto max-w-2xl text-center space-y-3.5">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-700">
                 Preço único e transparente
@@ -777,16 +840,16 @@ export function LandingPage() {
                   href={whatsAppUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 hover:text-emerald-700 transition-colors"
+                  className="inline-flex items-center gap-2.5 font-medium text-slate-700 hover:text-emerald-700 transition-colors"
                 >
-                  <WhatsAppLogo variant="color" className="h-4.5 w-4.5" />
-                  <span>WhatsApp: {SITE_CONFIG.supportWhatsAppDisplay}</span>
+                  <WhatsAppLogo variant="color" className="h-5 w-5 shrink-0" />
+                  <span>{SITE_CONFIG.supportWhatsAppDisplay} (WhatsApp)</span>
                 </a>
                 <a
                   href={`mailto:${SITE_CONFIG.supportEmail}`}
-                  className="inline-flex items-center gap-2 hover:text-blue-700 transition-colors break-all"
+                  className="inline-flex items-center gap-2.5 font-medium text-slate-700 hover:text-blue-700 transition-colors break-all"
                 >
-                  <Mail className="h-4 w-4 text-blue-700 shrink-0" />
+                  <Mail className="h-4.5 w-4.5 text-blue-700 shrink-0" />
                   <span>{SITE_CONFIG.supportEmail}</span>
                 </a>
               </div>
@@ -806,23 +869,32 @@ export function LandingPage() {
       </footer>
 
       {/* =================================================================== */}
-      {/* BOTÃO FLUTUANTE OFICIAL DE WHATSAPP (COMPACTO E RECOLHE AO ROLAR)   */}
+      {/* BOTÃO FLUTUANTE OFICIAL DE WHATSAPP (COMPACTO, NA BORDA, SEM TAPAR) */}
       {/* =================================================================== */}
-      <a
-        href={whatsAppUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Falar com o suporte do GimPsique no WhatsApp"
-        className={cn(
-          'fixed bottom-3.5 right-3 sm:bottom-5 sm:right-5 z-40 inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] text-white shadow-lg shadow-[#25D366]/35 ring-2 ring-white/90 transition-all duration-200 hover:bg-[#1ebe5d] hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300',
-          compactFab ? 'h-12 w-12 p-0 sm:h-12 sm:w-auto sm:px-4' : 'h-12 px-4 sm:px-5',
-        )}
-      >
-        <WhatsAppLogo className="h-5 w-5 text-white" />
-        <span className={cn('text-xs sm:text-sm font-bold', compactFab ? 'hidden sm:inline' : 'inline')}>
-          WhatsApp
-        </span>
-      </a>
+      {!legalModal && (
+        <a
+          href={whatsAppUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Falar com o suporte do GimPsique no WhatsApp"
+          className={cn(
+            'fixed bottom-2.5 right-2.5 sm:bottom-5 sm:right-5 z-30 inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] text-white shadow-md shadow-[#25D366]/30 ring-2 ring-white transition-all duration-200 hover:bg-[#1ebe5d] hover:opacity-100 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300',
+            compactFab
+              ? 'h-10 w-10 p-0 opacity-85 sm:h-11 sm:w-11 sm:opacity-95'
+              : 'h-10 w-10 p-0 sm:h-11 sm:w-auto sm:px-4',
+          )}
+        >
+          <WhatsAppLogo className="h-5 w-5 text-white" />
+          <span
+            className={cn(
+              'text-xs sm:text-sm font-bold',
+              compactFab ? 'hidden' : 'hidden sm:inline',
+            )}
+          >
+            WhatsApp
+          </span>
+        </a>
+      )}
 
       {/* Modal completo para Termos de Uso e Política de Privacidade */}
       <LegalDocumentModal doc={legalModal} onClose={() => setLegalModal(null)} />

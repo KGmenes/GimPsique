@@ -293,12 +293,13 @@ const HERO_SLIDES: HeroSlide[] = [
 
 export function HeroShowcaseCarousel() {
   const [activeIdx, setActiveIdx] = useState(0)
-  const [paused, setPaused] = useState(false)
+  const [pausedByInteraction, setPausedByInteraction] = useState(false)
+  const [hovered, setHovered] = useState(false)
   const [heroPrivacy, setHeroPrivacy] = useState(false)
   const touchStartX = useRef<number | null>(null)
 
   useEffect(() => {
-    if (paused) return
+    if (pausedByInteraction || hovered) return
     const reduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -306,16 +307,17 @@ export function HeroShowcaseCarousel() {
 
     const timer = window.setInterval(() => {
       setActiveIdx((prev) => (prev + 1) % HERO_SLIDES.length)
-    }, 5600)
+    }, 9500)
     return () => window.clearInterval(timer)
-  }, [paused])
+  }, [pausedByInteraction, hovered])
 
   function selectSlide(nextIndex: number) {
-    setPaused(true)
+    setPausedByInteraction(true)
     setActiveIdx((nextIndex + HERO_SLIDES.length) % HERO_SLIDES.length)
   }
 
   function handleTouchStart(e: TouchEvent<HTMLDivElement>) {
+    setPausedByInteraction(true)
     touchStartX.current = e.touches[0]?.clientX ?? null
   }
 
@@ -330,7 +332,12 @@ export function HeroShowcaseCarousel() {
   const current = HERO_SLIDES[activeIdx]
 
   return (
-    <div className="space-y-4">
+    <div
+      className="space-y-4"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocusCapture={() => setPausedByInteraction(true)}
+    >
       {/* Chips em UMA linha só no celular (rolagem horizontal limpa) e centralizados no desktop */}
       <div className="gp-no-scrollbar -mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:justify-center sm:px-0">
         {HERO_SLIDES.map((slide, idx) => {
@@ -383,7 +390,13 @@ export function HeroShowcaseCarousel() {
         >
           <div key={current.id} className="gp-slide-enter">
             {current.id === 'agenda' && (
-              <FaithfulHeroAgenda privacyOn={heroPrivacy} onTogglePrivacy={() => setHeroPrivacy((v) => !v)} />
+              <FaithfulHeroAgenda
+                privacyOn={heroPrivacy}
+                onTogglePrivacy={() => {
+                  setPausedByInteraction(true)
+                  setHeroPrivacy((v) => !v)
+                }}
+              />
             )}
             {current.id === 'prontuario' && <FaithfulHeroProntuario />}
             {current.id === 'financeiro' && <FaithfulHeroFinanceiro />}
@@ -851,7 +864,7 @@ export function AgendaSceneFrame() {
 }
 
 /* ============================================================================
-   Cena 4 (CENA ESCURA) — Prontuário + Anotações Privadas + Sigilo
+   Cena 4 (CENA ESCURA) — Prontuário CLARO fiel sobre fundo azul-marinho profundo
    ============================================================================ */
 export function ProntuarioSceneFrame() {
   const [privateRevealed, setPrivateRevealed] = useState(false)
@@ -859,25 +872,25 @@ export function ProntuarioSceneFrame() {
   return (
     <BrowserStageFrame
       activeNav="pacientes"
-      surface="dark"
-      accentGlow="from-indigo-500/45 via-blue-500/30 to-sky-400/35"
+      surface="light"
+      accentGlow="from-sky-400/50 via-blue-500/35 to-indigo-400/45"
       badge={
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-200 ring-1 ring-emerald-400/35">
+        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
           <ShieldCheck className="h-3 w-3" /> CFP nº 001/2009
         </span>
       }
     >
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Gráfico limpo em SVG: Humor x Ansiedade */}
-        <div className="lg:col-span-5 rounded-2xl border border-white/[0.1] bg-[#111e38] p-4 space-y-3">
+        {/* Gráfico limpo em SVG: Humor x Ansiedade (visual real claro) */}
+        <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-bold text-white">Evolução Humor × Ansiedade</p>
-            <div className="flex items-center gap-3 text-[11px]">
-              <span className="inline-flex items-center gap-1 text-sky-300">
-                <span className="h-2 w-2 rounded-full bg-sky-400" /> Humor
+            <p className="text-xs font-bold text-slate-900">Evolução Humor × Ansiedade</p>
+            <div className="flex items-center gap-3 text-[11px] font-semibold">
+              <span className="inline-flex items-center gap-1 text-blue-700">
+                <span className="h-2 w-2 rounded-full bg-blue-700" /> Humor
               </span>
-              <span className="inline-flex items-center gap-1 text-amber-300">
-                <span className="h-2 w-2 rounded-full bg-amber-400" /> Ansiedade
+              <span className="inline-flex items-center gap-1 text-amber-700">
+                <span className="h-2 w-2 rounded-full bg-amber-600" /> Ansiedade
               </span>
             </div>
           </div>
@@ -895,13 +908,13 @@ export function ProntuarioSceneFrame() {
                 y1={y}
                 x2="268"
                 y2={y}
-                stroke="rgba(148,163,184,0.2)"
+                stroke="#E2E8F0"
                 strokeDasharray="3 4"
               />
             ))}
             <polyline
               fill="none"
-              stroke="#38bdf8"
+              stroke="#1D4ED8"
               strokeWidth="2.8"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -919,14 +932,14 @@ export function ProntuarioSceneFrame() {
                 cx={cx}
                 cy={cy}
                 r="4.2"
-                fill="#38bdf8"
-                stroke="#111e38"
+                fill="#1D4ED8"
+                stroke="#FFFFFF"
                 strokeWidth="2"
               />
             ))}
             <polyline
               fill="none"
-              stroke="#fbbf24"
+              stroke="#D97706"
               strokeWidth="2.4"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -944,8 +957,8 @@ export function ProntuarioSceneFrame() {
                 cx={cx}
                 cy={cy}
                 r="4"
-                fill="#fbbf24"
-                stroke="#111e38"
+                fill="#D97706"
+                stroke="#FFFFFF"
                 strokeWidth="2"
               />
             ))}
@@ -955,7 +968,7 @@ export function ProntuarioSceneFrame() {
                 x={20 + idx * 58}
                 y="112"
                 textAnchor="middle"
-                fill="#cbd5e1"
+                fill="#475569"
                 fontSize="9.5"
               >
                 {label}
@@ -964,31 +977,31 @@ export function ProntuarioSceneFrame() {
           </svg>
         </div>
 
-        {/* Evolução oficial + Bloco separado de anotações privadas */}
+        {/* Evolução oficial + Bloco separado de anotações privadas (visual real claro) */}
         <div className="lg:col-span-7 space-y-3">
-          <div className="rounded-2xl border border-white/[0.1] bg-[#111e38] p-4 space-y-2">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2 shadow-2xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-sky-300">
+              <span className="text-xs font-bold uppercase tracking-wider text-blue-800">
                 Evolução de Prontuário (Oficial)
               </span>
-              <span className="text-[11px] text-slate-400">Sessão 14/12 • 50 min</span>
+              <span className="text-[11px] font-medium text-slate-500">Sessão 14/12 • 50 min</span>
             </div>
-            <p className="text-xs sm:text-sm text-slate-100 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
               Trabalhada reorganização de limites no ambiente de trabalho e identificação de
               gatilhos ansiogênicos. Paciente apresenta maior clareza nas decisões cotidianas.
             </p>
           </div>
 
-          <div className="rounded-2xl border border-amber-400/35 bg-amber-500/[0.1] p-4 space-y-2.5">
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/90 p-4 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-200">
-                <Lock className="h-3.5 w-3.5" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-950">
+                <Lock className="h-3.5 w-3.5 text-amber-700" />
                 Anotações Privadas do Profissional
               </span>
               <button
                 type="button"
                 onClick={() => setPrivateRevealed((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-lg border border-amber-300/40 bg-amber-400/15 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-400/25 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 shadow-2xs hover:bg-amber-100 cursor-pointer"
               >
                 {privateRevealed ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
                 {privateRevealed ? 'Ocultar nota' : 'Testar revelar'}
@@ -996,12 +1009,12 @@ export function ProntuarioSceneFrame() {
             </div>
 
             {privateRevealed ? (
-              <p className="text-xs text-amber-100 leading-relaxed">
+              <p className="text-xs text-amber-950 leading-relaxed">
                 Hipótese clínica em acompanhamento: aprofundar na próxima sessão a dinâmica familiar
                 mencionada ao final do atendimento. Nunca exportada em relatórios ou declarações.
               </p>
             ) : (
-              <p className="text-xs text-slate-300 italic">
+              <p className="text-xs text-amber-900/75 italic">
                 Conteúdo protegido por padrão. Só aparece quando você escolhe revelar.
               </p>
             )}

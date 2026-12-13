@@ -19,10 +19,10 @@ const lockupConfig: Record<
   { gap: string; mark: string; wordmark: string; slogan: string }
 > = {
   sm: {
-    gap: 'gap-2.5',
-    mark: 'h-9',
-    wordmark: 'h-[20px]',
-    slogan: 'text-[9.5px] tracking-[0.08em]',
+    gap: 'gap-2 sm:gap-2.5',
+    mark: 'h-7 sm:h-9',
+    wordmark: 'h-[16px] sm:h-[20px]',
+    slogan: 'text-[7.5px] sm:text-[9px] tracking-[0.06em] sm:tracking-[0.08em]',
   },
   md: {
     gap: 'gap-3',
@@ -72,7 +72,7 @@ export function GimPsiqueLogo({
   return (
     <div
       className={cn('inline-flex items-center select-none', cfg.gap, className)}
-      aria-label="GimPsique — Sistema para Psicologia"
+      aria-label="GimPsique — Sistema para Psicólogos"
     >
       <img
         src={markSrc}
@@ -89,12 +89,12 @@ export function GimPsiqueLogo({
         {showSubtitle && (
           <span
             className={cn(
-              'mt-1 whitespace-nowrap font-sans font-semibold uppercase leading-none antialiased',
+              'mt-0.5 sm:mt-1 whitespace-nowrap font-sans font-semibold uppercase leading-none antialiased',
               cfg.slogan,
               isLight ? 'text-blue-100/95' : 'text-[#1E3A5F]',
             )}
           >
-            SISTEMA PARA PSICOLOGIA
+            SISTEMA PARA PSICÓLOGOS
           </span>
         )}
       </div>
