@@ -14,8 +14,11 @@ import {
   Mail,
   MapPin,
   RefreshCw,
+  Users,
   Video,
 } from 'lucide-react'
+import { ListaEsperaAlertsPanel } from '@/components/agenda/ListaEsperaAlertsPanel'
+import { ListaEsperaManagerSection } from '@/components/agenda/ListaEsperaManagerSection'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { SessaoModal } from '@/components/sessao/SessaoModal'
 import { Alert } from '@/components/ui/alert'
@@ -47,6 +50,7 @@ import {
 } from '@/lib/utils'
 import {
   SESSAO_STATUS_OPTIONS,
+  type ListaEsperaItem,
   type Paciente,
   type Sessao,
   type SessaoStatus,
@@ -123,10 +127,14 @@ export function AgendaPage() {
   const { privacyMode } = usePrivacy()
   const [searchParams, setSearchParams] = useSearchParams()
 
+  const [activeTab, setActiveTab] = useState<'agenda' | 'espera'>(() =>
+    searchParams.get('aba') === 'espera' ? 'espera' : 'agenda',
+  )
   const [viewMode, setViewMode] = useState<ViewMode>('semana')
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date())
   const [pacientes, setPacientes] = useState<Paciente[]>([])
   const [sessoes, setSessoes] = useState<Sessao[]>([])
+  const [waitlist, setWaitlist] = useState<ListaEsperaItem[]>([])
   const [loading, setLoading] = useState(true)
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -141,6 +149,12 @@ export function AgendaPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editingSessao, setEditingSessao] = useState<Sessao | null>(null)
   const [defaultModalDate, setDefaultModalDate] = useState<string | undefined>(undefined)
+
+  useEffect(() => {
+    if (searchParams.get('aba') === 'espera') {
+      setActiveTab('espera')
+    }
+  }, [searchParams])
 
   useEffect(() => {
     if (loading) return
@@ -160,9 +174,14 @@ export function AgendaPage() {
     setError(null)
 
     try {
-      const [pacRes, sesRes] = await Promise.all([
+      const [pacRes, sesRes, waitlistRes] = await Promise.all([
         neon.from('pacientes').select('*').order('nome', { ascending: true }),
         neon.from('sessoes').select('*').order('data_hora', { ascending: true }),
+        neon
+          .from('lista_espera')
+          .select('*')
+          .eq('status', 'aguardando')
+          .order('ordem', { ascending: true }),
       ])
 
       if (pacRes.error) throw new Error(pacRes.error.message)
@@ -170,6 +189,7 @@ export function AgendaPage() {
 
       setPacientes((pacRes.data as Paciente[] | null) ?? [])
       setSessoes((sesRes.data as Sessao[] | null) ?? [])
+      setWaitlist((waitlistRes.data as ListaEsperaItem[] | null) ?? [])
       setHasLoadedOnce(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar a agenda.')
@@ -388,7 +408,66 @@ export function AgendaPage() {
         </Alert>
       )}
 
-      {/* Barra de controles */}
+      {/* Abas: Agenda vs Lista de Espera */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('agenda')
+            if (searchParams.get('aba')) {
+              searchParams.delete('aba')
+              setSearchParams(searchParams, { replace: true })
+            }
+          }}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+            activeTab === 'agenda'
+              ? 'bg-blue-700 text-white shadow-xs'
+              : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-800',
+          )}
+        >
+          <CalendarDays className="h-4 w-4" />
+          Agenda
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('espera')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+            activeTab === 'espera'
+              ? 'bg-blue-700 text-white shadow-xs'
+              : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-800',
+          )}
+        >
+          <Users className="h-4 w-4" />
+          Lista de Espera ({waitlist.length})
+        </button>
+      </div>
+
+      {/* Alerta inteligente: vagas liberadas que combinam com a lista de espera */}
+      {!loading && (
+        <ListaEsperaAlertsPanel
+          sessoes={sessoes}
+          waitlist={waitlist}
+          pacientes={pacientes}
+          psicologo={psicologo}
+          privacyMode={privacyMode}
+          onUpdated={loadAgenda}
+        />
+      )}
+
+      {activeTab === 'espera' ? (
+        <ListaEsperaManagerSection
+          waitlist={waitlist}
+          pacientes={pacientes}
+          psicologo={psicologo}
+          privacyMode={privacyMode}
+          onUpdated={loadAgenda}
+        />
+      ) : (
+        <>
+          {/* Barra de controles */}
       <Card>
         <CardContent className="p-4 sm:p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
@@ -950,7 +1029,7 @@ export function AgendaPage() {
       )}
 
       {/* Legenda */}
-      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 pb-16 sm:pb-0">
         <span className="font-semibold text-slate-700">Legenda:</span>
         {Object.entries(statusStyles).map(([key, info]) => (
           <Badge key={key} tone={info.tone}>
@@ -958,6 +1037,8 @@ export function AgendaPage() {
           </Badge>
         ))}
       </div>
+        </>
+      )}
 
       {/* Modal de decisão para cancelamento/falta de sessão já paga */}
       {pendingPaidCancel && (

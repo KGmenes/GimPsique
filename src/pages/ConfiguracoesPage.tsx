@@ -51,6 +51,10 @@ import {
   dispararCobrancaGentilEmail,
   formatGentleBillingMessage,
 } from '@/lib/cobrancaGentil'
+import {
+  DEFAULT_WAITLIST_WHATSAPP_TEMPLATE,
+  formatWaitlistOfferMessage,
+} from '@/lib/listaEspera'
 import { processSignatureImageUpload } from '@/lib/imageUpload'
 import { getAuthBearerToken, neon } from '@/lib/neon'
 import {
@@ -262,6 +266,9 @@ export function ConfiguracoesPage() {
   const [mensagemCobrancaPadrao, setMensagemCobrancaPadrao] = useState(
     DEFAULT_GENTLE_BILLING_TEMPLATE,
   )
+  const [mensagemListaEsperaPadrao, setMensagemListaEsperaPadrao] = useState(
+    DEFAULT_WAITLIST_WHATSAPP_TEMPLATE,
+  )
   const [sendingBillingEmailsNow, setSendingBillingEmailsNow] = useState(false)
   const [billingNotice, setBillingNotice] = useState<{
     tone: 'success' | 'error'
@@ -386,6 +393,9 @@ export function ConfiguracoesPage() {
     )
     setMensagemCobrancaPadrao(
       (psicologo.mensagem_cobranca_padrao ?? '').trim() || DEFAULT_GENTLE_BILLING_TEMPLATE,
+    )
+    setMensagemListaEsperaPadrao(
+      (psicologo.mensagem_lista_espera_padrao ?? '').trim() || DEFAULT_WAITLIST_WHATSAPP_TEMPLATE,
     )
 
     setBackupEmailAtivo(Boolean(psicologo.backup_email_ativo))
@@ -814,6 +824,12 @@ export function ConfiguracoesPage() {
     )
   }
 
+  function appendListaEsperaPlaceholder(token: string) {
+    setMensagemListaEsperaPadrao((prev) =>
+      prev.endsWith(' ') || prev.length === 0 ? `${prev}${token}` : `${prev} ${token}`,
+    )
+  }
+
   async function handleEnviarCobrancasEmailAgora() {
     if (sendingBillingEmailsNow) return
     setSendingBillingEmailsNow(true)
@@ -1014,6 +1030,7 @@ export function ConfiguracoesPage() {
           cobranca_gentil_dias_apos_sessao: parsedDiasCobranca,
           cobranca_gentil_intervalo_dias: parsedIntervaloCobranca,
           mensagem_cobranca_padrao: mensagemCobrancaPadrao.trim() || null,
+          mensagem_lista_espera_padrao: mensagemListaEsperaPadrao.trim() || null,
         })
         .eq('id', psicologo.id)
 
@@ -2051,6 +2068,67 @@ export function ConfiguracoesPage() {
                   template: mensagemWhatsappPadrao,
                   patientName: 'Maria Silva',
                   dataHoraIso: '2026-12-15T14:00:00-03:00',
+                })}
+              </p>
+            </div>
+          </div>
+
+          {/* Mensagem padrão da Lista de Espera (WhatsApp) */}
+          <div className="border-t border-slate-100 pt-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <WhatsAppLogo variant="color" className="h-4 w-4" />
+                  Mensagem da Lista de Espera (botão &ldquo;Oferecer no WhatsApp&rdquo;)
+                </p>
+                <p className="text-xs text-slate-500">
+                  Usada quando abre um horário cancelado e você decide oferecer a vaga para alguém
+                  da lista de espera — sem nenhum dado clínico.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setMensagemListaEsperaPadrao(DEFAULT_WAITLIST_WHATSAPP_TEMPLATE)}
+                className="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
+              >
+                Restaurar texto modelo
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-medium text-slate-500">Inserir variável:</span>
+              {(['{nome}', '{dia}', '{hora}'] as const).map((token) => (
+                <button
+                  key={token}
+                  type="button"
+                  disabled={saving}
+                  onClick={() => appendListaEsperaPlaceholder(token)}
+                  className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-800 hover:bg-blue-100 cursor-pointer"
+                >
+                  {token}
+                </button>
+              ))}
+            </div>
+
+            <Textarea
+              id="cfg-waitlist-msg"
+              rows={2}
+              value={mensagemListaEsperaPadrao}
+              onChange={(e) => setMensagemListaEsperaPadrao(e.target.value)}
+              disabled={saving}
+            />
+
+            <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 px-3.5 py-2.5 text-xs text-emerald-950">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700 mb-1">
+                Prévia da mensagem da lista de espera:
+              </p>
+              <p className="leading-relaxed">
+                {formatWaitlistOfferMessage({
+                  template: mensagemListaEsperaPadrao,
+                  personName: 'Maria Silva',
+                  dia: 'quinta-feira (17/12)',
+                  hora: '14:00',
                 })}
               </p>
             </div>

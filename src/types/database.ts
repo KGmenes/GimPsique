@@ -32,6 +32,8 @@ export type StatusPagamentoSessao = 'pago' | 'parcial' | 'pendente' | 'isento' |
 export type TratamentoCancelamento = 'manter_receita' | 'estorno' | 'credito'
 export type ConfirmacaoPacienteStatus = 'confirmada' | 'remarcacao_solicitada'
 export type CanalCobrancaGentil = 'whatsapp' | 'email'
+export type PeriodoListaEspera = 'manha' | 'tarde' | 'noite'
+export type StatusListaEspera = 'aguardando' | 'atendido' | 'removido'
 
 export interface EvolucaoHistoricoEntry {
   texto: string
@@ -133,6 +135,8 @@ export interface Psicologo {
   cobranca_gentil_dias_apos_sessao?: number | null
   cobranca_gentil_intervalo_dias?: number | null
   mensagem_cobranca_padrao?: string | null
+  // Lista de espera inteligente
+  mensagem_lista_espera_padrao?: string | null
   created_at: string
   updated_at: string
 }
@@ -368,6 +372,23 @@ export const QUALIDADE_SONO_OPTIONS = [
   'Irregular',
   'Insônia / Ruim',
 ] as const
+
+export interface ListaEsperaItem {
+  id: string
+  psicologo_id: string
+  paciente_id: string | null
+  nome: string
+  telefone: string
+  dias_preferidos: number[]
+  periodos_preferidos: PeriodoListaEspera[]
+  preferencia_texto: string | null
+  observacao: string | null
+  ordem: number
+  status: StatusListaEspera
+  ultima_oferta_em: string | null
+  created_at: string
+  updated_at: string
+}
 
 export interface CobrancaLembreteHistorico {
   id: string

@@ -744,3 +744,85 @@ CREATE INDEX IF NOT EXISTS idx_cobrancas_lembretes_paciente
   ON public.cobrancas_lembretes_historico (paciente_id, enviado_em DESC);
 CREATE INDEX IF NOT EXISTS idx_cobrancas_lembretes_sessao
   ON public.cobrancas_lembretes_historico (sessao_id, enviado_em DESC);
+
+-- ----------------------------------------------------------------------------
+-- 13. Lista de Espera Inteligente
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.psicologos
+  ADD COLUMN IF NOT EXISTS mensagem_lista_espera_padrao text;
+
+CREATE TABLE IF NOT EXISTS public.lista_espera (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id uuid NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  paciente_id uuid REFERENCES public.pacientes(id) ON DELETE SET NULL,
+  nome text NOT NULL,
+  telefone text NOT NULL,
+  dias_preferidos integer[] NOT NULL DEFAULT ARRAY[1, 2, 3, 4, 5],
+  periodos_preferidos text[] NOT NULL DEFAULT ARRAY['manha', 'tarde', 'noite'],
+  preferencia_texto text,
+  observacao text,
+  ordem integer NOT NULL DEFAULT 0,
+  status text NOT NULL DEFAULT 'aguardando'
+    CHECK (status IN ('aguardando', 'atendido', 'removido')),
+  ultima_oferta_em timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.lista_espera ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.lista_espera FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.lista_espera TO authenticated;
+
+DROP POLICY IF EXISTS lista_espera_own_select ON public.lista_espera;
+CREATE POLICY lista_espera_own_select ON public.lista_espera
+  FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = lista_espera.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+DROP POLICY IF EXISTS lista_espera_own_insert ON public.lista_espera;
+CREATE POLICY lista_espera_own_insert ON public.lista_espera
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = lista_espera.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+DROP POLICY IF EXISTS lista_espera_own_update ON public.lista_espera;
+CREATE POLICY lista_espera_own_update ON public.lista_espera
+  FOR UPDATE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = lista_espera.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = lista_espera.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+DROP POLICY IF EXISTS lista_espera_own_delete ON public.lista_espera;
+CREATE POLICY lista_espera_own_delete ON public.lista_espera
+  FOR DELETE TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = lista_espera.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+CREATE INDEX IF NOT EXISTS idx_lista_espera_psicologo_ordem
+  ON public.lista_espera (psicologo_id, status, ordem ASC, created_at ASC);

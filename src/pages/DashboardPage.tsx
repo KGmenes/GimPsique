@@ -31,6 +31,7 @@ import {
 } from 'recharts'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
+import { ListaEsperaAlertsPanel } from '@/components/agenda/ListaEsperaAlertsPanel'
 import { CobrancaGentilPanel } from '@/components/financeiro/CobrancaGentilPanel'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -66,7 +67,13 @@ import {
   getGreetingByHour,
   getSaoPauloDateParts,
 } from '@/lib/utils'
-import type { Paciente, Sessao, SessaoStatus, TransacaoFinanceira } from '@/types/database'
+import type {
+  ListaEsperaItem,
+  Paciente,
+  Sessao,
+  SessaoStatus,
+  TransacaoFinanceira,
+} from '@/types/database'
 
 interface PacienteSemRetorno {
   paciente: Paciente
@@ -174,6 +181,7 @@ export function DashboardPage() {
   const [pacientes, setPacientes] = useState<Paciente[]>([])
   const [sessoes, setSessoes] = useState<Sessao[]>([])
   const [transacoes, setTransacoes] = useState<TransacaoFinanceira[]>([])
+  const [waitlist, setWaitlist] = useState<ListaEsperaItem[]>([])
   const [loading, setLoading] = useState(true)
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -191,13 +199,18 @@ export function DashboardPage() {
     setError(null)
 
     try {
-      const [pacientesRes, sessoesRes, transacoesRes] = await Promise.all([
+      const [pacientesRes, sessoesRes, transacoesRes, waitlistRes] = await Promise.all([
         neon.from('pacientes').select('*').order('nome', { ascending: true }),
         neon.from('sessoes').select('*').order('data_hora', { ascending: false }),
         neon
           .from('transacoes_financeiras')
           .select('*')
           .order('data_vencimento', { ascending: false }),
+        neon
+          .from('lista_espera')
+          .select('*')
+          .eq('status', 'aguardando')
+          .order('ordem', { ascending: true }),
       ])
 
       if (pacientesRes.error) throw new Error(pacientesRes.error.message)
@@ -207,6 +220,7 @@ export function DashboardPage() {
       setPacientes((pacientesRes.data as Paciente[] | null) ?? [])
       setSessoes((sessoesRes.data as Sessao[] | null) ?? [])
       setTransacoes((transacoesRes.data as TransacaoFinanceira[] | null) ?? [])
+      setWaitlist((waitlistRes.data as ListaEsperaItem[] | null) ?? [])
       setHasLoadedOnce(true)
     } catch (err) {
       const msg =
@@ -780,6 +794,17 @@ export function DashboardPage() {
           </CardContent>
         </Card>
       )}
+
+      {/* Alerta inteligente: horários livres com pessoas na Lista de Espera */}
+      <ListaEsperaAlertsPanel
+        sessoes={sessoes}
+        waitlist={waitlist}
+        pacientes={pacientes}
+        psicologo={psicologo}
+        privacyMode={privacyMode}
+        onUpdated={() => loadDashboardData(true)}
+        showManageLink
+      />
 
       {/* Lista de pagamentos pendentes para cobrar (Cobrança Gentil) */}
       <CobrancaGentilPanel
