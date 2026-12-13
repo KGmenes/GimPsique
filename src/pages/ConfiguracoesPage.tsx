@@ -557,7 +557,11 @@ export function ConfiguracoesPage() {
       .eq('id', psicologo.id)
 
     if (updErr) {
-      setBackupNotice({ tone: 'error', text: updErr.message })
+      console.error('[GimPsique Configurações] Erro ao salvar backup automático:', updErr)
+      setBackupNotice({
+        tone: 'error',
+        text: 'Não foi possível salvar as preferências de backup agora. Recarregue a página e tente novamente.',
+      })
       return false
     }
 

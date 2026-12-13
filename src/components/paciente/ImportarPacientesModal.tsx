@@ -227,15 +227,23 @@ export function ImportarPacientesModal({
           continue
         }
 
+        if (batchErr) {
+          console.error('[GimPsique Importação] Falha no lote, tentando linha a linha:', batchErr)
+        }
+
         // Fallback linha a linha se o lote falhar por alguma restrição pontual
         for (let j = 0; j < chunk.length; j += 1) {
           const singleRow = chunk[j]
           const { error: singleErr } = await neon.from('pacientes').insert(records[j])
           if (singleErr) {
+            console.error(
+              `[GimPsique Importação] Erro ao salvar linha ${singleRow.rowNumber}:`,
+              singleErr,
+            )
             skipped.push({
               rowNumber: singleRow.rowNumber,
               label: singleRow.displaySummary.nome,
-              reason: `Não foi possível salvar este paciente (${singleErr.message}).`,
+              reason: 'Não foi possível importar esta linha. Tente de novo ou fale com o suporte.',
             })
           } else {
             created += 1
@@ -284,10 +292,15 @@ export function ImportarPacientesModal({
           .eq('psicologo_id', psicologo.id)
 
         if (updErr) {
+          console.error(
+            `[GimPsique Importação] Erro ao atualizar linha ${row.rowNumber}:`,
+            updErr,
+          )
           skipped.push({
             rowNumber: row.rowNumber,
             label: row.displaySummary.nome,
-            reason: `Não foi possível atualizar paciente existente (${updErr.message}).`,
+            reason:
+              'Não foi possível atualizar esta linha. Tente de novo ou fale com o suporte.',
           })
         } else {
           updated += 1
@@ -298,10 +311,9 @@ export function ImportarPacientesModal({
       setReport({ created, updated, skipped })
       setStep('report')
     } catch (err) {
+      console.error('[GimPsique Importação] Erro inesperado:', err)
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Ocorreu um erro durante a importação dos pacientes.',
+        'Não foi possível concluir a importação agora. Tente novamente ou fale com o suporte.',
       )
     } finally {
       setImporting(false)

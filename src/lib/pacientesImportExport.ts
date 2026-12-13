@@ -626,13 +626,20 @@ export function analyzeImportRows(
     const formattedCpf = rawCpf ? formatCpf(rawCpf) : ''
     const formattedTel = rawTel ? formatPhoneBr(rawTel) : ''
     const formattedWpp = rawWpp ? formatPhoneBr(rawWpp) : ''
+    const previewValorCheck = rawValor
+      ? validateMonetaryValue(rawValor, MAX_SESSION_VALUE)
+      : { value: null, error: null }
+    const formattedValorPreview =
+      previewValorCheck.value !== null
+        ? formatCurrency(previewValorCheck.value)
+        : rawValor || '—'
 
     const baseDisplay = {
       nome: rawNome || '(sem nome)',
       telefone: formattedWpp || formattedTel || '—',
       cpf: formattedCpf || '—',
       dataNascimento: rawBirth || '—',
-      valorSessao: rawValor || '—',
+      valorSessao: formattedValorPreview,
     }
 
     // 1. Nome obrigatório (mínimo 3 letras)
