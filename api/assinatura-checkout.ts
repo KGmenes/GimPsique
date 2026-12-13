@@ -141,8 +141,7 @@ export async function executarCriarCheckoutAsaas(params: {
     }
   }
 
-  const rawBase = Number(psicologo.valor_mensalidade ?? DEFAULT_PLAN_PRICE)
-  const valorBase = Number.isFinite(rawBase) && rawBase > 0 ? rawBase : DEFAULT_PLAN_PRICE
+  const valorBase = DEFAULT_PLAN_PRICE
   const rawDesconto = Number(psicologo.desconto_proxima_fatura_percent ?? 0)
   const descontoPercent = Number.isFinite(rawDesconto)
     ? Math.min(100, Math.max(0, Math.round(rawDesconto * 100) / 100))

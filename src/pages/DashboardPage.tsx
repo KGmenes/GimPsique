@@ -44,6 +44,8 @@ import { maskCurrency, maskInitials, maskPatientName } from '@/lib/privacy'
 import {
   getSessionPendingAmount,
   getSessionReceivedAmount,
+  isAbsenceStatus,
+  isFutureSession,
   shouldCountSessionAsPending,
   shouldCountSessionAsRecebido,
 } from '@/lib/sessionBilling'
@@ -76,6 +78,7 @@ const statusConfig: Record<
   { label: string; tone: 'blue' | 'emerald' | 'rose' | 'amber' | 'slate' }
 > = {
   agendada: { label: 'Agendada', tone: 'blue' },
+  confirmada: { label: 'Confirmada', tone: 'blue' },
   realizada: { label: 'Realizada', tone: 'emerald' },
   falta: { label: 'Falta', tone: 'rose' },
   falta_justificada: { label: 'Falta justificada', tone: 'amber' },
@@ -226,19 +229,28 @@ export function DashboardPage() {
 
     const activePatients = pacientes.filter((p) => p.status === 'ativo')
 
-    // Sessões da semana atual (excluindo canceladas)
-    const weekSessions = sessoes.filter((s) => {
-      if (s.status === 'cancelada') return false
+    // Sessões da semana atual — detalhamento completo para a conta sempre fechar
+    const weekAllSessions = sessoes.filter((s) => {
       const dt = new Date(s.data_hora)
       return dt >= weekStart && dt <= weekEnd
     })
-    const weekRealized = weekSessions.filter((s) => s.status === 'realizada').length
-    const weekScheduled = weekSessions.filter((s) => s.status === 'agendada').length
+    const weekRealized = weekAllSessions.filter((s) => s.status === 'realizada').length
+    const weekConfirmed = weekAllSessions.filter((s) => s.status === 'confirmada').length
+    const weekScheduled = weekAllSessions.filter((s) => s.status === 'agendada').length
+    const weekAbsences = weekAllSessions.filter((s) => isAbsenceStatus(s.status)).length
+    const weekRescheduled = weekAllSessions.filter((s) => s.status === 'remarcada').length
+    const weekCanceled = weekAllSessions.filter((s) => s.status === 'cancelada').length
+    const weekSessionsCount =
+      weekRealized + weekConfirmed + weekScheduled + weekAbsences + weekRescheduled
 
-    // Próxima sessão agendada (mesmo que seja na semana seguinte)
+    // Próxima sessão agendada ou confirmada (mesmo que seja na semana seguinte)
     const nextUpcomingSession =
       sessoes
-        .filter((s) => s.status === 'agendada' && new Date(s.data_hora) >= now)
+        .filter(
+          (s) =>
+            (s.status === 'agendada' || s.status === 'confirmada') &&
+            new Date(s.data_hora) >= now,
+        )
         .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())[0] ??
       null
 
@@ -249,20 +261,33 @@ export function DashboardPage() {
       .filter((s) => s.status !== 'cancelada' && isSameDay(new Date(s.data_hora), now))
       .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
 
-    // Faturamento do mês (sessões + receitas extras não duplicadas por sessao_id)
+    // Faturamento do mês separado: recebido de sessões ocorridas, antecipado de futuras,
+    // pendente de sessões já ocorridas e previsão de sessões futuras
     const linkedSessionIds = new Set(
       transacoes.filter((t) => t.sessao_id).map((t) => t.sessao_id as string),
     )
 
+    const nowMs = now.getTime()
     let receivedMonth = 0
+    let receivedFutureMonth = 0
     let pendingMonth = 0
+    let forecastFutureMonth = 0
 
     for (const s of sessoes) {
       if (linkedSessionIds.has(s.id)) continue
       const sp = getSaoPauloDateParts(s.data_hora)
       if (!sp || sp.month !== currentMonth || sp.year !== currentYear) continue
-      if (shouldCountSessionAsRecebido(s)) receivedMonth += getSessionReceivedAmount(s)
-      if (shouldCountSessionAsPending(s)) pendingMonth += getSessionPendingAmount(s)
+      const future = isFutureSession(s, nowMs)
+      if (shouldCountSessionAsRecebido(s)) {
+        const amt = getSessionReceivedAmount(s)
+        if (future) receivedFutureMonth += amt
+        else receivedMonth += amt
+      }
+      if (shouldCountSessionAsPending(s)) {
+        const pend = getSessionPendingAmount(s)
+        if (future) forecastFutureMonth += pend
+        else pendingMonth += pend
+      }
     }
 
     for (const t of transacoes) {
@@ -281,12 +306,14 @@ export function DashboardPage() {
     for (const patient of activePatients) {
       const patientSessions = sessoes.filter((s) => s.paciente_id === patient.id)
       const hasUpcoming = patientSessions.some(
-        (s) => s.status === 'agendada' && new Date(s.data_hora) >= now,
+        (s) =>
+          (s.status === 'agendada' || s.status === 'confirmada') &&
+          new Date(s.data_hora) >= now,
       )
       if (hasUpcoming) continue
 
       const realized = patientSessions
-        .filter((s) => s.status === 'realizada')
+        .filter((s) => s.status === 'realizada' && !isFutureSession(s, nowMs))
         .sort((a, b) => new Date(b.data_hora).getTime() - new Date(a.data_hora).getTime())
 
       if (realized.length === 0) continue
@@ -322,8 +349,8 @@ export function DashboardPage() {
       for (const s of sessoes) {
         const sp = getSaoPauloDateParts(s.data_hora)
         if (!sp || sp.month !== targetMonth || sp.year !== targetYear) continue
-        if (s.status === 'realizada') monthSessionsCount += 1
-        if (!linkedSessionIds.has(s.id) && shouldCountSessionAsRecebido(s)) {
+        if (s.status === 'realizada' && !isFutureSession(s, nowMs)) monthSessionsCount += 1
+        if (!linkedSessionIds.has(s.id) && shouldCountSessionAsRecebido(s) && !isFutureSession(s, nowMs)) {
           monthRevenue += getSessionReceivedAmount(s)
         }
       }
@@ -345,13 +372,19 @@ export function DashboardPage() {
     return {
       activePatientsCount: activePatients.length,
       totalPatientsCount: pacientes.length,
-      weekSessionsCount: weekSessions.length,
+      weekSessionsCount,
       weekRealized,
+      weekConfirmed,
       weekScheduled,
+      weekAbsences,
+      weekRescheduled,
+      weekCanceled,
       weekRangeLabel,
       nextUpcomingSession,
       receivedMonth,
+      receivedFutureMonth,
       pendingMonth,
+      forecastFutureMonth,
       todaySessions,
       noReturnPatients,
       monthlySeries,
@@ -487,13 +520,39 @@ export function DashboardPage() {
                 <CalendarCheck2 className="h-5 w-5" />
               </div>
             </div>
-            <p className="mt-2.5 text-xs text-slate-500">
+            <p className="mt-2.5 text-xs text-slate-500 leading-relaxed">
               <span className="font-medium text-slate-600">{metrics.weekRangeLabel}</span>
               {' · '}
               <span className="font-semibold text-emerald-700">{metrics.weekRealized} realizadas</span>
+              {metrics.weekConfirmed > 0 && (
+                <>
+                  {' · '}
+                  <span className="font-semibold text-sky-700">{metrics.weekConfirmed} confirmadas</span>
+                </>
+              )}
               {' · '}
               <span className="font-semibold text-blue-700">{metrics.weekScheduled} agendadas</span>
+              {metrics.weekAbsences > 0 && (
+                <>
+                  {' · '}
+                  <span className="font-semibold text-rose-700">{metrics.weekAbsences} faltas</span>
+                </>
+              )}
+              {metrics.weekRescheduled > 0 && (
+                <>
+                  {' · '}
+                  <span className="font-semibold text-slate-600">
+                    {metrics.weekRescheduled} remarcadas
+                  </span>
+                </>
+              )}
             </p>
+            {metrics.weekCanceled > 0 && (
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                Fora do total: {metrics.weekCanceled}{' '}
+                {metrics.weekCanceled === 1 ? 'cancelada' : 'canceladas'}
+              </p>
+            )}
             {metrics.nextUpcomingSession && (
               <p className="mt-1 text-[11px] font-medium text-blue-700">
                 Próxima agendada: {formatShortDatePtBr(metrics.nextUpcomingSession.data_hora).slice(0, 5)} às{' '}
@@ -508,7 +567,7 @@ export function DashboardPage() {
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Faturamento do Mês
+                  Recebido no Mês
                 </p>
                 <p
                   className={cn(
@@ -523,17 +582,45 @@ export function DashboardPage() {
                 <Wallet className="h-5 w-5" />
               </div>
             </div>
-            <p className="mt-3 text-xs text-slate-500">
-              Pendente:{' '}
-              <span
-                className={cn(
-                  'font-semibold text-amber-700',
-                  privacyMode && 'text-slate-400 select-none',
-                )}
-              >
-                {maskCurrency(privacyMode, metrics.pendingMonth)}
-              </span>
-            </p>
+            <div className="mt-2.5 space-y-0.5 text-xs text-slate-500">
+              <p>
+                Pendente (ocorridas):{' '}
+                <span
+                  className={cn(
+                    'font-semibold text-amber-700',
+                    privacyMode && 'text-slate-400 select-none',
+                  )}
+                >
+                  {maskCurrency(privacyMode, metrics.pendingMonth)}
+                </span>
+              </p>
+              {metrics.forecastFutureMonth > 0 && (
+                <p className="text-[11px]">
+                  Previsão (sessões futuras):{' '}
+                  <span
+                    className={cn(
+                      'font-semibold text-blue-700',
+                      privacyMode && 'text-slate-400 select-none',
+                    )}
+                  >
+                    {maskCurrency(privacyMode, metrics.forecastFutureMonth)}
+                  </span>
+                </p>
+              )}
+              {metrics.receivedFutureMonth > 0 && (
+                <p className="text-[11px]">
+                  Antecipado (futuras já pagas):{' '}
+                  <span
+                    className={cn(
+                      'font-semibold text-emerald-700',
+                      privacyMode && 'text-slate-400 select-none',
+                    )}
+                  >
+                    {maskCurrency(privacyMode, metrics.receivedFutureMonth)}
+                  </span>
+                </p>
+              )}
+            </div>
           </CardContent>
         </Card>
 

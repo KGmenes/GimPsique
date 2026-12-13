@@ -5,11 +5,22 @@ export type NivelRisco = 'baixo' | 'moderado' | 'alto'
 
 export type SessaoStatus =
   | 'agendada'
+  | 'confirmada'
   | 'realizada'
   | 'falta'
   | 'falta_justificada'
   | 'remarcada'
   | 'cancelada'
+
+export const SESSAO_STATUS_OPTIONS: { value: SessaoStatus; label: string; shortLabel: string }[] = [
+  { value: 'agendada', label: 'Agendada', shortLabel: 'Agendada' },
+  { value: 'confirmada', label: 'Confirmada', shortLabel: 'Confirmada' },
+  { value: 'realizada', label: 'Realizada', shortLabel: 'Realizada' },
+  { value: 'falta', label: 'Falta', shortLabel: 'Falta' },
+  { value: 'falta_justificada', label: 'Falta justificada', shortLabel: 'Falta justif.' },
+  { value: 'remarcada', label: 'Remarcada', shortLabel: 'Remarcada' },
+  { value: 'cancelada', label: 'Cancelada', shortLabel: 'Cancelada' },
+]
 
 export type StatusPagamentoSessao = 'pago' | 'parcial' | 'pendente' | 'isento' | 'pacote'
 export type TratamentoCancelamento = 'manter_receita' | 'estorno' | 'credito'

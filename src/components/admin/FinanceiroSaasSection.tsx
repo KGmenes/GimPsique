@@ -52,9 +52,7 @@ interface FinanceiroSaasSectionProps {
 }
 
 const PLANOS_SUGERIDOS = [
-  { nome: 'Essencial', valor: 69.9 },
-  { nome: 'Profissional', valor: 97.0 },
-  { nome: 'Clínica Plus', valor: 149.9 },
+  { nome: 'Plano único', valor: 49.0 },
   { nome: 'Cortesia / Parceiro', valor: 0 },
 ]
 
@@ -122,8 +120,8 @@ export function FinanceiroSaasSection({
 
   // Modal: Configurar Plano do Psicólogo
   const [planTarget, setPlanTarget] = useState<AdminPsicologoRow | null>(null)
-  const [planNome, setPlanNome] = useState('Profissional')
-  const [planValor, setPlanValor] = useState('97.00')
+  const [planNome, setPlanNome] = useState('Plano único')
+  const [planValor, setPlanValor] = useState('49.00')
   const [planDia, setPlanDia] = useState('10')
   const [planStatus, setPlanStatus] = useState<StatusAssinatura>('ativa')
   const [planTrialAte, setPlanTrialAte] = useState('')
@@ -132,7 +130,7 @@ export function FinanceiroSaasSection({
   const [newChargeOpen, setNewChargeOpen] = useState(false)
   const [ncPsicologoId, setNcPsicologoId] = useState('')
   const [ncDescricao, setNcDescricao] = useState('')
-  const [ncValor, setNcValor] = useState('97.00')
+  const [ncValor, setNcValor] = useState('49.00')
   const [ncVencimento, setNcVencimento] = useState(() => new Date().toISOString().slice(0, 10))
   const [ncStatus, setNcStatus] = useState<StatusCobrancaAssinatura>('pendente')
   const [ncForma, setNcForma] = useState<FormaPagamentoAssinatura | ''>('pix')
@@ -205,8 +203,8 @@ export function FinanceiroSaasSection({
 
   function openPlanModal(p: AdminPsicologoRow) {
     setPlanTarget(p)
-    setPlanNome(p.plano_nome || 'Profissional')
-    setPlanValor(String(Number(p.valor_mensalidade ?? 97).toFixed(2)))
+    setPlanNome(p.plano_nome || 'Plano único')
+    setPlanValor(String(Number(p.valor_mensalidade ?? 49).toFixed(2)))
     setPlanDia(String(p.dia_vencimento ?? 10))
     setPlanStatus((p.status_assinatura as StatusAssinatura) || 'trial')
     setPlanTrialAte(p.trial_ate ? p.trial_ate.slice(0, 10) : '')
@@ -218,9 +216,9 @@ export function FinanceiroSaasSection({
     const day = String(Math.min(28, Math.max(1, target?.dia_vencimento ?? 10))).padStart(2, '0')
     setNcPsicologoId(target?.id ?? '')
     setNcDescricao(
-      `Assinatura GimPsique — Plano ${target?.plano_nome || 'Profissional'} (${m}/${y})`,
+      `Assinatura GimPsique — ${target?.plano_nome || 'Plano único'} (${m}/${y})`,
     )
-    setNcValor(String(Number(target?.valor_mensalidade ?? 97).toFixed(2)))
+    setNcValor(String(Number(target?.valor_mensalidade ?? 49).toFixed(2)))
     setNcVencimento(`${y}-${m}-${day}`)
     setNcStatus('pendente')
     setNcForma('pix')
@@ -240,8 +238,8 @@ export function FinanceiroSaasSection({
       const diaNum = Number.parseInt(planDia, 10) || 10
       await configurarAssinaturaPsicologo({
         targetId: planTarget.id,
-        plano_nome: planNome.trim() || 'Profissional',
-        valor_mensalidade: Number.isFinite(valorNum) ? valorNum : 97,
+        plano_nome: planNome.trim() || 'Plano único',
+        valor_mensalidade: Number.isFinite(valorNum) ? valorNum : 49,
         dia_vencimento: diaNum,
         status_assinatura: planStatus,
         trial_ate: planTrialAte.trim() || null,
@@ -915,10 +913,10 @@ export function FinanceiroSaasSection({
                     setNcPsicologoId(id)
                     const found = psicologos.find((p) => p.id === id)
                     if (found) {
-                      setNcValor(String(Number(found.valor_mensalidade ?? 97).toFixed(2)))
+                      setNcValor(String(Number(found.valor_mensalidade ?? 49).toFixed(2)))
                       const [y, m] = competencia.split('-')
                       setNcDescricao(
-                        `Assinatura GimPsique — Plano ${found.plano_nome || 'Profissional'} (${m}/${y})`,
+                        `Assinatura GimPsique — ${found.plano_nome || 'Plano único'} (${m}/${y})`,
                       )
                     }
                   }}

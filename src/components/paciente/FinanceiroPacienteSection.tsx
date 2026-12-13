@@ -13,6 +13,7 @@ import {
   getSessionPendingAmount,
   getSessionReceivedAmount,
   isAbsenceStatus,
+  isFutureSession,
   shouldCountSessionAsPending,
   shouldCountSessionAsRecebido,
   shouldIncludeSessionInFinanceiro,
@@ -66,15 +67,29 @@ export function FinanceiroPacienteSection({
   )
 
   const summary = useMemo(() => {
+    const nowMs = Date.now()
     let totalPago = 0
+    let totalPagoAntecipado = 0
     let totalPendente = 0
+    let totalPrevisaoFutura = 0
     for (const s of billableSessions) {
-      if (shouldCountSessionAsRecebido(s)) totalPago += getSessionReceivedAmount(s)
-      if (shouldCountSessionAsPending(s)) totalPendente += getSessionPendingAmount(s)
+      const future = isFutureSession(s, nowMs)
+      if (shouldCountSessionAsRecebido(s)) {
+        const rec = getSessionReceivedAmount(s)
+        if (future) totalPagoAntecipado += rec
+        else totalPago += rec
+      }
+      if (shouldCountSessionAsPending(s)) {
+        const pend = getSessionPendingAmount(s)
+        if (future) totalPrevisaoFutura += pend
+        else totalPendente += pend
+      }
     }
     return {
       totalPago,
+      totalPagoAntecipado,
       totalPendente,
+      totalPrevisaoFutura,
       credito: Math.max(0, Number(paciente.credito_saldo ?? 0)),
       count: billableSessions.length,
     }
@@ -108,13 +123,18 @@ export function FinanceiroPacienteSection({
             >
               {maskCurrency(privacyMode, summary.totalPago)}
             </p>
+            {summary.totalPagoAntecipado > 0 && (
+              <p className="mt-1 text-[11px] font-semibold text-emerald-700">
+                + {maskCurrency(privacyMode, summary.totalPagoAntecipado)} antecipado (futuras)
+              </p>
+            )}
           </CardContent>
         </Card>
 
         <Card>
           <CardContent className="p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Em Aberto (Pendente)
+              Em Aberto (Ocorridas)
             </p>
             <p
               className={cn(
@@ -124,6 +144,11 @@ export function FinanceiroPacienteSection({
             >
               {maskCurrency(privacyMode, summary.totalPendente)}
             </p>
+            {summary.totalPrevisaoFutura > 0 && (
+              <p className="mt-1 text-[11px] font-semibold text-sky-700">
+                Previsão futura: {maskCurrency(privacyMode, summary.totalPrevisaoFutura)}
+              </p>
+            )}
           </CardContent>
         </Card>
 
@@ -149,7 +174,9 @@ export function FinanceiroPacienteSection({
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Sessões no Extrato
             </p>
-            <p className="mt-2 font-display text-2xl font-bold text-slate-900">{summary.count}</p>
+            <p className="mt-2 font-display text-2xl font-bold text-slate-900">
+              {privacyMode ? '••' : summary.count}
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -225,23 +252,30 @@ export function FinanceiroPacienteSection({
                       </p>
                       {sessaoRecibos.length > 0 && (
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
-                          {sessaoRecibos.map((r) => (
-                            <span
-                              key={r.id}
-                              className={cn(
-                                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1',
-                                r.eh_retificacao
-                                  ? 'bg-amber-50 text-amber-800 ring-amber-200'
-                                  : 'bg-slate-50 text-slate-600 ring-slate-200',
-                              )}
-                            >
+                          {privacyMode ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-400 ring-1 ring-slate-200 select-none">
                               <Receipt className="h-2.5 w-2.5" />
-                              {r.numero_recibo}
-                              {r.eh_retificacao ? ` (Retif. v${r.versao})` : ''} •{' '}
-                              {formatShortDatePtBr(r.emitido_em)} •{' '}
-                              {maskCurrency(privacyMode, Number(r.valor))}
+                              Recibo oculto
                             </span>
-                          ))}
+                          ) : (
+                            sessaoRecibos.map((r) => (
+                              <span
+                                key={r.id}
+                                className={cn(
+                                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1',
+                                  r.eh_retificacao
+                                    ? 'bg-amber-50 text-amber-800 ring-amber-200'
+                                    : 'bg-slate-50 text-slate-600 ring-slate-200',
+                                )}
+                              >
+                                <Receipt className="h-2.5 w-2.5" />
+                                {r.numero_recibo}
+                                {r.eh_retificacao ? ` (Retif. v${r.versao})` : ''} •{' '}
+                                {formatShortDatePtBr(r.emitido_em)} •{' '}
+                                {maskCurrency(privacyMode, Number(r.valor))}
+                              </span>
+                            ))
+                          )}
                         </div>
                       )}
                     </div>

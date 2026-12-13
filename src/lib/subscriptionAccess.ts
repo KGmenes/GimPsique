@@ -43,8 +43,7 @@ export function evaluateSubscriptionAccess(
   fallbackEmail?: string | null,
   nowMs = Date.now(),
 ): SubscriptionAccessInfo {
-  const rawBase = Number(psicologo?.valor_mensalidade ?? SITE_CONFIG.planPriceBrl)
-  const basePrice = Number.isFinite(rawBase) && rawBase > 0 ? rawBase : SITE_CONFIG.planPriceBrl
+  const basePrice = SITE_CONFIG.planPriceBrl
   const rawDiscount = Number(psicologo?.desconto_proxima_fatura_percent ?? 0)
   const discountPercent = Number.isFinite(rawDiscount)
     ? Math.min(100, Math.max(0, Math.round(rawDiscount * 100) / 100))

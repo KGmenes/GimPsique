@@ -35,11 +35,12 @@ import {
   formatShortDatePtBr,
   formatTimePtBr,
 } from '@/lib/utils'
-import type {
-  Paciente,
-  Sessao,
-  SessaoStatus,
-  TratamentoCancelamento,
+import {
+  SESSAO_STATUS_OPTIONS,
+  type Paciente,
+  type Sessao,
+  type SessaoStatus,
+  type TratamentoCancelamento,
 } from '@/types/database'
 
 type ViewMode = 'semana' | 'dia'
@@ -51,6 +52,11 @@ const statusStyles: Record<
   agendada: {
     label: 'Agendada',
     cardClass: 'border-l-4 border-l-blue-600 bg-blue-50/40 border-blue-100',
+    tone: 'blue',
+  },
+  confirmada: {
+    label: 'Confirmada',
+    cardClass: 'border-l-4 border-l-sky-600 bg-sky-50/50 border-sky-200',
     tone: 'blue',
   },
   realizada: {
@@ -607,12 +613,11 @@ export function AgendaPage() {
                               }
                               className="rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 focus:border-blue-500 focus:outline-none cursor-pointer"
                             >
-                              <option value="agendada">Agendada</option>
-                              <option value="realizada">Realizada</option>
-                              <option value="falta">Falta</option>
-                              <option value="falta_justificada">Falta justif.</option>
-                              <option value="remarcada">Remarcada</option>
-                              <option value="cancelada">Cancelada</option>
+                              {SESSAO_STATUS_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.shortLabel}
+                                </option>
+                              ))}
                             </select>
                           </div>
 

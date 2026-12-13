@@ -44,7 +44,8 @@ export function PacientesPage() {
   const { privacyMode } = usePrivacy()
 
   const [pacientes, setPacientes] = useState<Paciente[]>([])
-  const [lastSessionMap, setLastSessionMap] = useState<Record<string, string>>({})
+  const [lastRealizedMap, setLastRealizedMap] = useState<Record<string, string>>({})
+  const [nextScheduledMap, setNextScheduledMap] = useState<Record<string, string>>({})
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos')
   const [loading, setLoading] = useState(true)
@@ -70,16 +71,33 @@ export function PacientesPage() {
       const list = (pacientesRes.data as Paciente[] | null) ?? []
       const sessoes = (sessoesRes.data as Pick<Sessao, 'paciente_id' | 'data_hora' | 'status'>[] | null) ?? []
 
-      const latestByPatient: Record<string, string> = {}
+      const nowMs = Date.now()
+      const latestRealizedByPatient: Record<string, string> = {}
+      const nextUpcomingByPatient: Record<string, string> = {}
+
       for (const s of sessoes) {
-        if (s.status === 'cancelada') continue
-        if (!latestByPatient[s.paciente_id]) {
-          latestByPatient[s.paciente_id] = s.data_hora
+        const ms = new Date(s.data_hora).getTime()
+        if (!Number.isFinite(ms)) continue
+
+        // Última sessão: apenas sessões efetivamente REALIZADAS (nunca data futura)
+        if (s.status === 'realizada' && ms <= nowMs) {
+          if (!latestRealizedByPatient[s.paciente_id]) {
+            latestRealizedByPatient[s.paciente_id] = s.data_hora
+          }
+        }
+
+        // Próxima sessão: apenas agendada/confirmada no futuro (a mais próxima)
+        if ((s.status === 'agendada' || s.status === 'confirmada') && ms >= nowMs) {
+          const prev = nextUpcomingByPatient[s.paciente_id]
+          if (!prev || ms < new Date(prev).getTime()) {
+            nextUpcomingByPatient[s.paciente_id] = s.data_hora
+          }
         }
       }
 
       setPacientes(list)
-      setLastSessionMap(latestByPatient)
+      setLastRealizedMap(latestRealizedByPatient)
+      setNextScheduledMap(nextUpcomingByPatient)
       setHasLoadedOnce(true)
     } catch (err) {
       setError(
@@ -280,7 +298,8 @@ export function PacientesPage() {
           {filteredPacientes.map((paciente) => {
             const statusInfo = statusMeta[paciente.status]
             const age = calculateAge(paciente.data_nascimento)
-            const lastSessionIso = lastSessionMap[paciente.id]
+            const lastSessionIso = lastRealizedMap[paciente.id]
+            const nextSessionIso = nextScheduledMap[paciente.id]
             const primaryFocus =
               paciente.queixa_principal ||
               paciente.objetivos_terapeuticos?.[0] ||
@@ -374,10 +393,16 @@ export function PacientesPage() {
                   <div className="flex items-center justify-between gap-4 border-t border-slate-100 pt-3 sm:border-0 sm:pt-0 sm:justify-end shrink-0">
                     <div className="flex flex-col sm:items-end gap-1 text-xs text-slate-500">
                       <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-                        <Calendar className="h-3.5 w-3.5 text-blue-600" />
+                        <Calendar className="h-3.5 w-3.5 text-emerald-600" />
                         {lastSessionIso
                           ? `Última sessão: ${formatShortDatePtBr(lastSessionIso)}`
-                          : 'Nenhuma sessão ainda'}
+                          : 'Última sessão: nenhuma realizada'}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 font-medium text-blue-700">
+                        <Calendar className="h-3.5 w-3.5 text-blue-600" />
+                        {nextSessionIso
+                          ? `Próxima sessão: ${formatShortDatePtBr(nextSessionIso)}`
+                          : 'Próxima sessão: —'}
                       </span>
                       {paciente.modalidade_preferida && (
                         <span className="inline-flex items-center gap-1 text-slate-500">

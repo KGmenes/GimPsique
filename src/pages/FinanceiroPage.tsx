@@ -57,6 +57,7 @@ import {
   getSessionPendingAmount,
   getSessionReceivedAmount,
   isAbsenceStatus,
+  isFutureSession,
   shouldCountSessionAsPending,
   shouldCountSessionAsRecebido,
   shouldIncludeSessionInFinanceiro,
@@ -99,6 +100,7 @@ interface LedgerItem {
   valor: number
   valorRecebido?: number
   saldoRestante?: number
+  isFuture?: boolean
   status: 'pago' | 'parcial' | 'pendente' | 'atrasado' | 'pacote' | 'isento'
   data: string
   formaPagamento: string | null
@@ -214,8 +216,11 @@ export function FinanceiroPage() {
 
   const monthData = useMemo(() => {
     const items: LedgerItem[] = []
+    const nowMs = Date.now()
     let recebido = 0
+    let recebidoAntecipado = 0
     let aReceber = 0
+    let previsaoFutura = 0
     let despesasPagas = 0
     let aPagar = 0
 
@@ -228,8 +233,16 @@ export function FinanceiroPage() {
       const receivedVal = getSessionReceivedAmount(s)
       const pendingVal = getSessionPendingAmount(s)
       const pac = pacientesById.get(s.paciente_id)
-      if (shouldCountSessionAsRecebido(s)) recebido += receivedVal
-      if (shouldCountSessionAsPending(s)) aReceber += pendingVal
+      const future = isFutureSession(s, nowMs)
+
+      if (shouldCountSessionAsRecebido(s)) {
+        if (future) recebidoAntecipado += receivedVal
+        else recebido += receivedVal
+      }
+      if (shouldCountSessionAsPending(s)) {
+        if (future) previsaoFutura += pendingVal
+        else aReceber += pendingVal
+      }
 
       const isChargedAbsence = isAbsenceStatus(s.status) && Boolean(s.cobrar_falta)
       const effectiveStatus = getEffectivePaymentStatus(s)
@@ -255,6 +268,7 @@ export function FinanceiroPage() {
         valor: val,
         valorRecebido: receivedVal,
         saldoRestante: pendingVal,
+        isFuture: future,
         status: effectiveStatus,
         data: toSaoPauloDateIso(s.data_hora),
         formaPagamento: s.forma_pagamento,
@@ -303,7 +317,9 @@ export function FinanceiroPage() {
     return {
       items,
       recebido,
+      recebidoAntecipado,
       aReceber,
+      previsaoFutura,
       despesasPagas,
       aPagar,
       saldoLiquido: recebido - despesasPagas,
@@ -335,8 +351,9 @@ export function FinanceiroPage() {
       let rec = 0
       let desp = 0
 
+      const nowMs = Date.now()
       for (const s of sessoes) {
-        if (linkedSessionIds.has(s.id) || !shouldCountSessionAsRecebido(s)) {
+        if (linkedSessionIds.has(s.id) || !shouldCountSessionAsRecebido(s) || isFutureSession(s, nowMs)) {
           continue
         }
         const spParts = getSaoPauloDateParts(s.data_hora)
@@ -657,8 +674,8 @@ export function FinanceiroPage() {
         </CardContent>
       </Card>
 
-      {/* 5 KPIs financeiros (Realizado vs. Pendente) */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      {/* KPIs financeiros (Realizado vs. Pendente ocorrido vs. Previsão futura) */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <Card>
           <CardContent className="p-5">
             <div className="flex items-center justify-between">
@@ -682,7 +699,12 @@ export function FinanceiroPage() {
                 {maskCurrency(privacyMode, monthData.recebido)}
               </p>
             )}
-            <p className="mt-1 text-[11px] text-slate-500">Pagamentos confirmados</p>
+            <p className="mt-1 text-[11px] text-slate-500">Sessões ocorridas e receitas pagas</p>
+            {monthData.recebidoAntecipado > 0 && (
+              <p className="mt-1 text-[11px] font-semibold text-emerald-700">
+                + {maskCurrency(privacyMode, monthData.recebidoAntecipado)} antecipado (futuras)
+              </p>
+            )}
           </CardContent>
         </Card>
 
@@ -709,7 +731,34 @@ export function FinanceiroPage() {
                 {maskCurrency(privacyMode, monthData.aReceber)}
               </p>
             )}
-            <p className="mt-1 text-[11px] text-slate-500">Receitas pendentes</p>
+            <p className="mt-1 text-[11px] text-slate-500">Pendente de sessões já ocorridas</p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-sky-200/80 bg-sky-50/30">
+          <CardContent className="p-5">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold uppercase tracking-wide text-sky-800">
+                Previsão Futura
+              </p>
+              <Clock className="h-4.5 w-4.5 text-sky-600" />
+            </div>
+            {loading ? (
+              <div
+                className="mt-2.5 h-8 w-28 animate-pulse rounded-lg bg-sky-200/60"
+                aria-label="Carregando"
+              />
+            ) : (
+              <p
+                className={cn(
+                  'mt-2 font-display text-2xl font-bold text-sky-800',
+                  privacyMode && 'text-slate-400 select-none',
+                )}
+              >
+                {maskCurrency(privacyMode, monthData.previsaoFutura)}
+              </p>
+            )}
+            <p className="mt-1 text-[11px] text-slate-500">Sessões futuras agendadas</p>
           </CardContent>
         </Card>
 
@@ -862,7 +911,7 @@ export function FinanceiroPage() {
           <div>
             <CardTitle className="text-base sm:text-lg">
               Lançamentos de {monthTitle}
-              {!loading && ` (${filteredItems.length})`}
+              {!loading && !privacyMode && ` (${filteredItems.length})`}
             </CardTitle>
             <CardDescription>Sessões registradas e movimentações extras do consultório</CardDescription>
           </div>
@@ -916,15 +965,18 @@ export function FinanceiroPage() {
                       <span
                         className={cn(
                           'font-semibold text-sm text-slate-900',
-                          privacyMode &&
-                            item.tipo === 'receita' &&
-                            item.source === 'transacao' &&
-                            'text-slate-500 italic select-none',
+                          privacyMode && 'text-slate-500 italic select-none',
                         )}
                       >
-                        {item.tipo === 'receita' && item.source === 'transacao'
-                          ? maskClinicalText(privacyMode, item.descricao, 'Receita oculta')
-                          : item.descricao}
+                        {maskClinicalText(
+                          privacyMode,
+                          item.descricao,
+                          item.source === 'sessao'
+                            ? 'Sessão oculta'
+                            : item.tipo === 'receita'
+                              ? 'Receita oculta'
+                              : 'Despesa oculta',
+                        )}
                       </span>
                       {item.pacienteNome && (
                         <span
@@ -937,12 +989,21 @@ export function FinanceiroPage() {
                         </span>
                       )}
                       <Badge tone={item.tipo === 'receita' ? 'blue' : 'slate'}>
-                        {item.categoria}
+                        {privacyMode ? 'Oculto' : item.categoria}
                       </Badge>
+                      {item.isFuture && (
+                        <Badge tone="blue">
+                          {item.status === 'pago' || item.status === 'parcial'
+                            ? 'Antecipado (futura)'
+                            : 'Sessão futura'}
+                        </Badge>
+                      )}
                     </div>
                     <p className="mt-0.5 text-xs text-slate-500">
                       {formatShortDatePtBr(item.data)}
-                      {item.formaPagamento ? ` • ${item.formaPagamento.toUpperCase()}` : ''}
+                      {!privacyMode && item.formaPagamento
+                        ? ` • ${item.formaPagamento.toUpperCase()}`
+                        : ''}
                       {item.status === 'parcial' &&
                         item.valorRecebido !== undefined &&
                         item.saldoRestante !== undefined && (
@@ -957,22 +1018,29 @@ export function FinanceiroPage() {
                     {item.source === 'sessao' &&
                       (recibosBySessao.get(item.id)?.length ?? 0) > 0 && (
                         <div className="mt-1 flex flex-wrap gap-1.5">
-                          {(recibosBySessao.get(item.id) ?? []).map((r) => (
-                            <span
-                              key={r.id}
-                              className={cn(
-                                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1',
-                                r.eh_retificacao
-                                  ? 'bg-amber-50 text-amber-800 ring-amber-200'
-                                  : 'bg-slate-50 text-slate-600 ring-slate-200',
-                              )}
-                            >
+                          {privacyMode ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-400 ring-1 ring-slate-200 select-none">
                               <Receipt className="h-2.5 w-2.5" />
-                              {r.numero_recibo}
-                              {r.eh_retificacao ? ` (Retif. v${r.versao})` : ''} •{' '}
-                              {formatShortDatePtBr(r.emitido_em)}
+                              Recibo oculto
                             </span>
-                          ))}
+                          ) : (
+                            (recibosBySessao.get(item.id) ?? []).map((r) => (
+                              <span
+                                key={r.id}
+                                className={cn(
+                                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1',
+                                  r.eh_retificacao
+                                    ? 'bg-amber-50 text-amber-800 ring-amber-200'
+                                    : 'bg-slate-50 text-slate-600 ring-slate-200',
+                                )}
+                              >
+                                <Receipt className="h-2.5 w-2.5" />
+                                {r.numero_recibo}
+                                {r.eh_retificacao ? ` (Retif. v${r.versao})` : ''} •{' '}
+                                {formatShortDatePtBr(r.emitido_em)}
+                              </span>
+                            ))
+                          )}
                         </div>
                       )}
                   </div>
@@ -1107,7 +1175,7 @@ export function FinanceiroPage() {
         <CardHeader className="border-b border-slate-100 pb-4">
           <CardTitle className="flex items-center gap-2 text-base">
             <History className="h-5 w-5 text-blue-700" />
-            Histórico de Alterações Financeiras ({auditoria.length})
+            Histórico de Alterações Financeiras{!privacyMode && ` (${auditoria.length})`}
           </CardTitle>
           <CardDescription>
             Registro automático de edições/exclusões de lançamentos pagos, pagamentos parciais,
@@ -1192,9 +1260,7 @@ export function FinanceiroPage() {
               <p className="text-sm text-slate-600">
                 Tem certeza que deseja excluir{' '}
                 <strong className="text-slate-900">
-                  {pendingDeleteItem.tipo === 'receita' && pendingDeleteItem.source === 'transacao'
-                    ? maskClinicalText(privacyMode, pendingDeleteItem.descricao, 'este lançamento')
-                    : pendingDeleteItem.descricao}
+                  {maskClinicalText(privacyMode, pendingDeleteItem.descricao, 'este lançamento')}
                 </strong>{' '}
                 (
                 <span className={cn('font-semibold', privacyMode && 'text-slate-400 select-none')}>

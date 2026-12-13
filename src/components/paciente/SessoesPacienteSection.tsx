@@ -65,6 +65,7 @@ const statusMeta: Record<
   { label: string; tone: 'blue' | 'emerald' | 'rose' | 'amber' | 'slate' }
 > = {
   agendada: { label: 'Agendada', tone: 'blue' },
+  confirmada: { label: 'Confirmada', tone: 'blue' },
   realizada: { label: 'Realizada', tone: 'emerald' },
   falta: { label: 'Falta', tone: 'rose' },
   falta_justificada: { label: 'Falta justificada', tone: 'amber' },
@@ -85,16 +86,40 @@ export function SessoesPacienteSection({
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({})
 
   const chartData = useMemo(() => {
-    return [...sessoes]
-      .filter((s) => s.humor_escala !== null || s.ansiedade_escala !== null)
+    const filtered = [...sessoes]
+      .filter(
+        (s) =>
+          s.status !== 'cancelada' &&
+          (s.humor_escala !== null || s.ansiedade_escala !== null),
+      )
       .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
-      .map((s) => ({
-        data: formatShortDatePtBr(s.data_hora).slice(0, 5),
-        dataCompleta: formatShortDatePtBr(s.data_hora),
-        humor: s.humor_escala,
-        ansiedade: s.ansiedade_escala,
-      }))
+
+    const dayCounts = new Map<string, number>()
+    for (const s of filtered) {
+      const dayKey = formatShortDatePtBr(s.data_hora)
+      dayCounts.set(dayKey, (dayCounts.get(dayKey) ?? 0) + 1)
+    }
+
+    return filtered.map((s, idx) => {
+      const fullDate = formatShortDatePtBr(s.data_hora)
+      const shortDate = fullDate.slice(0, 5)
+      const timeStr = formatTimePtBr(s.data_hora)
+      const hasSameDaySiblings = (dayCounts.get(fullDate) ?? 0) > 1
+      return {
+        pointKey: `${s.id}-${idx}`,
+        xLabel: hasSameDaySiblings ? `${shortDate} ${timeStr}` : shortDate,
+        dataCompleta: `${fullDate} às ${timeStr}`,
+        humor: s.humor_escala !== null ? Number(s.humor_escala) : null,
+        ansiedade: s.ansiedade_escala !== null ? Number(s.ansiedade_escala) : null,
+      }
+    })
   }, [sessoes])
+
+  const chartLabelByKey = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const p of chartData) map.set(p.pointKey, p.xLabel)
+    return map
+  }, [chartData])
 
   function togglePrivateNote(id: string) {
     setRevealedPrivateIds((prev) => ({ ...prev, [id]: !prev[id] }))
@@ -142,60 +167,78 @@ export function SessoesPacienteSection({
               </p>
             </div>
           ) : (
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={chartData} margin={{ top: 10, right: 20, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                  <XAxis
-                    dataKey="data"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: '#64748B', fontSize: 12 }}
-                  />
-                  <YAxis
-                    domain={[1, 10]}
-                    ticks={[1, 2, 4, 6, 8, 10]}
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: '#64748B', fontSize: 12 }}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: '12px',
-                      border: '1px solid #DBEAFE',
-                      boxShadow: '0 8px 24px -8px rgba(30, 58, 138, 0.16)',
-                      fontSize: '13px',
-                    }}
-                    labelFormatter={(_, payload) =>
-                      payload?.[0]?.payload?.dataCompleta
-                        ? `Sessão em ${payload[0].payload.dataCompleta}`
-                        : ''
-                    }
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
-                  <Line
-                    type="monotone"
-                    dataKey="humor"
-                    name="Humor (1–10)"
-                    stroke="#1D4ED8"
-                    strokeWidth={2.75}
-                    connectNulls
-                    dot={{ r: 4, fill: '#1D4ED8', stroke: '#FFFFFF', strokeWidth: 2 }}
-                    activeDot={{ r: 6 }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="ansiedade"
-                    name="Ansiedade (1–10)"
-                    stroke="#D97706"
-                    strokeWidth={2.5}
-                    strokeDasharray="5 4"
-                    connectNulls
-                    dot={{ r: 4, fill: '#D97706', stroke: '#FFFFFF', strokeWidth: 2 }}
-                    activeDot={{ r: 6 }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+            <div className="space-y-3">
+              <div className="h-72 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={chartData} margin={{ top: 12, right: 24, left: -8, bottom: 8 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                    <XAxis
+                      dataKey="pointKey"
+                      tickFormatter={(val: string) => chartLabelByKey.get(val) ?? val}
+                      axisLine={{ stroke: '#CBD5E1' }}
+                      tickLine={false}
+                      minTickGap={28}
+                      interval="preserveStartEnd"
+                      padding={{ left: 24, right: 24 }}
+                      tick={{ fill: '#475569', fontSize: 12 }}
+                    />
+                    <YAxis
+                      domain={[1, 10]}
+                      ticks={[1, 2, 4, 6, 8, 10]}
+                      axisLine={{ stroke: '#CBD5E1' }}
+                      tickLine={false}
+                      tick={{ fill: '#475569', fontSize: 12 }}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        borderRadius: '12px',
+                        border: '1px solid #DBEAFE',
+                        boxShadow: '0 8px 24px -8px rgba(30, 58, 138, 0.16)',
+                        fontSize: '13px',
+                      }}
+                      labelFormatter={(_, payload) =>
+                        payload?.[0]?.payload?.dataCompleta
+                          ? `Sessão em ${payload[0].payload.dataCompleta}`
+                          : ''
+                      }
+                    />
+                    <Legend
+                      verticalAlign="top"
+                      height={32}
+                      iconType="line"
+                      wrapperStyle={{ fontSize: '12px', fontWeight: 600 }}
+                    />
+                    <Line
+                      type="linear"
+                      dataKey="humor"
+                      name="Humor (1–10)"
+                      stroke="#1D4ED8"
+                      strokeWidth={3}
+                      connectNulls
+                      isAnimationActive={false}
+                      dot={{ r: 5, fill: '#1D4ED8', stroke: '#FFFFFF', strokeWidth: 2 }}
+                      activeDot={{ r: 7, fill: '#1D4ED8', stroke: '#BFDBFE', strokeWidth: 3 }}
+                    />
+                    <Line
+                      type="linear"
+                      dataKey="ansiedade"
+                      name="Ansiedade (1–10)"
+                      stroke="#D97706"
+                      strokeWidth={2.75}
+                      connectNulls
+                      isAnimationActive={false}
+                      dot={{ r: 5, fill: '#D97706', stroke: '#FFFFFF', strokeWidth: 2 }}
+                      activeDot={{ r: 7, fill: '#D97706', stroke: '#FDE68A', strokeWidth: 3 }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+              {chartData.length === 1 && (
+                <p className="text-center text-xs text-slate-500">
+                  Apenas 1 sessão com indicadores registrada até agora — a linha de evolução será
+                  conectada automaticamente a partir da 2ª sessão.
+                </p>
+              )}
             </div>
           )}
         </CardContent>

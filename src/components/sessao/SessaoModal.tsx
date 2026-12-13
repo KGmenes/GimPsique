@@ -54,6 +54,7 @@ import {
 } from '@/lib/utils'
 import {
   EMOCOES_OPTIONS,
+  SESSAO_STATUS_OPTIONS,
   type EvolucaoHistoricoEntry,
   type FormaPagamentoSessao,
   type ModalidadeSessao,
@@ -127,6 +128,7 @@ interface ConflictDetail {
 
 const conflictStatusLabels: Record<SessaoStatus, string> = {
   agendada: 'Agendada',
+  confirmada: 'Confirmada',
   realizada: 'Realizada',
   falta: 'Falta',
   falta_justificada: 'Falta justif.',
@@ -1792,12 +1794,11 @@ export function SessaoModal({
                   onChange={(e) => handleStatusChange(e.target.value as SessaoStatus)}
                   disabled={submitting}
                 >
-                  <option value="agendada">Agendada</option>
-                  <option value="realizada">Realizada</option>
-                  <option value="falta">Falta</option>
-                  <option value="falta_justificada">Falta justificada</option>
-                  <option value="remarcada">Remarcada</option>
-                  <option value="cancelada">Cancelada</option>
+                  {SESSAO_STATUS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </Select>
               </div>
 

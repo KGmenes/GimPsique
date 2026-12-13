@@ -9,6 +9,18 @@ export function isNonBillableStatus(status: SessaoStatus): boolean {
 }
 
 /**
+ * Retorna true se a data/hora da sessão ainda está no futuro em relação ao momento atual.
+ * Usado para separar claramente valores realizados/ocorridos de previsões ou pagamentos antecipados.
+ */
+export function isFutureSession(
+  sessao: Pick<Sessao, 'data_hora'>,
+  nowMs = Date.now(),
+): boolean {
+  const ms = new Date(sessao.data_hora).getTime()
+  return Number.isFinite(ms) && ms > nowMs
+}
+
+/**
  * Normaliza o status de pagamento efetivo da sessão:
  * sessões antigas com valor R$ 0,00 marcadas como "pendente" são tratadas como "isento",
  * igual às novas sessões gratuitas.
