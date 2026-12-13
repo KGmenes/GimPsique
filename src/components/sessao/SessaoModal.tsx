@@ -139,6 +139,7 @@ interface ConflictDetail {
 }
 
 const conflictStatusLabels: Record<SessaoStatus, string> = {
+  aguardando_confirmacao: 'Aguardando confirmação',
   agendada: 'Agendada',
   confirmada: 'Confirmada',
   realizada: 'Realizada',

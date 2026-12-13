@@ -384,6 +384,9 @@ export function PacienteDetalhesPage() {
                     {maskPatientName(privacyMode, paciente.nome)}
                   </h2>
                   <Badge tone={statusInfo.tone}>{statusInfo.label}</Badge>
+                  {paciente.origem_agendamento_online && (
+                    <Badge tone="blue">Agendamento online</Badge>
+                  )}
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-slate-500">
                   {!privacyMode && age !== null && (

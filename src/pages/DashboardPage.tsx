@@ -3,11 +3,14 @@ import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowRight,
+  Bell,
   CalendarCheck2,
   CalendarClock,
+  Check,
   CheckCircle2,
   Clock,
   ExternalLink,
+  Loader2,
   MapPin,
   MessageCircle,
   RefreshCw,
@@ -16,6 +19,7 @@ import {
   Users,
   Video,
   Wallet,
+  X,
 } from 'lucide-react'
 import {
   Area,
@@ -27,6 +31,7 @@ import {
   YAxis,
 } from 'recharts'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
+import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -79,6 +84,7 @@ const statusConfig: Record<
   SessaoStatus,
   { label: string; tone: 'blue' | 'emerald' | 'rose' | 'amber' | 'slate' }
 > = {
+  aguardando_confirmacao: { label: 'Aguardando confirmação', tone: 'amber' },
   agendada: { label: 'Agendada', tone: 'blue' },
   confirmada: { label: 'Confirmada', tone: 'blue' },
   realizada: { label: 'Realizada', tone: 'emerald' },
@@ -172,6 +178,8 @@ export function DashboardPage() {
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [bookingActionId, setBookingActionId] = useState<string | null>(null)
+  const [bookingFeedback, setBookingFeedback] = useState<string | null>(null)
   const [chartMetric, setChartMetric] = useState<'sessoes' | 'receita'>('sessoes')
 
   const loadDashboardData = useCallback(async (isRefresh = false) => {
@@ -242,11 +250,24 @@ export function DashboardPage() {
     const weekRealized = weekAllSessions.filter((s) => s.status === 'realizada').length
     const weekConfirmed = weekAllSessions.filter((s) => s.status === 'confirmada').length
     const weekScheduled = weekAllSessions.filter((s) => s.status === 'agendada').length
+    const weekAwaitingConfirm = weekAllSessions.filter(
+      (s) => s.status === 'aguardando_confirmacao',
+    ).length
     const weekAbsences = weekAllSessions.filter((s) => isAbsenceStatus(s.status)).length
     const weekRescheduled = weekAllSessions.filter((s) => s.status === 'remarcada').length
     const weekCanceled = weekAllSessions.filter((s) => s.status === 'cancelada').length
     const weekSessionsCount =
-      weekRealized + weekConfirmed + weekScheduled + weekAbsences + weekRescheduled
+      weekRealized +
+      weekConfirmed +
+      weekScheduled +
+      weekAwaitingConfirm +
+      weekAbsences +
+      weekRescheduled
+
+    // Solicitações de agendamento online aguardando confirmação do psicólogo
+    const pendingOnlineBookings = sessoes
+      .filter((s) => s.status === 'aguardando_confirmacao')
+      .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
 
     // Próxima sessão agendada ou confirmada (mesmo que seja na semana seguinte)
     const nextUpcomingSession =
@@ -381,9 +402,11 @@ export function DashboardPage() {
       weekRealized,
       weekConfirmed,
       weekScheduled,
+      weekAwaitingConfirm,
       weekAbsences,
       weekRescheduled,
       weekCanceled,
+      pendingOnlineBookings,
       weekRangeLabel,
       nextUpcomingSession,
       receivedMonth,
@@ -395,6 +418,54 @@ export function DashboardPage() {
       monthlySeries,
     }
   }, [pacientes, sessoes, transacoes])
+
+  async function handleConfirmarAgendamentoOnline(sessao: Sessao) {
+    if (bookingActionId) return
+    setBookingActionId(sessao.id)
+    setBookingFeedback(null)
+    setError(null)
+    try {
+      const { error: updErr } = await neon
+        .from('sessoes')
+        .update({ status: 'confirmada' })
+        .eq('id', sessao.id)
+      if (updErr) throw new Error(updErr.message)
+      setBookingFeedback(
+        `Sessão de ${formatShortDatePtBr(sessao.data_hora)} às ${formatTimePtBr(sessao.data_hora)} confirmada na sua agenda!`,
+      )
+      await loadDashboardData(true)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível confirmar a sessão.')
+    } finally {
+      setBookingActionId(null)
+    }
+  }
+
+  async function handleRecusarAgendamentoOnline(sessao: Sessao) {
+    if (bookingActionId) return
+    const ok = window.confirm(
+      `Recusar a solicitação de ${formatShortDatePtBr(sessao.data_hora)} às ${formatTimePtBr(sessao.data_hora)}? O horário voltará a ficar livre na página pública.`,
+    )
+    if (!ok) return
+    setBookingActionId(sessao.id)
+    setBookingFeedback(null)
+    setError(null)
+    try {
+      const { error: updErr } = await neon
+        .from('sessoes')
+        .update({ status: 'cancelada' })
+        .eq('id', sessao.id)
+      if (updErr) throw new Error(updErr.message)
+      setBookingFeedback(
+        'Solicitação recusada. O horário voltou a ficar disponível na página pública.',
+      )
+      await loadDashboardData(true)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível recusar a solicitação.')
+    } finally {
+      setBookingActionId(null)
+    }
+  }
 
   const displayName = psicologo?.nome || user?.name || 'Psicólogo(a)'
   const greeting = getGreetingByHour()
@@ -485,6 +556,130 @@ export function DashboardPage() {
         </div>
       </section>
 
+      {bookingFeedback && (
+        <Alert tone="success" title="Agendamento atualizado">
+          {bookingFeedback}
+        </Alert>
+      )}
+
+      {/* Notificação de solicitações de Agendamento Online */}
+      {metrics.pendingOnlineBookings.length > 0 && (
+        <Card className="border-amber-300 bg-amber-50/60 shadow-xs">
+          <CardHeader className="border-b border-amber-200/80 pb-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-base sm:text-lg text-amber-950">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500 text-white">
+                  <Bell className="h-4 w-4" />
+                </span>
+                Novos agendamentos online aguardando confirmação (
+                {metrics.pendingOnlineBookings.length})
+              </CardTitle>
+              <Link
+                to="/agenda"
+                className="text-xs font-semibold text-amber-900 hover:underline inline-flex items-center gap-1"
+              >
+                Ver na agenda
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+            <CardDescription className="text-amber-900/80">
+              Confirme para transformar em sessão normal na sua agenda ou recuse para liberar o
+              horário novamente na página pública.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-2.5">
+            {metrics.pendingOnlineBookings.map((sessao) => {
+              const patient = pacientesById.get(sessao.paciente_id)
+              const patientName = patient?.nome ?? 'Paciente'
+              const isBusy = bookingActionId === sessao.id
+              const whatsUrl = privacyMode
+                ? null
+                : buildWhatsAppUrl(
+                    patient?.whatsapp || patient?.telefone,
+                    `Olá ${patientName.split(/\s+/)[0] || ''}! Recebi sua solicitação de agendamento para ${formatShortDatePtBr(sessao.data_hora)} às ${formatTimePtBr(sessao.data_hora)}.`,
+                  )
+
+              return (
+                <div
+                  key={sessao.id}
+                  className="flex flex-col gap-3 rounded-2xl border border-amber-200/90 bg-white p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        to={`/pacientes/${sessao.paciente_id}`}
+                        className={cn(
+                          'font-display text-sm sm:text-base font-bold text-slate-900 hover:text-blue-700 truncate',
+                          privacyMode && 'text-slate-500 italic select-none',
+                        )}
+                      >
+                        {maskPatientName(privacyMode, patientName)}
+                      </Link>
+                      <Badge tone="amber">Aguardando confirmação</Badge>
+                      {patient?.origem_agendamento_online && (
+                        <Badge tone="blue">Agendamento online</Badge>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                      <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
+                        <Clock className="h-3.5 w-3.5 text-amber-600" />
+                        {formatShortDatePtBr(sessao.data_hora)} às{' '}
+                        {formatTimePtBr(sessao.data_hora)} ({sessao.duracao_minutos} min)
+                      </span>
+                      <span>
+                        • {sessao.modalidade === 'online' ? 'Online' : 'Presencial'}
+                      </span>
+                      {!privacyMode && (patient?.whatsapp || patient?.telefone) && (
+                        <span>• WhatsApp: {patient.whatsapp || patient.telefone}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {whatsUrl && (
+                      <a
+                        href={whatsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                      >
+                        <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
+                        WhatsApp
+                      </a>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={Boolean(bookingActionId)}
+                      onClick={() => void handleConfirmarAgendamentoOnline(sessao)}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                    >
+                      {isBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Check className="h-3.5 w-3.5" />
+                      )}
+                      Confirmar
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={Boolean(bookingActionId)}
+                      onClick={() => void handleRecusarAgendamentoOnline(sessao)}
+                      className="border-rose-200 text-rose-700 hover:bg-rose-50"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Recusar
+                    </Button>
+                  </div>
+                </div>
+              )
+            })}
+          </CardContent>
+        </Card>
+      )}
+
       {/* 4 Executive KPI Cards */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card className="transition-shadow hover:shadow-md">
@@ -537,6 +732,14 @@ export function DashboardPage() {
               )}
               {' · '}
               <span className="font-semibold text-blue-700">{metrics.weekScheduled} agendadas</span>
+              {metrics.weekAwaitingConfirm > 0 && (
+                <>
+                  {' · '}
+                  <span className="font-semibold text-amber-700">
+                    {metrics.weekAwaitingConfirm} aguard. confirmação
+                  </span>
+                </>
+              )}
               {metrics.weekAbsences > 0 && (
                 <>
                   {' · '}

@@ -55,6 +55,11 @@ const statusStyles: Record<
   SessaoStatus,
   { label: string; cardClass: string; tone: 'blue' | 'emerald' | 'rose' | 'amber' | 'slate' }
 > = {
+  aguardando_confirmacao: {
+    label: 'Aguardando confirmação',
+    cardClass: 'border-l-4 border-l-amber-500 bg-amber-50/70 border-amber-200',
+    tone: 'amber',
+  },
   agendada: {
     label: 'Agendada',
     cardClass: 'border-l-4 border-l-blue-600 bg-blue-50/40 border-blue-100',
@@ -614,6 +619,11 @@ export function AgendaPage() {
                                     Fora do horário
                                   </span>
                                 )}
+                                {sessao.origem_agendamento_online && (
+                                  <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-[9px] font-semibold text-blue-800">
+                                    Online
+                                  </span>
+                                )}
                               </div>
                               <p
                                 className={cn(
@@ -625,6 +635,35 @@ export function AgendaPage() {
                               </p>
                             </button>
                           </div>
+
+                          {sessao.status === 'aguardando_confirmacao' && (
+                            <div className="flex items-center gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleQuickStatusChange(sessao.id, 'confirmada')
+                                }
+                                className="flex-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 transition-colors cursor-pointer"
+                              >
+                                Confirmar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      'Recusar esta solicitação e liberar o horário novamente?',
+                                    )
+                                  ) {
+                                    void handleQuickStatusChange(sessao.id, 'cancelada')
+                                  }
+                                }}
+                                className="flex-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                              >
+                                Recusar
+                              </button>
+                            </div>
+                          )}
 
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
                             <span className="inline-flex items-center gap-1 text-[11px] text-slate-600">

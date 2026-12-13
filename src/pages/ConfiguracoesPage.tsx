@@ -5,10 +5,14 @@ import {
   Award,
   Building2,
   Calendar,
+  CalendarCheck2,
+  Check,
   Clock,
+  Copy,
   CreditCard,
   Database,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   FileText,
   KeyRound,
@@ -180,6 +184,17 @@ function resolveExportPeriodRange(
   }
 }
 
+function slugifyBookingAddress(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/-{2,}/g, '-')
+    .slice(0, 60)
+}
+
 export function ConfiguracoesPage() {
   const { psicologo, user, refreshProfile } = useAuth()
   const { privacyMode } = usePrivacy()
@@ -220,6 +235,9 @@ export function ConfiguracoesPage() {
   const [diasAtendimento, setDiasAtendimento] = useState<number[]>(DEFAULT_DIAS_ATENDIMENTO)
   const [horarioInicio, setHorarioInicio] = useState(DEFAULT_HORARIO_INICIO)
   const [horarioFim, setHorarioFim] = useState(DEFAULT_HORARIO_FIM)
+  const [agendamentoOnlineAtivo, setAgendamentoOnlineAtivo] = useState(false)
+  const [agendamentoSlug, setAgendamentoSlug] = useState('')
+  const [copiedBookingLink, setCopiedBookingLink] = useState(false)
 
   const [saving, setSaving] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -323,6 +341,11 @@ export function ConfiguracoesPage() {
     )
     setHorarioInicio(psicologo.horario_atendimento_inicio || DEFAULT_HORARIO_INICIO)
     setHorarioFim(psicologo.horario_atendimento_fim || DEFAULT_HORARIO_FIM)
+    setAgendamentoOnlineAtivo(Boolean(psicologo.agendamento_online_ativo))
+    setAgendamentoSlug(
+      (psicologo.agendamento_slug ?? '').trim() ||
+        slugifyBookingAddress(psicologo.clinica_nome || psicologo.nome || ''),
+    )
 
     setBackupEmailAtivo(Boolean(psicologo.backup_email_ativo))
     const savedDest = (psicologo.backup_email_destino ?? '').trim()
@@ -792,6 +815,21 @@ export function ConfiguracoesPage() {
     const normInicio = `${String(parsedInicio.hour).padStart(2, '0')}:${String(parsedInicio.minute).padStart(2, '0')}`
     const normFim = `${String(parsedFim.hour).padStart(2, '0')}:${String(parsedFim.minute).padStart(2, '0')}`
 
+    const cleanSlug = slugifyBookingAddress(agendamentoSlug)
+    if (agendamentoOnlineAtivo && cleanSlug.length < 3) {
+      setError(
+        'Para ativar a página pública de agendamento, informe um endereço com pelo menos 3 letras ou números (ex.: dra-clara-silva).',
+      )
+      return
+    }
+    if (agendamentoSlug.trim() && cleanSlug.length < 3) {
+      setError(
+        'O endereço de agendamento online precisa ter pelo menos 3 letras ou números (ou fique vazio enquanto desativado).',
+      )
+      return
+    }
+    const slugParaSalvar = cleanSlug.length >= 3 ? cleanSlug : null
+
     const valorAnterior =
       psicologo.valor_sessao_padrao !== null && psicologo.valor_sessao_padrao !== undefined
         ? Number(psicologo.valor_sessao_padrao)
@@ -826,10 +864,24 @@ export function ConfiguracoesPage() {
           dias_atendimento: diasAtendimento,
           horario_atendimento_inicio: normInicio,
           horario_atendimento_fim: normFim,
+          agendamento_online_ativo: agendamentoOnlineAtivo,
+          agendamento_slug: slugParaSalvar,
         })
         .eq('id', psicologo.id)
 
-      if (updateErr) throw new Error(updateErr.message)
+      if (updateErr) {
+        const msg = updateErr.message || ''
+        if (
+          msg.includes('idx_psicologos_agendamento_slug_unique') ||
+          msg.includes('agendamento_slug') ||
+          msg.toLowerCase().includes('duplicate key')
+        ) {
+          throw new Error(
+            'Este endereço de agendamento (/agendar/...) já está em uso por outro profissional. Escolha outro nome (ex.: adicione sobrenome ou cidade).',
+          )
+        }
+        throw new Error(msg)
+      }
 
       if (
         aplicarValorAosPacientes &&
@@ -846,6 +898,7 @@ export function ConfiguracoesPage() {
 
       setHorarioInicio(normInicio)
       setHorarioFim(normFim)
+      if (slugParaSalvar) setAgendamentoSlug(slugParaSalvar)
       await refreshProfile()
       setSuccess(
         'Configurações salvas! Sua personalização visual, padrões do consultório, recibos, PDFs e mensagens já refletem estas escolhas.',
@@ -1255,6 +1308,155 @@ export function ConfiguracoesPage() {
               </div>
             </div>
           </div>
+
+          {/* Página Pública de Agendamento Online */}
+          {(() => {
+            const normalizedPreviewSlug = slugifyBookingAddress(agendamentoSlug)
+            const origin =
+              typeof window !== 'undefined' && window.location?.origin
+                ? window.location.origin
+                : 'https://gim-psique.vercel.app'
+            const publicBookingUrl = normalizedPreviewSlug
+              ? `${origin}/agendar/${normalizedPreviewSlug}`
+              : ''
+            const isSavedAndActive =
+              Boolean(psicologo?.agendamento_online_ativo) &&
+              Boolean(psicologo?.agendamento_slug) &&
+              psicologo?.agendamento_slug === normalizedPreviewSlug
+
+            return (
+              <div className="border-t border-slate-100 pt-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                      <CalendarCheck2 className="h-4 w-4 text-blue-700" />
+                      Página pública de agendamento online
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Compartilhe seu link no Instagram ou WhatsApp para que pacientes escolham um
+                      horário livre sozinhos. Os horários seguem seus dias, expediente e duração
+                      padrão acima, descontando automaticamente as sessões da sua agenda.
+                    </p>
+                  </div>
+                  <Badge tone={agendamentoOnlineAtivo ? 'emerald' : 'slate'}>
+                    {agendamentoOnlineAtivo ? 'Ativada' : 'Desativada'}
+                  </Badge>
+                </div>
+
+                <label className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50/40 p-4 cursor-pointer">
+                  <input
+                    id="cfg-agendamento-ativo"
+                    type="checkbox"
+                    checked={agendamentoOnlineAtivo}
+                    onChange={(e) => {
+                      const checked = e.target.checked
+                      setAgendamentoOnlineAtivo(checked)
+                      if (checked && !agendamentoSlug.trim()) {
+                        setAgendamentoSlug(slugifyBookingAddress(clinicaNome || nome))
+                      }
+                    }}
+                    disabled={saving}
+                    className="mt-0.5 h-4 w-4 rounded border-blue-300 text-blue-700 focus:ring-blue-600"
+                  />
+                  <div>
+                    <span className="block text-sm font-semibold text-slate-900">
+                      Ativar página pública de agendamento online
+                    </span>
+                    <span className="block text-xs text-slate-600 mt-0.5">
+                      Quando ativada, qualquer pessoa com o link vê apenas os horários livres (nunca
+                      nomes de pacientes ou motivos) e solicita um horário que chega para você
+                      confirmar no Dashboard.
+                    </span>
+                  </div>
+                </label>
+
+                <div className="space-y-2">
+                  <Label htmlFor="cfg-agendamento-slug">Seu endereço exclusivo</Label>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <div className="flex flex-1 items-center rounded-xl border border-slate-200 bg-white overflow-hidden focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100">
+                      <span className="bg-slate-50 border-r border-slate-200 px-3 py-2.5 text-xs font-medium text-slate-500 whitespace-nowrap select-none">
+                        /agendar/
+                      </span>
+                      <input
+                        id="cfg-agendamento-slug"
+                        type="text"
+                        placeholder="seu-nome-ou-clinica"
+                        value={agendamentoSlug}
+                        onChange={(e) => {
+                          setCopiedBookingLink(false)
+                          setAgendamentoSlug(
+                            e.target.value
+                              .normalize('NFD')
+                              .replace(/[\u0300-\u036f]/g, '')
+                              .toLowerCase()
+                              .replace(/[^a-z0-9-]+/g, '-')
+                              .replace(/-{2,}/g, '-')
+                              .slice(0, 60),
+                          )
+                        }}
+                        disabled={saving}
+                        className="w-full bg-transparent px-3 py-2 text-sm text-slate-900 outline-none placeholder:text-slate-400"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={!publicBookingUrl}
+                        onClick={() => {
+                          if (!publicBookingUrl) return
+                          void navigator.clipboard.writeText(publicBookingUrl).then(() => {
+                            setCopiedBookingLink(true)
+                            window.setTimeout(() => setCopiedBookingLink(false), 2500)
+                          })
+                        }}
+                      >
+                        {copiedBookingLink ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            Link copiado!
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            Copiar link
+                          </>
+                        )}
+                      </Button>
+
+                      {isSavedAndActive && publicBookingUrl && (
+                        <a
+                          href={publicBookingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 transition-colors"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Abrir página
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
+                  {publicBookingUrl && (
+                    <p className="text-xs text-slate-600 break-all">
+                      Link para compartilhar:{' '}
+                      <span className="font-mono font-semibold text-blue-800">
+                        {publicBookingUrl}
+                      </span>
+                      {!isSavedAndActive && agendamentoOnlineAtivo && (
+                        <span className="ml-1.5 text-amber-700 font-medium">
+                          (clique em &ldquo;Salvar alterações&rdquo; abaixo para ativar)
+                        </span>
+                      )}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )
+          })()}
 
           {/* Assinatura digitalizada */}
           <div className="border-t border-slate-100 pt-5 space-y-3">

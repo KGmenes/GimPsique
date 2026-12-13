@@ -358,6 +358,9 @@ export function PacientesPage() {
                           </span>
                         )}
                         <Badge tone={statusInfo.tone}>{statusInfo.label}</Badge>
+                        {paciente.origem_agendamento_online && (
+                          <Badge tone="blue">Agendamento online</Badge>
+                        )}
 
                         {!privacyMode && paciente.nivel_risco === 'alto' && (
                           <Badge tone="rose">

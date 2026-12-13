@@ -10,6 +10,7 @@ import { AuthProvider } from '@/contexts/AuthContext'
 import { PrivacyProvider } from '@/contexts/PrivacyContext'
 import { ThemeProvider } from '@/contexts/ThemeContext'
 import { AdminPage } from '@/pages/AdminPage'
+import { AgendamentoPublicoPage } from '@/pages/AgendamentoPublicoPage'
 import { AgendaPage } from '@/pages/AgendaPage'
 import { CadastroPage } from '@/pages/CadastroPage'
 import { ConfiguracoesPage } from '@/pages/ConfiguracoesPage'
@@ -36,6 +37,9 @@ export function App() {
                 <Route path="/" element={<DashboardPage />} />
               </Route>
             </Route>
+
+            {/* Página pública de agendamento online por psicólogo */}
+            <Route path="/agendar/:slug" element={<AgendamentoPublicoPage />} />
 
             <Route element={<PublicOnlyRoute />}>
               <Route path="/login" element={<LoginPage />} />

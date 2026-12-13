@@ -65,6 +65,7 @@ const statusMeta: Record<
   SessaoStatus,
   { label: string; tone: 'blue' | 'emerald' | 'rose' | 'amber' | 'slate' }
 > = {
+  aguardando_confirmacao: { label: 'Aguardando confirmação', tone: 'amber' },
   agendada: { label: 'Agendada', tone: 'blue' },
   confirmada: { label: 'Confirmada', tone: 'blue' },
   realizada: { label: 'Realizada', tone: 'emerald' },

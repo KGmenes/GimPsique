@@ -5,7 +5,7 @@ export function isAbsenceStatus(status: SessaoStatus): boolean {
 }
 
 export function isNonBillableStatus(status: SessaoStatus): boolean {
-  return status === 'cancelada' || status === 'remarcada'
+  return status === 'cancelada' || status === 'remarcada' || status === 'aguardando_confirmacao'
 }
 
 /**

@@ -504,3 +504,68 @@ CREATE POLICY ia_uso_mensal_own_select ON public.ia_uso_mensal
 
 CREATE INDEX IF NOT EXISTS idx_ia_uso_mensal_periodo ON public.ia_uso_mensal (ano DESC, mes DESC);
 CREATE INDEX IF NOT EXISTS idx_ia_uso_mensal_psicologo ON public.ia_uso_mensal (psicologo_id, ano DESC, mes DESC);
+
+-- ----------------------------------------------------------------------------
+-- 9. Página Pública de Agendamento Online (/agendar/:slug)
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.psicologos
+  ADD COLUMN IF NOT EXISTS agendamento_online_ativo boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS agendamento_slug text;
+
+ALTER TABLE public.psicologos DROP CONSTRAINT IF EXISTS psicologos_agendamento_slug_check;
+ALTER TABLE public.psicologos
+  ADD CONSTRAINT psicologos_agendamento_slug_check
+  CHECK (
+    agendamento_slug IS NULL OR (
+      agendamento_slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+      AND char_length(agendamento_slug) BETWEEN 3 AND 60
+    )
+  );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_psicologos_agendamento_slug_unique
+  ON public.psicologos (lower(agendamento_slug))
+  WHERE agendamento_slug IS NOT NULL;
+
+ALTER TABLE public.pacientes
+  ADD COLUMN IF NOT EXISTS origem_agendamento_online boolean NOT NULL DEFAULT false;
+
+ALTER TABLE public.sessoes
+  ADD COLUMN IF NOT EXISTS origem_agendamento_online boolean NOT NULL DEFAULT false;
+
+ALTER TABLE public.sessoes DROP CONSTRAINT IF EXISTS sessoes_status_check;
+ALTER TABLE public.sessoes
+  ADD CONSTRAINT sessoes_status_check
+  CHECK (
+    status = ANY (ARRAY[
+      'aguardando_confirmacao'::text,
+      'agendada'::text,
+      'confirmada'::text,
+      'realizada'::text,
+      'falta'::text,
+      'falta_justificada'::text,
+      'remarcada'::text,
+      'cancelada'::text
+    ])
+  );
+
+CREATE INDEX IF NOT EXISTS idx_sessoes_psicologo_aguardando
+  ON public.sessoes (psicologo_id, data_hora)
+  WHERE status = 'aguardando_confirmacao';
+
+CREATE TABLE IF NOT EXISTS public.agendamento_publico_tentativas (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ip_hash text NOT NULL,
+  telefone_hash text,
+  psicologo_id uuid REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  sucesso boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.agendamento_publico_tentativas ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.agendamento_publico_tentativas FROM PUBLIC, anonymous, authenticated;
+
+CREATE INDEX IF NOT EXISTS idx_agendamento_tentativas_ip
+  ON public.agendamento_publico_tentativas (ip_hash, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agendamento_tentativas_tel
+  ON public.agendamento_publico_tentativas (telefone_hash, created_at DESC)
+  WHERE telefone_hash IS NOT NULL;

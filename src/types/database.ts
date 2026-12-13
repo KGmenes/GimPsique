@@ -4,6 +4,7 @@ export type ModalidadeSessao = 'presencial' | 'online'
 export type NivelRisco = 'baixo' | 'moderado' | 'alto'
 
 export type SessaoStatus =
+  | 'aguardando_confirmacao'
   | 'agendada'
   | 'confirmada'
   | 'realizada'
@@ -13,6 +14,11 @@ export type SessaoStatus =
   | 'cancelada'
 
 export const SESSAO_STATUS_OPTIONS: { value: SessaoStatus; label: string; shortLabel: string }[] = [
+  {
+    value: 'aguardando_confirmacao',
+    label: 'Aguardando confirmação',
+    shortLabel: 'Aguard. confirm.',
+  },
   { value: 'agendada', label: 'Agendada', shortLabel: 'Agendada' },
   { value: 'confirmada', label: 'Confirmada', shortLabel: 'Confirmada' },
   { value: 'realizada', label: 'Realizada', shortLabel: 'Realizada' },
@@ -114,6 +120,9 @@ export interface Psicologo {
   dias_atendimento?: number[] | null
   horario_atendimento_inicio?: string | null
   horario_atendimento_fim?: string | null
+  // Página pública de agendamento online
+  agendamento_online_ativo?: boolean
+  agendamento_slug?: string | null
   created_at: string
   updated_at: string
 }
@@ -160,6 +169,7 @@ export interface Paciente {
   atividade_fisica_descricao: string | null
   habitos_lazer: string | null
   observacoes: string | null
+  origem_agendamento_online?: boolean
   created_at: string
   updated_at: string
 }
@@ -190,6 +200,7 @@ export interface Sessao {
   status_pagamento: StatusPagamentoSessao
   forma_pagamento: FormaPagamentoSessao | null
   data_pagamento: string | null
+  origem_agendamento_online?: boolean
   created_at: string
   updated_at: string
 }
@@ -220,6 +231,7 @@ export interface TransacaoFinanceira {
   data_vencimento: string
   data_pagamento: string | null
   observacoes: string | null
+  origem_agendamento_online?: boolean
   created_at: string
   updated_at: string
 }
