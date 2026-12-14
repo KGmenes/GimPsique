@@ -30,6 +30,7 @@ export interface SignUpInput {
 interface AuthResult {
   error: string | null
   retryAfterSeconds?: number
+  requiresEmailConfirmation?: boolean
 }
 
 interface AuthContextValue {
@@ -409,11 +410,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    const triggerConfirmationCodeEmail = async () => {
+    const finalizeSignupSecurity = async (
+      createdProfile: Psicologo | null,
+    ): Promise<{ requiresEmailConfirmation: boolean; updatedProfile: Psicologo | null }> => {
       try {
         const token = await getAuthBearerToken()
-        if (!token) return
+        if (!token) {
+          return { requiresEmailConfirmation: false, updatedProfile: createdProfile }
+        }
+
+        // 1. Registra aceite dos termos no servidor com IP e navegador resumido (auditoria admin)
         await fetch('/api/auth-security', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            acao: 'registrar_aceite_termos',
+            version: SITE_CONFIG.termsVersion,
+          }),
+        }).catch(() => {})
+
+        // 2. Tenta enviar código de 6 dígitos; se Resend não estiver configurado ou falhar,
+        //    libera o acesso como "e-mail pendente de confirmação" sem travar o cadastro.
+        const resp = await fetch('/api/auth-security', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -421,8 +442,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           },
           body: JSON.stringify({ acao: 'enviar_codigo_confirmacao' }),
         })
+
+        const data = (await resp.json().catch(() => null)) as {
+          emailSent?: boolean
+          deliveryStatus?: 'enviado' | 'nao_configurado' | 'falha_envio'
+        } | null
+
+        const deliveryStatus =
+          data?.deliveryStatus ?? (data?.emailSent ? 'enviado' : 'falha_envio')
+        const updatedProfile = createdProfile
+          ? { ...createdProfile, email_confirmacao_envio_status: deliveryStatus }
+          : null
+
+        return {
+          requiresEmailConfirmation: Boolean(data?.emailSent),
+          updatedProfile,
+        }
       } catch {
-        // Usuário pode reenviar na tela de confirmação caso o envio inicial falhe
+        return { requiresEmailConfirmation: false, updatedProfile: createdProfile }
       }
     }
 
@@ -458,10 +495,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           isNewSignup: true,
           acceptedTerms: true,
         })
+        const sec = await finalizeSignupSecurity(profile)
         setUser(retryUser)
-        setPsicologo(profile)
-        await triggerConfirmationCodeEmail()
-        return { error: null }
+        setPsicologo(sec.updatedProfile)
+        return { error: null, requiresEmailConfirmation: sec.requiresEmailConfirmation }
       }
 
       const profile = await fetchOrCreatePsicologo(createdUser, {
@@ -471,10 +508,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isNewSignup: true,
         acceptedTerms: true,
       })
+      const sec = await finalizeSignupSecurity(profile)
       setUser(createdUser)
-      setPsicologo(profile)
-      await triggerConfirmationCodeEmail()
-      return { error: null }
+      setPsicologo(sec.updatedProfile)
+      return { error: null, requiresEmailConfirmation: sec.requiresEmailConfirmation }
     } catch (err) {
       const message = err instanceof Error ? err.message : null
       return { error: translateAuthError(message) }

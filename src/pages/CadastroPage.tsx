@@ -89,7 +89,11 @@ export function CadastroPage() {
       return
     }
 
-    navigate('/confirmar-email', { replace: true })
+    if (result.requiresEmailConfirmation) {
+      navigate('/confirmar-email', { replace: true })
+    } else {
+      navigate('/', { replace: true })
+    }
   }
 
   return (

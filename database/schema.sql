@@ -1004,8 +1004,11 @@ CREATE INDEX IF NOT EXISTS idx_seedmkt_interesses_created
 ALTER TABLE public.psicologos
   ADD COLUMN IF NOT EXISTS termos_aceitos_em TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS termos_versao TEXT,
+  ADD COLUMN IF NOT EXISTS termos_aceitos_ip TEXT,
+  ADD COLUMN IF NOT EXISTS termos_aceitos_navegador TEXT,
   ADD COLUMN IF NOT EXISTS email_confirmado BOOLEAN NOT NULL DEFAULT true,
-  ADD COLUMN IF NOT EXISTS email_confirmado_em TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS email_confirmado_em TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS email_confirmacao_envio_status TEXT;
 
 UPDATE public.psicologos
   SET termos_versao = '2026-12-14'
@@ -1040,9 +1043,11 @@ BEGIN
     IF lower(NEW.email) = 'gimeneskevin@gmail.com' THEN
       NEW.email_confirmado := true;
       NEW.email_confirmado_em := COALESCE(NEW.email_confirmado_em, now());
+      NEW.email_confirmacao_envio_status := COALESCE(NEW.email_confirmacao_envio_status, 'enviado');
     ELSIF current_user = 'authenticated' THEN
       NEW.email_confirmado := false;
       NEW.email_confirmado_em := NULL;
+      NEW.email_confirmacao_envio_status := NULL;
     END IF;
     RETURN NEW;
   END IF;
@@ -1051,6 +1056,9 @@ BEGIN
     IF current_user = 'authenticated' THEN
       NEW.email_confirmado := OLD.email_confirmado;
       NEW.email_confirmado_em := OLD.email_confirmado_em;
+      NEW.email_confirmacao_envio_status := OLD.email_confirmacao_envio_status;
+      NEW.termos_aceitos_ip := OLD.termos_aceitos_ip;
+      NEW.termos_aceitos_navegador := OLD.termos_aceitos_navegador;
     END IF;
     RETURN NEW;
   END IF;

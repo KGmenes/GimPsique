@@ -1,6 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { CheckCircle2, Loader2, LogOut, MailCheck, RefreshCw, ShieldCheck } from 'lucide-react'
+import {
+  ArrowRight,
+  CheckCircle2,
+  Loader2,
+  LogOut,
+  MailCheck,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -12,6 +20,8 @@ import { getAuthBearerToken } from '@/lib/neon'
 interface EmailConfirmationGateProps {
   email: string
   createdAt?: string | null
+  allowContinuePending?: boolean
+  onContinuePending?: () => void
   onConfirmed: () => Promise<void>
   onSignOut: () => Promise<void>
 }
@@ -30,6 +40,8 @@ function computeInitialCooldown(createdAt?: string | null): number {
 export function EmailConfirmationGate({
   email,
   createdAt,
+  allowContinuePending = false,
+  onContinuePending,
   onConfirmed,
   onSignOut,
 }: EmailConfirmationGateProps) {
@@ -37,8 +49,15 @@ export function EmailConfirmationGate({
   const [submitting, setSubmitting] = useState(false)
   const [resending, setResending] = useState(false)
   const [cooldown, setCooldown] = useState<number>(() => computeInitialCooldown(createdAt))
+  const [canSkipNow, setCanSkipNow] = useState<boolean>(allowContinuePending)
   const [error, setError] = useState<string | null>(null)
   const [infoMessage, setInfoMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (allowContinuePending) {
+      setCanSkipNow(true)
+    }
+  }, [allowContinuePending])
 
   useEffect(() => {
     if (cooldown <= 0) return
@@ -128,6 +147,8 @@ export function EmailConfirmationGate({
       const data = (await response.json().catch(() => null)) as {
         ok?: boolean
         alreadyConfirmed?: boolean
+        emailSent?: boolean
+        fallbackPending?: boolean
         cooldownSeconds?: number
         retry_after_seconds?: number
         message?: string
@@ -136,6 +157,15 @@ export function EmailConfirmationGate({
 
       if (data?.alreadyConfirmed) {
         await onConfirmed()
+        return
+      }
+
+      if (data?.fallbackPending || data?.emailSent === false) {
+        setCanSkipNow(true)
+        setInfoMessage(
+          data?.message ||
+            'Não conseguimos enviar o e-mail de confirmação agora. Você pode entrar no sistema normalmente e confirmar depois nas Configurações.',
+        )
         return
       }
 
@@ -191,7 +221,7 @@ export function EmailConfirmationGate({
           )}
 
           {infoMessage && (
-            <Alert tone="success" title="Código enviado">
+            <Alert tone="success" title="Aviso">
               {infoMessage}
             </Alert>
           )}
@@ -251,7 +281,7 @@ export function EmailConfirmationGate({
               {resending ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Reenviando código...
+                  Enviando código...
                 </>
               ) : cooldown > 0 ? (
                 <>
@@ -265,6 +295,19 @@ export function EmailConfirmationGate({
                 </>
               )}
             </Button>
+
+            {canSkipNow && onContinuePending && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={onContinuePending}
+                className="w-full"
+              >
+                Continuar para o sistema e confirmar depois
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            )}
 
             <div className="flex items-start gap-2 rounded-xl bg-slate-50 px-3 py-2 text-left text-[11px] text-slate-600">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-700" />
@@ -315,8 +358,14 @@ export function ConfirmarEmailPage() {
     return <Navigate to="/" replace />
   }
 
+  const allowContinuePending = psicologo?.email_confirmacao_envio_status !== 'enviado'
+
   async function handleConfirmed() {
     await refreshProfile()
+    navigate('/', { replace: true })
+  }
+
+  function handleContinuePending() {
     navigate('/', { replace: true })
   }
 
@@ -324,6 +373,8 @@ export function ConfirmarEmailPage() {
     <EmailConfirmationGate
       email={psicologo?.email || user.email}
       createdAt={psicologo?.created_at}
+      allowContinuePending={allowContinuePending}
+      onContinuePending={handleContinuePending}
       onConfirmed={handleConfirmed}
       onSignOut={signOut}
     />

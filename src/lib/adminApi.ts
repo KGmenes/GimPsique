@@ -55,8 +55,11 @@ export interface AdminPsicologoRow {
   ia_uso_total: number | null
   termos_aceitos_em: string | null
   termos_versao: string | null
+  termos_aceitos_ip: string | null
+  termos_aceitos_navegador: string | null
   email_confirmado?: boolean
   email_confirmado_em: string | null
+  email_confirmacao_envio_status: 'enviado' | 'nao_configurado' | 'falha_envio' | 'confirmado_manual' | null
   created_at: string
   total_pacientes: number
   total_sessoes: number
@@ -155,6 +158,7 @@ export interface AdminPainelResponse {
   iaHistoricoMensal: AdminIaUsoMensalRow[]
   feedbacksUsuarios: AdminFeedbackUsuarioRow[]
   seedMktInteresses: AdminSeedMktInteresseRow[]
+  emailServiceConfigured?: boolean
 }
 
 async function callAdminApi<T>(payload: Record<string, unknown>): Promise<T> {
@@ -402,5 +406,12 @@ export function atualizarStatusFeedback(params: {
   return callAdminApi<{ ok: true; id: string; status: StatusFeedbackUsuario }>({
     acao: 'atualizar_status_feedback',
     ...params,
+  })
+}
+
+export function confirmarEmailManual(targetId: string) {
+  return callAdminApi<{ ok: true; message: string }>({
+    acao: 'confirmar_email_manual',
+    targetId,
   })
 }

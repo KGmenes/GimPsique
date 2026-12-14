@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { getSupportWhatsAppUrl, SITE_CONFIG } from '@/config/siteConfig'
 import { useAuth } from '@/contexts/AuthContext'
-import { neon } from '@/lib/neon'
+import { getAuthBearerToken } from '@/lib/neon'
 import { getInitialRouteForPsicologo } from '@/lib/personalizacao'
 import {
   criarCheckoutAssinaturaAsaas,
@@ -240,43 +240,53 @@ function SubscriptionPaywallGate({
   )
 }
 
-function TermsReacceptGate({
-  psicologoId,
+function TermsAcceptanceOverlay({
   email,
   previousVersion,
+  isExistingWithoutRecord,
   onAccepted,
-  onSignOut,
 }: {
-  psicologoId: string
   email: string
   previousVersion: string | null
+  isExistingWithoutRecord: boolean
   onAccepted: () => Promise<void>
-  onSignOut: () => Promise<void>
 }) {
   const [checked, setChecked] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [legalDoc, setLegalDoc] = useState<LegalDocKind | null>(null)
+  const [minimized, setMinimized] = useState(false)
 
   async function handleAccept() {
     setError(null)
     if (!checked) {
-      setError('Marque a caixa de confirmação após ler os novos Termos de Uso e Política de Privacidade.')
+      setError('Marque a caixa de confirmação após ler os Termos de Uso e a Política de Privacidade.')
       return
     }
 
     setSaving(true)
     try {
-      const { error: updateErr } = await neon
-        .from('psicologos')
-        .update({
-          termos_aceitos_em: new Date().toISOString(),
-          termos_versao: SITE_CONFIG.termsVersion,
-        })
-        .eq('id', psicologoId)
+      const token = await getAuthBearerToken()
+      if (!token) {
+        setError('Sua sessão expirou. Recarregue a página e entre novamente.')
+        return
+      }
 
-      if (updateErr) {
-        setError('Não foi possível registrar seu aceite agora. Tente novamente em instantes.')
+      const response = await fetch('/api/auth-security', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          acao: 'registrar_aceite_termos',
+          version: SITE_CONFIG.termsVersion,
+        }),
+      })
+
+      const data = (await response.json().catch(() => null)) as { ok?: boolean; error?: string } | null
+      if (!response.ok || !data?.ok) {
+        setError(data?.error || 'Não foi possível registrar seu aceite agora. Tente novamente.')
         return
       }
 
@@ -288,124 +298,162 @@ function TermsReacceptGate({
     }
   }
 
-  return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-blue-50/80 via-slate-50 to-white px-4 py-10">
-      <div className="mb-6">
-        <GimPsiqueLogo size="lg" showSubtitle />
-      </div>
-
-      <Card className="w-full max-w-lg border-slate-200/90 shadow-xl">
-        <CardContent className="p-6 sm:p-7 space-y-5">
-          <div className="text-center space-y-2">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-100 text-blue-800">
-              <FileCheck2 className="h-7 w-7" />
-            </div>
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
-              Atualizamos nossos Termos de Uso
-            </h1>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Os Termos de Uso e a Política de Privacidade do{' '}
-              <strong>{SITE_CONFIG.brandName}</strong> foram atualizados para a versão{' '}
-              <strong>{SITE_CONFIG.termsVersion}</strong>
-              {previousVersion ? ` (anterior: ${previousVersion})` : ''}.
-            </p>
-          </div>
-
-          <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-left text-xs text-emerald-950">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+  if (minimized) {
+    return (
+      <div className="fixed bottom-4 left-4 right-4 z-40 mx-auto max-w-xl">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur-sm">
+          <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-700 min-w-0">
+            <FileCheck2 className="h-4 w-4 shrink-0 text-blue-700" />
             <span>
-              <strong>Todos os seus dados estão intactos:</strong> pacientes, agenda, prontuários e
-              financeiro da conta <strong>{email}</strong> não foram alterados. Basta confirmar o
-              aceite para continuar.
+              <strong>Termos de Uso (v. {SITE_CONFIG.termsVersion})</strong> aguardando seu aceite.
             </span>
           </div>
+          <Button size="sm" onClick={() => setMinimized(false)}>
+            Revisar e aceitar
+          </Button>
+        </div>
+      </div>
+    )
+  }
 
-          {error && (
-            <Alert tone="error" title="Confirmação necessária">
-              {error}
-            </Alert>
-          )}
+  return (
+    <>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Aceite dos Termos de Uso e Política de Privacidade"
+        className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/35 p-3 sm:p-4 backdrop-blur-[1.5px]"
+      >
+        <Card className="w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain border-slate-200/90 bg-white shadow-2xl">
+          <CardContent className="p-5 sm:p-7 space-y-4">
+            <div className="flex justify-center">
+              <GimPsiqueLogo size="sm" showSubtitle />
+            </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
-            <label
-              htmlFor="reaccept-terms-checkbox"
-              className="flex items-start gap-3 cursor-pointer select-none"
-            >
-              <input
-                id="reaccept-terms-checkbox"
-                type="checkbox"
-                checked={checked}
-                onChange={(e) => setChecked(e.target.checked)}
-                disabled={saving}
-                className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-blue-700 focus:ring-2 focus:ring-blue-600/30 cursor-pointer"
-              />
-              <span className="text-xs sm:text-sm leading-relaxed text-slate-700">
-                Li e concordo com os{' '}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault()
-                    setLegalDoc('termos')
-                  }}
-                  className="font-semibold text-blue-700 hover:text-blue-800 underline underline-offset-2 cursor-pointer"
-                >
-                  Termos de Uso
-                </button>{' '}
-                e a{' '}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault()
-                    setLegalDoc('privacidade')
-                  }}
-                  className="font-semibold text-blue-700 hover:text-blue-800 underline underline-offset-2 cursor-pointer"
-                >
-                  Política de Privacidade
-                </button>{' '}
-                (versão {SITE_CONFIG.termsVersion}).
+            <div className="text-center space-y-1.5">
+              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-100 text-blue-800">
+                <FileCheck2 className="h-6 w-6" />
+              </div>
+              <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900">
+                {isExistingWithoutRecord
+                  ? 'Confirme os Termos de Uso do GimPsique'
+                  : 'Atualizamos nossos Termos de Uso'}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                {isExistingWithoutRecord ? (
+                  <>
+                    Publicamos os novos Termos de Uso e Política de Privacidade (versão{' '}
+                    <strong>{SITE_CONFIG.termsVersion}</strong>) em linguagem simples.
+                  </>
+                ) : (
+                  <>
+                    Os Termos de Uso e a Política de Privacidade foram atualizados para a versão{' '}
+                    <strong>{SITE_CONFIG.termsVersion}</strong>
+                    {previousVersion ? ` (anterior: ${previousVersion})` : ''}.
+                  </>
+                )}
+              </p>
+            </div>
+
+            <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/75 px-3.5 py-2.5 text-left text-xs text-emerald-950">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+              <span>
+                <strong>Todos os seus dados continuam intactos e acessíveis:</strong> pacientes,
+                agenda, prontuários e financeiro da conta <strong>{email}</strong> não foram
+                alterados nem escondidos.
               </span>
-            </label>
-          </div>
+            </div>
 
-          <div className="flex flex-col gap-2.5">
-            <Button
-              size="lg"
-              onClick={() => void handleAccept()}
-              disabled={saving || !checked}
-              className="w-full"
-            >
-              {saving ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Registrando aceite...
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="h-4 w-4" />
-                  Aceitar e continuar
-                </>
+            {error && (
+              <Alert tone="error" title="Confirmação necessária">
+                {error}
+              </Alert>
+            )}
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50/85 p-3.5">
+              <label
+                htmlFor="reaccept-terms-checkbox"
+                className="flex items-start gap-3 cursor-pointer select-none"
+              >
+                <input
+                  id="reaccept-terms-checkbox"
+                  type="checkbox"
+                  checked={checked}
+                  onChange={(e) => setChecked(e.target.checked)}
+                  disabled={saving}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-blue-700 focus:ring-2 focus:ring-blue-600/30 cursor-pointer"
+                />
+                <span className="text-xs sm:text-sm leading-relaxed text-slate-700">
+                  Li e concordo com os{' '}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      setLegalDoc('termos')
+                    }}
+                    className="font-semibold text-blue-700 hover:text-blue-800 underline underline-offset-2 cursor-pointer"
+                  >
+                    Termos de Uso
+                  </button>{' '}
+                  e a{' '}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      setLegalDoc('privacidade')
+                    }}
+                    className="font-semibold text-blue-700 hover:text-blue-800 underline underline-offset-2 cursor-pointer"
+                  >
+                    Política de Privacidade
+                  </button>{' '}
+                  (versão {SITE_CONFIG.termsVersion}).
+                </span>
+              </label>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <Button
+                size="lg"
+                onClick={() => void handleAccept()}
+                disabled={saving || !checked}
+                className="w-full"
+              >
+                {saving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Registrando aceite...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="h-4 w-4" />
+                    Aceitar e continuar
+                  </>
+                )}
+              </Button>
+
+              {isExistingWithoutRecord && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setMinimized(true)}
+                  disabled={saving}
+                  className="mx-auto text-slate-500"
+                >
+                  Lembrar depois (continuar usando agora)
+                </Button>
               )}
-            </Button>
-
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => void onSignOut()}
-              className="mx-auto text-slate-500"
-            >
-              <LogOut className="h-4 w-4" />
-              Sair da conta
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
 
       <LegalDocumentModal
         doc={legalDoc}
         onClose={() => setLegalDoc(null)}
         onSwitchDoc={(doc) => setLegalDoc(doc)}
       />
-    </div>
+    </>
   )
 }
 
@@ -419,6 +467,32 @@ function isOwnerAccount(
   return normalized === SUPER_ADMIN_EMAIL || role === 'super_admin'
 }
 
+function shouldBlockForEmailConfirmation(
+  owner: boolean,
+  psicologo: {
+    email_confirmado?: boolean
+    email_confirmacao_envio_status?: string | null
+  } | null,
+): boolean {
+  if (owner || !psicologo) return false
+  // Só exige confirmação antes de entrar quando o e-mail de confirmação foi efetivamente enviado
+  return (
+    psicologo.email_confirmado === false &&
+    psicologo.email_confirmacao_envio_status === 'enviado'
+  )
+}
+
+function needsTermsPrompt(
+  owner: boolean,
+  psicologo: {
+    termos_aceitos_em?: string | null
+    termos_versao?: string | null
+  } | null,
+): boolean {
+  if (owner || !psicologo) return false
+  return !psicologo.termos_aceitos_em || psicologo.termos_versao !== SITE_CONFIG.termsVersion
+}
+
 export function RootHomeGate({ publicElement }: { publicElement: ReactNode }) {
   const { user, psicologo, loading, refreshProfile, signOut } = useAuth()
 
@@ -427,29 +501,12 @@ export function RootHomeGate({ publicElement }: { publicElement: ReactNode }) {
 
   const owner = isOwnerAccount(psicologo?.email || user.email, psicologo?.role)
 
-  if (!owner && psicologo && psicologo.email_confirmado === false) {
+  if (shouldBlockForEmailConfirmation(owner, psicologo) && psicologo) {
     return (
       <EmailConfirmationGate
         email={psicologo.email || user.email}
         createdAt={psicologo.created_at}
         onConfirmed={refreshProfile}
-        onSignOut={signOut}
-      />
-    )
-  }
-
-  if (
-    !owner &&
-    psicologo &&
-    psicologo.termos_versao &&
-    psicologo.termos_versao !== SITE_CONFIG.termsVersion
-  ) {
-    return (
-      <TermsReacceptGate
-        psicologoId={psicologo.id}
-        email={psicologo.email || user.email}
-        previousVersion={psicologo.termos_versao}
-        onAccepted={refreshProfile}
         onSignOut={signOut}
       />
     )
@@ -487,7 +544,21 @@ export function RootHomeGate({ publicElement }: { publicElement: ReactNode }) {
     }
   }
 
-  return <Outlet />
+  const showTerms = needsTermsPrompt(owner, psicologo)
+
+  return (
+    <>
+      <Outlet />
+      {showTerms && psicologo && (
+        <TermsAcceptanceOverlay
+          email={psicologo.email || user.email}
+          previousVersion={psicologo.termos_versao ?? null}
+          isExistingWithoutRecord={!psicologo.termos_aceitos_em}
+          onAccepted={refreshProfile}
+        />
+      )}
+    </>
+  )
 }
 
 export function PrivateRoute() {
@@ -498,29 +569,12 @@ export function PrivateRoute() {
 
   const owner = isOwnerAccount(psicologo?.email || user.email, psicologo?.role)
 
-  if (!owner && psicologo && psicologo.email_confirmado === false) {
+  if (shouldBlockForEmailConfirmation(owner, psicologo) && psicologo) {
     return (
       <EmailConfirmationGate
         email={psicologo.email || user.email}
         createdAt={psicologo.created_at}
         onConfirmed={refreshProfile}
-        onSignOut={signOut}
-      />
-    )
-  }
-
-  if (
-    !owner &&
-    psicologo &&
-    psicologo.termos_versao &&
-    psicologo.termos_versao !== SITE_CONFIG.termsVersion
-  ) {
-    return (
-      <TermsReacceptGate
-        psicologoId={psicologo.id}
-        email={psicologo.email || user.email}
-        previousVersion={psicologo.termos_versao}
-        onAccepted={refreshProfile}
         onSignOut={signOut}
       />
     )
@@ -538,7 +592,21 @@ export function PrivateRoute() {
     )
   }
 
-  return <Outlet />
+  const showTerms = needsTermsPrompt(owner, psicologo)
+
+  return (
+    <>
+      <Outlet />
+      {showTerms && psicologo && (
+        <TermsAcceptanceOverlay
+          email={psicologo.email || user.email}
+          previousVersion={psicologo.termos_versao ?? null}
+          isExistingWithoutRecord={!psicologo.termos_aceitos_em}
+          onAccepted={refreshProfile}
+        />
+      )}
+    </>
+  )
 }
 
 export function AdminRoute() {
@@ -565,7 +633,7 @@ export function PublicOnlyRoute() {
   if (loading) return <FullPageLoader />
   if (user) {
     const owner = isOwnerAccount(psicologo?.email || user.email, psicologo?.role)
-    if (!owner && psicologo && psicologo.email_confirmado === false) {
+    if (shouldBlockForEmailConfirmation(owner, psicologo)) {
       return <Navigate to="/confirmar-email" replace />
     }
     const initialRoute = getInitialRouteForPsicologo(psicologo)

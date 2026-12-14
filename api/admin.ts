@@ -296,8 +296,11 @@ export async function executarAdminAction(params: {
            p.ia_limite_mensal,
            p.termos_aceitos_em,
            p.termos_versao,
+           p.termos_aceitos_ip,
+           p.termos_aceitos_navegador,
            p.email_confirmado,
            p.email_confirmado_em,
+           p.email_confirmacao_envio_status,
            p.created_at,
            COALESCE(u_cur.geracoes_usadas, 0)::int AS ia_uso_mes_atual,
            (SELECT COALESCE(SUM(u_all.geracoes_usadas), 0)::int FROM public.ia_uso_mensal u_all WHERE u_all.psicologo_id = p.id) AS ia_uso_total,
@@ -332,6 +335,9 @@ export async function executarAdminAction(params: {
             ia_limite_mensal: null,
             ia_uso_mes_atual: null,
             ia_uso_total: null,
+            termos_aceitos_ip: null,
+            termos_aceitos_navegador: null,
+            email_confirmacao_envio_status: null,
           }))
 
       let colaboradores: unknown[] = []
@@ -482,6 +488,7 @@ export async function executarAdminAction(params: {
           iaHistoricoMensal,
           feedbacksUsuarios,
           seedMktInteresses,
+          emailServiceConfigured: actorIsSuperAdmin ? Boolean(process.env.RESEND_API_KEY?.trim()) : undefined,
         },
       }
     }
@@ -2248,6 +2255,89 @@ export async function executarAdminAction(params: {
       return {
         status: 200,
         payload: { ok: true, id: updated.id, status: updated.status },
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // CONFIRMAR E-MAIL MANUALMENTE (DESTRAVA CONTAS QUE CAÍRAM NO SPAM OU PENDENTES)
+    // ------------------------------------------------------------------------
+    if (acao === 'confirmar_email_manual') {
+      if (!hasColabPermission(actor, 'pode_aprovar_psicologos')) {
+        return {
+          status: 403,
+          payload: { error: 'Você não tem permissão para confirmar e-mails manualmente.' },
+        }
+      }
+
+      const targetId = asTrimmed(reqData.targetId, 80)
+      if (!targetId) {
+        return { status: 400, payload: { error: 'Psicólogo inválido.' } }
+      }
+
+      const { rows: targetRows } = await pool.query<ActorRecord>(
+        `SELECT id, auth_user_id, nome, email, role, status_conta
+         FROM public.psicologos
+         WHERE id = $1`,
+        [targetId],
+      )
+      const target = targetRows[0]
+      if (!target) {
+        return { status: 404, payload: { error: 'Psicólogo não encontrado.' } }
+      }
+      if (target.role !== 'psicologo' || target.email.toLowerCase() === SUPER_ADMIN_EMAIL) {
+        return {
+          status: 403,
+          payload: { error: 'Esta ação é permitida apenas para contas de psicólogos.' },
+        }
+      }
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        await client.query(
+          `UPDATE public.psicologos
+           SET email_confirmado = true,
+               email_confirmado_em = COALESCE(email_confirmado_em, NOW()),
+               email_confirmacao_envio_status = 'confirmado_manual',
+               updated_at = NOW()
+           WHERE id = $1`,
+          [target.id],
+        )
+        await client.query(
+          `UPDATE neon_auth."user"
+           SET "emailVerified" = true,
+               "updatedAt" = NOW()
+           WHERE id = $1::uuid`,
+          [target.auth_user_id],
+        )
+        await client.query(
+          `UPDATE public.codigos_verificacao_email
+           SET usado_em = NOW()
+           WHERE email = $1 AND finalidade = 'confirmacao_email' AND usado_em IS NULL`,
+          [target.email.toLowerCase()],
+        )
+        await client.query('COMMIT')
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {})
+        throw txErr
+      } finally {
+        client.release()
+      }
+
+      await logAudit(
+        pool,
+        actor,
+        'confirmar_email_manual',
+        { id: target.id, email: target.email },
+        { origem: 'painel_admin' },
+      )
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          message: `E-mail de ${target.nome} marcado como confirmado manualmente.`,
+        },
       }
     }
 

@@ -142,8 +142,11 @@ export interface Psicologo {
   // Aceite de Termos & Política de Privacidade + Confirmação de e-mail
   termos_aceitos_em?: string | null
   termos_versao?: string | null
+  termos_aceitos_ip?: string | null
+  termos_aceitos_navegador?: string | null
   email_confirmado?: boolean
   email_confirmado_em?: string | null
+  email_confirmacao_envio_status?: 'enviado' | 'nao_configurado' | 'falha_envio' | 'confirmado_manual' | null
   created_at: string
   updated_at: string
 }

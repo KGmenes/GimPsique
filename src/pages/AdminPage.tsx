@@ -48,6 +48,7 @@ import {
   atualizarLimiteIaPadrao,
   atualizarLimiteIaPsicologo,
   atualizarStatusFeedback,
+  confirmarEmailManual,
   criarColaborador,
   definirDescontoProximaFatura,
   editarPerfilSuporte,
@@ -116,6 +117,7 @@ const auditActionLabels: Record<string, string> = {
   atualizar_limite_ia_psicologo: 'Alterou limite mensal de IA da conta',
   atualizar_limite_ia_padrao: 'Alterou limite mensal padrão de IA',
   atualizar_status_feedback: 'Atualizou status de sugestão/reclamação',
+  confirmar_email_manual: 'Confirmou e-mail manualmente',
 }
 
 const feedbackTipoMeta: Record<
@@ -170,6 +172,7 @@ export function AdminPage() {
   const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<'todas' | StatusFeedbackUsuario>('todas')
   const [feedbackTipoFilter, setFeedbackTipoFilter] = useState<'todos' | TipoFeedbackUsuario>('todos')
   const [seedMktInteresses, setSeedMktInteresses] = useState<AdminSeedMktInteresseRow[]>([])
+  const [emailServiceConfigured, setEmailServiceConfigured] = useState<boolean | null>(null)
 
   const [activeTab, setActiveTab] = useState<AdminTab>('psicologos')
   const [search, setSearch] = useState('')
@@ -246,6 +249,9 @@ export function AdminPage() {
       setIaHistoricoMensal(data.iaHistoricoMensal ?? [])
       setFeedbacksUsuarios(data.feedbacksUsuarios ?? [])
       setSeedMktInteresses(data.seedMktInteresses ?? [])
+      setEmailServiceConfigured(
+        typeof data.emailServiceConfigured === 'boolean' ? data.emailServiceConfigured : null,
+      )
     } catch (err) {
       setError(
         err instanceof Error
@@ -313,6 +319,26 @@ export function AdminPage() {
   }, [psicologosWithAccess])
 
   const isSuperAdmin = Boolean(actor?.is_super_admin)
+
+  async function handleConfirmarEmailManual(item: AdminPsicologoRow) {
+    const ok = window.confirm(
+      `Confirmar manualmente o e-mail ${item.email} de ${item.nome}?\n\nIsso libera imediatamente a conta sem exigir o código de 6 dígitos.`,
+    )
+    if (!ok) return
+
+    setError(null)
+    setSuccess(null)
+    setBusyId(item.id)
+    try {
+      const res = await confirmarEmailManual(item.id)
+      setSuccess(res.message || `E-mail de ${item.nome} marcado como confirmado manualmente.`)
+      await loadPainel()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao confirmar e-mail manualmente.')
+    } finally {
+      setBusyId(null)
+    }
+  }
 
   async function handleLiberarDias(item: AdminPsicologoRow) {
     const rawDays = releaseDaysById[item.id] ?? '30'
@@ -773,6 +799,15 @@ export function AdminPage() {
           {error}
         </Alert>
       )}
+      {isSuperAdmin && emailServiceConfigured === false && (
+        <Alert tone="warning" title="Envio automático de códigos por e-mail ainda não ativado">
+          O serviço de envio de e-mails (Resend) ainda não está configurado nas variáveis da Vercel.
+          Para não travar novos cadastros, novas contas estão entrando normalmente como{' '}
+          <strong>e-mail pendente de confirmação</strong> e você pode confirmar qualquer conta
+          manualmente abaixo. Assim que o envio estiver configurado e testado, novos cadastros
+          passarão a exigir o código de 6 dígitos antes de entrar.
+        </Alert>
+      )}
 
       {/* KPIs de Relance (Quem está em teste, pago, vencendo e bloqueado) */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1130,6 +1165,13 @@ export function AdminPage() {
                               <Badge tone="amber">
                                 <MailWarning className="h-3 w-3" />
                                 E-mail pendente
+                                {isSuperAdmin && item.email_confirmacao_envio_status === 'nao_configurado'
+                                  ? ' (envio não configurado)'
+                                  : isSuperAdmin && item.email_confirmacao_envio_status === 'falha_envio'
+                                    ? ' (falha no envio)'
+                                    : isSuperAdmin && item.email_confirmacao_envio_status === 'enviado'
+                                      ? ' (código enviado)'
+                                      : ''}
                               </Badge>
                             ) : (
                               <Badge tone="emerald">
@@ -1137,6 +1179,9 @@ export function AdminPage() {
                                 E-mail confirmado
                                 {item.email_confirmado_em
                                   ? ` (${formatShortDatePtBr(item.email_confirmado_em)})`
+                                  : ''}
+                                {isSuperAdmin && item.email_confirmacao_envio_status === 'confirmado_manual'
+                                  ? ' • manual'
                                   : ''}
                               </Badge>
                             )}
@@ -1171,7 +1216,15 @@ export function AdminPage() {
                               <FileCheck2 className="h-3 w-3 text-slate-400" />
                               {item.termos_aceitos_em
                                 ? `Termos v.${item.termos_versao || '2026-12-14'} aceitos em ${formatShortDatePtBr(item.termos_aceitos_em)} às ${formatTimePtBr(item.termos_aceitos_em)}`
-                                : `Conta anterior (Termos v.${item.termos_versao || '2026-12-14'})`}
+                                : `Termos v.${item.termos_versao || '2026-12-14'} pendente de aceite (conta anterior)`}
+                              {isSuperAdmin &&
+                                item.termos_aceitos_em &&
+                                (item.termos_aceitos_ip || item.termos_aceitos_navegador) && (
+                                  <span className="text-slate-400">
+                                    {' '}
+                                    • {[item.termos_aceitos_ip, item.termos_aceitos_navegador].filter(Boolean).join(' · ')}
+                                  </span>
+                                )}
                             </span>
                             {item.abordagem && <span>• {item.abordagem}</span>}
                             <span>
@@ -1192,6 +1245,23 @@ export function AdminPage() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {actor?.permissoes.pode_aprovar_psicologos &&
+                            item.email_confirmado === false && (
+                              <Button
+                                size="sm"
+                                disabled={isBusy}
+                                onClick={() => void handleConfirmarEmailManual(item)}
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <MailCheck className="h-3.5 w-3.5" />
+                                )}
+                                Confirmar e-mail
+                              </Button>
+                            )}
+
                           {isSuperAdmin && (
                             <Button
                               size="sm"

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   Award,
@@ -211,12 +211,14 @@ function slugifyBookingAddress(raw: string): string {
 }
 
 export function ConfiguracoesPage() {
+  const navigate = useNavigate()
   const { psicologo, user, refreshProfile } = useAuth()
   const { privacyMode } = usePrivacy()
   const { setLivePreview } = useThemePreferences()
   const signatureInputRef = useRef<HTMLInputElement | null>(null)
   const [searchParams] = useSearchParams()
   const returnedFromCheckout = searchParams.get('checkout') === 'enviado'
+  const [sendingConfirmCode, setSendingConfirmCode] = useState(false)
 
   const [nome, setNome] = useState('')
   const [crp, setCrp] = useState('')
@@ -927,6 +929,61 @@ export function ConfiguracoesPage() {
     }
   }
 
+  async function handleConfirmarEmailAgora() {
+    if (!psicologo || sendingConfirmCode) return
+    setError(null)
+    setSuccess(null)
+    setSendingConfirmCode(true)
+    try {
+      const token = await getAuthBearerToken()
+      if (!token) {
+        setError('Sua sessão expirou. Faça login novamente.')
+        return
+      }
+      const response = await fetch('/api/auth-security', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ acao: 'enviar_codigo_confirmacao' }),
+      })
+      const data = (await response.json().catch(() => null)) as {
+        ok?: boolean
+        alreadyConfirmed?: boolean
+        emailSent?: boolean
+        fallbackPending?: boolean
+        message?: string
+        error?: string
+      } | null
+
+      if (data?.alreadyConfirmed) {
+        await refreshProfile()
+        setSuccess('Seu e-mail já está confirmado!')
+        return
+      }
+
+      if (data?.emailSent) {
+        await refreshProfile()
+        navigate('/confirmar-email')
+        return
+      }
+
+      if (data?.fallbackPending) {
+        setSuccess(
+          'O envio automático de e-mail está temporariamente indisponível. Você pode continuar usando o sistema normalmente e confirmar depois.',
+        )
+        return
+      }
+
+      setError(data?.error || 'Não foi possível enviar o código de confirmação agora.')
+    } catch {
+      setError('Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.')
+    } finally {
+      setSendingConfirmCode(false)
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!psicologo) return
@@ -1130,6 +1187,50 @@ export function ConfiguracoesPage() {
           </div>
         </Alert>
       )}
+
+      {/* Confirmação de e-mail pendente (quando o cadastro entrou sem bloqueio por falha/ausência de envio) */}
+      {psicologo &&
+        psicologo.email_confirmado === false &&
+        psicologo.role !== 'super_admin' && (
+          <Card className="border-amber-200 bg-amber-50/50">
+            <CardContent className="p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+                  <Mail className="h-5 w-5" />
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-sm font-bold text-slate-900">
+                    Seu e-mail está pendente de confirmação
+                  </p>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Você pode continuar usando o GimPsique normalmente. Quando quiser, confirme o
+                    endereço <strong>{psicologo.email}</strong> com um código de 6 dígitos.
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void handleConfirmarEmailAgora()}
+                disabled={sendingConfirmCode}
+                className="shrink-0 bg-white"
+              >
+                {sendingConfirmCode ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Enviando código...
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-3.5 w-3.5" />
+                    Confirmar e-mail agora
+                  </>
+                )}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
       {/* Estado da Conta e Assinatura Asaas */}
       {subscriptionAccess.state !== 'owner_or_staff' && (

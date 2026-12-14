@@ -17,6 +17,8 @@ const RESET_WINDOW_MS = 15 * 60 * 1000 // 15 minutos
 const CODE_EXPIRY_MINUTES = 15
 const CODE_MAX_ATTEMPTS = 5
 const CODE_RESEND_COOLDOWN_SECONDS = 60
+const CODE_MAX_SENDS_PER_HOUR_EMAIL = 5
+const CODE_MAX_SENDS_PER_HOUR_IP = 15
 
 const ALLOWED_REDIRECT_ORIGINS = [
   'https://www.gimpsique.com.br',
@@ -216,8 +218,8 @@ async function sendCodeEmailViaResend(params: {
     })
 
     if (!response.ok) {
-      const errText = await response.text().catch(() => '')
-      console.error('[GimPsique /api/auth-security] Resend falhou:', response.status, errText)
+      // Nunca registrar o corpo do e-mail nem o código de verificação em logs
+      console.error('[GimPsique /api/auth-security] Resend retornou erro HTTP:', response.status)
       return { ok: false, error: `Resend HTTP ${response.status}` }
     }
     return { ok: true }
@@ -242,6 +244,29 @@ function extractClientIp(req: VercelLikeRequest): string {
   const realIp = req.headers['x-real-ip']
   if (typeof realIp === 'string' && realIp.trim()) return realIp.trim()
   return req.socket?.remoteAddress || 'unknown'
+}
+
+function summarizeUserAgent(raw: unknown): string {
+  const ua = typeof raw === 'string' ? raw.trim() : ''
+  if (!ua) return 'Navegador não identificado'
+
+  let browser = 'Navegador'
+  if (/Edg\//i.test(ua)) browser = 'Edge'
+  else if (/OPR\/|Opera/i.test(ua)) browser = 'Opera'
+  else if (/SamsungBrowser/i.test(ua)) browser = 'Samsung Internet'
+  else if (/CriOS|Chrome\//i.test(ua)) browser = 'Chrome'
+  else if (/FxiOS|Firefox\//i.test(ua)) browser = 'Firefox'
+  else if (/Safari\//i.test(ua)) browser = 'Safari'
+
+  let os = 'Desktop'
+  if (/iPhone/i.test(ua)) os = 'iPhone'
+  else if (/iPad/i.test(ua)) os = 'iPad'
+  else if (/Android/i.test(ua)) os = 'Android'
+  else if (/Windows/i.test(ua)) os = 'Windows'
+  else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS'
+  else if (/Linux/i.test(ua)) os = 'Linux'
+
+  return `${browser} / ${os}`
 }
 
 function formatWaitDuration(seconds: number): string {
@@ -610,6 +635,50 @@ export async function executarAuthSecurityAction(params: {
     }
 
     // ------------------------------------------------------------------------
+    // 3A. REGISTRAR ACEITE DOS TERMOS COM DATA/HORA, VERSÃO, IP E NAVEGADOR RESUMIDO
+    // ------------------------------------------------------------------------
+    if (acao === 'registrar_aceite_termos') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return {
+          status: 401,
+          payload: { error: 'Sessão expirada. Faça login novamente para registrar o aceite.' },
+        }
+      }
+
+      if (!pool) {
+        return {
+          status: 503,
+          payload: { error: 'Serviço de banco de dados indisponível no momento.' },
+        }
+      }
+
+      const rawVersion = typeof reqData.version === 'string' ? reqData.version.trim() : ''
+      const version = rawVersion.slice(0, 40) || '2026-12-14'
+      const safeIp = clientIp.slice(0, 64)
+      const browserSummary = summarizeUserAgent(req.headers['user-agent'])
+
+      await pool.query(
+        `UPDATE public.psicologos
+         SET termos_aceitos_em = NOW(),
+             termos_versao = $1,
+             termos_aceitos_ip = $2,
+             termos_aceitos_navegador = $3,
+             updated_at = NOW()
+         WHERE id = $4`,
+        [version, safeIp, browserSummary, profile.id],
+      )
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          termos_versao: version,
+        },
+      }
+    }
+
+    // ------------------------------------------------------------------------
     // 3B. ENVIAR CÓDIGO DE 6 DÍGITOS PARA CONFIRMAÇÃO DE E-MAIL (AUTENTICADO)
     // ------------------------------------------------------------------------
     if (acao === 'enviar_codigo_confirmacao') {
@@ -624,7 +693,7 @@ export async function executarAuthSecurityAction(params: {
       if (profile.email_confirmado) {
         return {
           status: 200,
-          payload: { ok: true, alreadyConfirmed: true },
+          payload: { ok: true, alreadyConfirmed: true, emailSent: false },
         }
       }
 
@@ -632,6 +701,27 @@ export async function executarAuthSecurityAction(params: {
         return {
           status: 503,
           payload: { error: 'Serviço de banco de dados indisponível no momento.' },
+        }
+      }
+
+      if (!resolvedResendKey) {
+        await pool.query(
+          `UPDATE public.psicologos
+           SET email_confirmacao_envio_status = 'nao_configurado',
+               updated_at = NOW()
+           WHERE id = $1 AND email_confirmado = false`,
+          [profile.id],
+        )
+        return {
+          status: 200,
+          payload: {
+            ok: true,
+            emailSent: false,
+            fallbackPending: true,
+            deliveryStatus: 'nao_configurado',
+            message:
+              'Seu acesso foi liberado com e-mail pendente de confirmação. Você poderá confirmar depois nas Configurações.',
+          },
         }
       }
 
@@ -658,12 +748,36 @@ export async function executarAuthSecurityAction(params: {
         }
       }
 
-      if (!resolvedResendKey) {
+      // Limite de reenvios por janela de 1 hora (por conta e por IP)
+      const [{ rows: emailHourRows }, { rows: ipHourRows }] = await Promise.all([
+        pool.query<{ cnt: number }>(
+          `SELECT COUNT(*)::int AS cnt
+           FROM public.codigos_verificacao_email
+           WHERE email = $1
+             AND finalidade = 'confirmacao_email'
+             AND created_at > NOW() - INTERVAL '1 hour'`,
+          [profile.email],
+        ),
+        pool.query<{ cnt: number }>(
+          `SELECT COUNT(*)::int AS cnt
+           FROM public.codigos_verificacao_email
+           WHERE solicitado_ip_hash = $1
+             AND finalidade = 'confirmacao_email'
+             AND created_at > NOW() - INTERVAL '1 hour'`,
+          [ipHash],
+        ),
+      ])
+
+      if (
+        (emailHourRows[0]?.cnt ?? 0) >= CODE_MAX_SENDS_PER_HOUR_EMAIL ||
+        (ipHourRows[0]?.cnt ?? 0) >= CODE_MAX_SENDS_PER_HOUR_IP
+      ) {
         return {
-          status: 503,
+          status: 429,
           payload: {
             error:
-              'O serviço de envio de e-mail ainda não está configurado no servidor. Avise o suporte do GimPsique.',
+              'Você atingiu o limite de envios de código nesta hora. Aguarde alguns minutos ou fale com o suporte.',
+            retry_after_seconds: 300,
           },
         }
       }
@@ -671,6 +785,7 @@ export async function executarAuthSecurityAction(params: {
       const code = String(randomInt(100000, 1000000))
       const codeHash = hashVerificationCode(profile.email, 'confirmacao_email', code)
 
+      // Invalida qualquer código anterior ainda aberto antes de gravar o novo hash
       await pool.query(
         `UPDATE public.codigos_verificacao_email
          SET usado_em = NOW()
@@ -702,19 +817,41 @@ export async function executarAuthSecurityAction(params: {
             .query(`DELETE FROM public.codigos_verificacao_email WHERE id = $1`, [inserted[0].id])
             .catch(() => {})
         }
+        await pool.query(
+          `UPDATE public.psicologos
+           SET email_confirmacao_envio_status = 'falha_envio',
+               updated_at = NOW()
+           WHERE id = $1 AND email_confirmado = false`,
+          [profile.id],
+        )
         return {
-          status: 502,
+          status: 200,
           payload: {
-            error:
-              'Não foi possível enviar o e-mail com o código agora. Tente novamente em instantes ou fale com o suporte.',
+            ok: true,
+            emailSent: false,
+            fallbackPending: true,
+            deliveryStatus: 'falha_envio',
+            message:
+              'Não foi possível enviar o e-mail de confirmação agora. Seu acesso foi liberado como pendente e você poderá confirmar depois.',
           },
         }
       }
+
+      await pool.query(
+        `UPDATE public.psicologos
+         SET email_confirmacao_envio_status = 'enviado',
+             updated_at = NOW()
+         WHERE id = $1 AND email_confirmado = false`,
+        [profile.id],
+      )
 
       return {
         status: 200,
         payload: {
           ok: true,
+          emailSent: true,
+          fallbackPending: false,
+          deliveryStatus: 'enviado',
           cooldownSeconds: CODE_RESEND_COOLDOWN_SECONDS,
           expiresMinutes: CODE_EXPIRY_MINUTES,
           message: 'Enviamos um código de 6 dígitos para o seu e-mail.',
