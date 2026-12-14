@@ -1072,3 +1072,90 @@ CREATE TRIGGER trg_protect_psicologos_email_confirmado
   BEFORE INSERT OR UPDATE ON public.psicologos
   FOR EACH ROW
   EXECUTE FUNCTION public.protect_psicologos_email_confirmado();
+
+-- ----------------------------------------------------------------------------
+-- 19. Cantinho Lúdico — Pedidos de jogos personalizados & Progresso simples
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.jogos_personalizados_pedidos (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id UUID NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  nome TEXT NOT NULL,
+  email TEXT NOT NULL,
+  ideia TEXT NOT NULL CHECK (char_length(trim(ideia)) >= 5),
+  status TEXT NOT NULL DEFAULT 'novo' CHECK (status IN ('novo', 'em_contato', 'concluido')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.jogos_personalizados_pedidos ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.jogos_personalizados_pedidos FROM PUBLIC, authenticated;
+GRANT SELECT, INSERT ON public.jogos_personalizados_pedidos TO authenticated;
+
+DROP POLICY IF EXISTS jogos_pedidos_own_select ON public.jogos_personalizados_pedidos;
+CREATE POLICY jogos_pedidos_own_select ON public.jogos_personalizados_pedidos
+  FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = jogos_personalizados_pedidos.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+DROP POLICY IF EXISTS jogos_pedidos_own_insert ON public.jogos_personalizados_pedidos;
+CREATE POLICY jogos_pedidos_own_insert ON public.jogos_personalizados_pedidos
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+CREATE INDEX IF NOT EXISTS idx_jogos_pedidos_created
+  ON public.jogos_personalizados_pedidos (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.jogos_progresso (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id UUID NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  paciente_id UUID NOT NULL REFERENCES public.pacientes(id) ON DELETE CASCADE,
+  jogo_slug TEXT NOT NULL,
+  dificuldade TEXT NOT NULL DEFAULT 'facil' CHECK (dificuldade IN ('facil', 'normal')),
+  fases_concluidas INTEGER NOT NULL DEFAULT 0 CHECK (fases_concluidas >= 0),
+  concluido BOOLEAN NOT NULL DEFAULT false,
+  ultimo_acesso_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (psicologo_id, paciente_id, jogo_slug)
+);
+
+ALTER TABLE public.jogos_progresso ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.jogos_progresso FROM PUBLIC, authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.jogos_progresso TO authenticated;
+
+DROP POLICY IF EXISTS jogos_progresso_own_policy ON public.jogos_progresso;
+CREATE POLICY jogos_progresso_own_policy ON public.jogos_progresso
+  FOR ALL TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = jogos_progresso.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+    AND EXISTS (
+      SELECT 1 FROM public.pacientes pac
+      WHERE pac.id = paciente_id
+        AND pac.psicologo_id = jogos_progresso.psicologo_id
+    )
+  );
+
+CREATE INDEX IF NOT EXISTS idx_jogos_progresso_paciente
+  ON public.jogos_progresso (psicologo_id, paciente_id, ultimo_acesso_em DESC);

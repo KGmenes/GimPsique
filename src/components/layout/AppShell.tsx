@@ -13,6 +13,7 @@ import {
   Menu,
   MessageSquarePlus,
   Plus,
+  Puzzle,
   Settings,
   Shield,
   Sparkles,
@@ -88,6 +89,12 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
     return {
       title: 'Configurações',
       subtitle: 'Perfil profissional, CRP, abordagem e valores padrão',
+    }
+  }
+  if (pathname.startsWith('/cantinho-ludico')) {
+    return {
+      title: 'Cantinho Lúdico',
+      subtitle: 'Jogos calmos para sessão e para enviar para casa',
     }
   }
   if (pathname.startsWith('/seedmkt')) {
@@ -231,6 +238,44 @@ export function AppShell() {
             )}
           </NavLink>
         ))}
+
+        {/* Item Cantinho Lúdico com selo discreto "Novo" (sem cortar em tela estreita) */}
+        <NavLink
+          to="/cantinho-ludico"
+          onClick={() => setMobileMenuOpen(false)}
+          className={({ isActive }) =>
+            cn(
+              'group flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
+              isActive
+                ? 'bg-blue-700 text-white shadow-sm shadow-blue-700/20'
+                : 'text-slate-600 hover:bg-blue-50/80 hover:text-blue-800',
+            )
+          }
+        >
+          {({ isActive }) => (
+            <>
+              <Puzzle
+                className={cn(
+                  'mt-0.5 h-4.5 w-4.5 shrink-0 transition-colors',
+                  isActive ? 'text-blue-100' : 'text-blue-600 group-hover:text-blue-700',
+                )}
+              />
+              <div className="min-w-0 flex-1 space-y-1">
+                <span className="block leading-snug whitespace-normal">Cantinho Lúdico</span>
+                <span
+                  className={cn(
+                    'inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none',
+                    isActive
+                      ? 'bg-white/20 text-white'
+                      : 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/80',
+                  )}
+                >
+                  Novo
+                </span>
+              </div>
+            </>
+          )}
+        </NavLink>
 
         {/* Item discreto SeedMKT — Anúncios com selo "Em breve" (sem cortar em tela estreita) */}
         <div className="pt-3 mt-2 border-t border-slate-100">

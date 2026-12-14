@@ -16,6 +16,7 @@ import {
   MailWarning,
   MessageSquarePlus,
   Percent,
+  Puzzle,
   RefreshCw,
   Search,
   Shield,
@@ -64,6 +65,7 @@ import {
   type AdminColaboradorRow,
   type AdminFeedbackUsuarioRow,
   type AdminIaUsoMensalRow,
+  type AdminJogoPedidoRow,
   type AdminPsicologoRow,
   type AdminSeedMktInteresseRow,
 } from '@/lib/adminApi'
@@ -83,6 +85,7 @@ type AdminTab =
   | 'financeiro_saas'
   | 'uso_ia'
   | 'feedbacks'
+  | 'jogos_pedidos'
   | 'seedmkt'
   | 'colaboradores'
   | 'auditoria'
@@ -172,6 +175,7 @@ export function AdminPage() {
   const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<'todas' | StatusFeedbackUsuario>('todas')
   const [feedbackTipoFilter, setFeedbackTipoFilter] = useState<'todos' | TipoFeedbackUsuario>('todos')
   const [seedMktInteresses, setSeedMktInteresses] = useState<AdminSeedMktInteresseRow[]>([])
+  const [jogosPedidos, setJogosPedidos] = useState<AdminJogoPedidoRow[]>([])
   const [emailServiceConfigured, setEmailServiceConfigured] = useState<boolean | null>(null)
 
   const [activeTab, setActiveTab] = useState<AdminTab>('psicologos')
@@ -249,6 +253,7 @@ export function AdminPage() {
       setIaHistoricoMensal(data.iaHistoricoMensal ?? [])
       setFeedbacksUsuarios(data.feedbacksUsuarios ?? [])
       setSeedMktInteresses(data.seedMktInteresses ?? [])
+      setJogosPedidos(data.jogosPersonalizadosPedidos ?? [])
       setEmailServiceConfigured(
         typeof data.emailServiceConfigured === 'boolean' ? data.emailServiceConfigured : null,
       )
@@ -976,6 +981,20 @@ export function AdminPage() {
                   {novosFeedbacksCount} {novosFeedbacksCount === 1 ? 'nova' : 'novas'}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('jogos_pedidos')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+                activeTab === 'jogos_pedidos'
+                  ? 'bg-blue-700 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-800',
+              )}
+            >
+              <Puzzle className="h-4 w-4" />
+              Pedidos de Jogos ({jogosPedidos.length})
             </button>
 
             <button
@@ -2012,6 +2031,88 @@ export function AdminPage() {
 
                       <p className="rounded-xl border border-slate-200/70 bg-white/90 px-3.5 py-2.5 text-sm leading-relaxed text-slate-700 whitespace-pre-line">
                         {fb.mensagem}
+                      </p>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ABA: PEDIDOS DE JOGOS PERSONALIZADOS (EXCLUSIVO DO DONO) */}
+      {activeTab === 'jogos_pedidos' && isSuperAdmin && (
+        <Card>
+          <CardHeader className="border-b border-slate-100 pb-4">
+            <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+              <Puzzle className="h-5 w-5 text-blue-700" />
+              Pedidos de Jogos Personalizados ({jogosPedidos.length})
+            </CardTitle>
+            <CardDescription>
+              Ideias enviadas pelos psicólogos no Cantinho Lúdico. Visível somente para você.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-5">
+            {jogosPedidos.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 py-10 px-4 text-center space-y-1.5">
+                <Puzzle className="mx-auto h-8 w-8 text-blue-300" />
+                <p className="text-sm font-semibold text-slate-700">
+                  Nenhum pedido de jogo personalizado ainda
+                </p>
+                <p className="text-xs text-slate-500">
+                  Quando algum psicólogo enviar uma ideia no Cantinho Lúdico, ela aparecerá aqui com
+                  data, hora e contato.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {jogosPedidos.map((item) => {
+                  const phoneDigits = (item.psicologo_telefone || '').replace(/\D/g, '')
+                  const waHref = phoneDigits
+                    ? `https://wa.me/${phoneDigits.startsWith('55') ? phoneDigits : `55${phoneDigits}`}?text=${encodeURIComponent(
+                        `Olá, ${item.nome.split(' ')[0]}! Recebi sua ideia de jogo personalizado no Cantinho Lúdico do GimPsique. Vamos conversar sobre ela?`,
+                      )}`
+                    : null
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-2xl border border-blue-200/80 bg-blue-50/25 p-4 space-y-2.5"
+                    >
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-display text-sm font-bold text-slate-900">
+                              {item.nome}
+                            </span>
+                            {item.psicologo_crp && (
+                              <Badge tone="slate">CRP {item.psicologo_crp}</Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-600">
+                            {item.email}
+                            {item.psicologo_telefone ? ` • ${item.psicologo_telefone}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <span className="text-xs font-medium text-blue-800">
+                            {formatShortDatePtBr(item.created_at)} às {formatTimePtBr(item.created_at)}
+                          </span>
+                          {waHref && (
+                            <a
+                              href={waHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition-colors"
+                            >
+                              Chamar no WhatsApp
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                      <p className="rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
+                        {item.ideia}
                       </p>
                     </div>
                   )

@@ -147,6 +147,19 @@ export interface AdminSeedMktInteresseRow {
   created_at: string
 }
 
+export interface AdminJogoPedidoRow {
+  id: string
+  psicologo_id: string
+  nome: string
+  email: string
+  ideia: string
+  status: 'novo' | 'em_contato' | 'concluido'
+  psicologo_crp: string | null
+  psicologo_telefone: string | null
+  created_at: string
+  updated_at: string
+}
+
 export interface AdminPainelResponse {
   ok: true
   actor: AdminActorInfo
@@ -158,6 +171,7 @@ export interface AdminPainelResponse {
   iaHistoricoMensal: AdminIaUsoMensalRow[]
   feedbacksUsuarios: AdminFeedbackUsuarioRow[]
   seedMktInteresses: AdminSeedMktInteresseRow[]
+  jogosPersonalizadosPedidos?: AdminJogoPedidoRow[]
   emailServiceConfigured?: boolean
 }
 

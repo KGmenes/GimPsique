@@ -45,7 +45,12 @@ const PUBLIC_EXACT_PATHS = new Set([
 
 function isPublicRoutePath(pathname: string): boolean {
   if (PUBLIC_EXACT_PATHS.has(pathname)) return true
-  return pathname.startsWith('/agendar/') || pathname.startsWith('/confirmar/')
+  return (
+    pathname.startsWith('/agendar/') ||
+    pathname.startsWith('/confirmar/') ||
+    pathname.startsWith('/jogos/') ||
+    pathname.startsWith('/cantinho-ludico/')
+  )
 }
 
 function updateDocumentColorSchemeMeta(scheme: 'light only' | 'dark', themeColor: string) {

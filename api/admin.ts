@@ -347,6 +347,7 @@ export async function executarAdminAction(params: {
       let iaHistoricoMensal: unknown[] = []
       let feedbacksUsuarios: unknown[] = []
       let seedMktInteresses: unknown[] = []
+      let jogosPersonalizadosPedidos: unknown[] = []
 
       if (actorIsSuperAdmin) {
         const colabRes = await pool.query(
@@ -460,6 +461,25 @@ export async function executarAdminAction(params: {
            LIMIT 300`,
         )
         seedMktInteresses = seedRes.rows
+
+        const jogosPedRes = await pool.query(
+          `SELECT
+             j.id,
+             j.psicologo_id,
+             j.nome,
+             j.email,
+             j.ideia,
+             j.status,
+             j.created_at,
+             j.updated_at,
+             p.crp AS psicologo_crp,
+             p.telefone AS psicologo_telefone
+           FROM public.jogos_personalizados_pedidos j
+           JOIN public.psicologos p ON p.id = j.psicologo_id
+           ORDER BY j.created_at DESC
+           LIMIT 300`,
+        )
+        jogosPersonalizadosPedidos = jogosPedRes.rows
       }
 
       return {
@@ -488,6 +508,7 @@ export async function executarAdminAction(params: {
           iaHistoricoMensal,
           feedbacksUsuarios,
           seedMktInteresses,
+          jogosPersonalizadosPedidos,
           emailServiceConfigured: actorIsSuperAdmin ? Boolean(process.env.RESEND_API_KEY?.trim()) : undefined,
         },
       }

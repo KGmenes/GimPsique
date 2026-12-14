@@ -488,6 +488,32 @@ export interface SeedMktInteresse {
   created_at: string
 }
 
+export type StatusPedidoJogo = 'novo' | 'em_contato' | 'concluido'
+
+export interface JogoPersonalizadoPedido {
+  id: string
+  psicologo_id: string
+  nome: string
+  email: string
+  ideia: string
+  status: StatusPedidoJogo
+  created_at: string
+  updated_at: string
+}
+
+export interface JogoProgresso {
+  id: string
+  psicologo_id: string
+  paciente_id: string
+  jogo_slug: string
+  dificuldade: 'facil' | 'normal'
+  fases_concluidas: number
+  concluido: boolean
+  ultimo_acesso_em: string
+  created_at: string
+  updated_at: string
+}
+
 export const EMOCOES_OPTIONS = [
   'Calmo',
   'Ansioso',

@@ -13,12 +13,15 @@ import { AdminPage } from '@/pages/AdminPage'
 import { AgendamentoPublicoPage } from '@/pages/AgendamentoPublicoPage'
 import { AgendaPage } from '@/pages/AgendaPage'
 import { CadastroPage } from '@/pages/CadastroPage'
+import { CantinhoLudicoPage } from '@/pages/CantinhoLudicoPage'
 import { ConfiguracoesPage } from '@/pages/ConfiguracoesPage'
 import { ConfirmarEmailPage } from '@/pages/ConfirmarEmailPage'
 import { ConfirmarPresencaPage } from '@/pages/ConfirmarPresencaPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { EsqueciSenhaPage } from '@/pages/EsqueciSenhaPage'
 import { FinanceiroPage } from '@/pages/FinanceiroPage'
+import { JogoInternoPage } from '@/pages/JogoInternoPage'
+import { JogoPublicoPage } from '@/pages/JogoPublicoPage'
 import { LandingPage } from '@/pages/LandingPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { NovoPacientePage } from '@/pages/NovoPacientePage'
@@ -47,6 +50,9 @@ export function App() {
             {/* Página pública de confirmação de presença em 1 clique por sessão */}
             <Route path="/confirmar/:codigo" element={<ConfirmarPresencaPage />} />
 
+            {/* Página pública dos jogos calmos do Cantinho Lúdico (sem login e sem dados clínicos) */}
+            <Route path="/jogos/:slug" element={<JogoPublicoPage />} />
+
             {/* Confirmação de e-mail por código de 6 dígitos após cadastro */}
             <Route path="/confirmar-email" element={<ConfirmarEmailPage />} />
 
@@ -58,6 +64,9 @@ export function App() {
             </Route>
 
             <Route element={<PrivateRoute />}>
+              {/* Modo tela limpa do jogo durante a sessão (sem sidebar distraindo a criança) */}
+              <Route path="/cantinho-ludico/:slug" element={<JogoInternoPage />} />
+
               <Route element={<AppShell />}>
                 <Route path="/agenda" element={<AgendaPage />} />
                 <Route path="/pacientes" element={<PacientesPage />} />
@@ -65,6 +74,7 @@ export function App() {
                 <Route path="/pacientes/:id" element={<PacienteDetalhesPage />} />
                 <Route path="/financeiro" element={<FinanceiroPage />} />
                 <Route path="/configuracoes" element={<ConfiguracoesPage />} />
+                <Route path="/cantinho-ludico" element={<CantinhoLudicoPage />} />
                 <Route path="/seedmkt" element={<SeedMktPage />} />
                 <Route element={<AdminRoute />}>
                   <Route path="/admin" element={<AdminPage />} />
