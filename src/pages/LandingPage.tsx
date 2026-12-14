@@ -9,6 +9,7 @@ import {
   Lock,
   Mail,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import {
@@ -41,7 +42,7 @@ const PLAN_BENEFITS = [
   'Arquivo em lote do Receita Saúde (sem senha gov.br)',
   'Importação de planilha + backup semanal por e-mail',
   'Personalização (logo, cor, tema, assinatura e Pix)',
-  'Assistente clínico com IA anonimizado',
+  'Assistente com IA para documentos do paciente',
   'Suporte humano direto no WhatsApp',
 ] as const
 
@@ -279,12 +280,13 @@ export function LandingPage() {
   return (
     <div
       ref={pageRef}
+      style={{ colorScheme: 'light only' }}
       className="relative min-h-screen overflow-x-clip bg-[#f8fbff] text-slate-900 antialiased selection:bg-blue-200 selection:text-blue-950"
     >
       {/* =================================================================== */}
       {/* 1. TOPO FIXO CLARO — LOGO COMPLETA (2 LINHAS), ENTRAR E TESTAR      */}
       {/* =================================================================== */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
         <div className="mx-auto flex h-16 sm:h-18 w-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
           <a href="#inicio" className="shrink-0" aria-label="GimPsique — Sistema para Psicólogos">
             <GimPsiqueLogo size="sm" />
@@ -374,7 +376,7 @@ export function LandingPage() {
 
               <h1 className="font-display text-3xl font-extrabold tracking-[-0.03em] text-slate-950 sm:text-5xl lg:text-[3.85rem] lg:leading-[1.07]">
                 O sistema feito para psicólogos e psicólogas atenderem{' '}
-                <span className="bg-gradient-to-r from-blue-700 via-blue-600 to-sky-600 bg-clip-text text-transparent">
+                <span className="text-blue-700">
                   com calma e sigilo.
                 </span>
               </h1>
@@ -438,7 +440,7 @@ export function LandingPage() {
         {/* =================================================================== */}
         <section
           id="agenda"
-          className="relative overflow-hidden scroll-mt-24 border-t border-slate-200/70 bg-[#f8fbff] py-18 sm:py-26"
+          className="relative overflow-hidden scroll-mt-24 border-t border-slate-200/70 bg-[#f8fbff] pt-18 pb-22 sm:py-26"
         >
           <SceneAmbientLight tint="blue" />
           <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 space-y-10">
@@ -520,7 +522,7 @@ export function LandingPage() {
         {/* =================================================================== */}
         <section
           id="financeiro"
-          className="relative overflow-hidden scroll-mt-24 bg-[#f8fbff] py-18 sm:py-26"
+          className="relative overflow-hidden scroll-mt-24 bg-[#f8fbff] pt-18 pb-22 sm:py-26"
         >
           <SceneAmbientLight tint="emerald" reverse />
           <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 space-y-10">
@@ -548,7 +550,7 @@ export function LandingPage() {
         {/* =================================================================== */}
         <section
           id="migracao"
-          className="relative overflow-hidden scroll-mt-24 border-t border-slate-200/70 bg-white py-18 sm:py-26"
+          className="relative overflow-hidden scroll-mt-24 border-t border-slate-200/70 bg-white pt-18 pb-22 sm:py-26"
         >
           <SceneAmbientLight tint="blue" />
           <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 space-y-10">
@@ -577,7 +579,7 @@ export function LandingPage() {
         {/* =================================================================== */}
         <section
           id="personalizacao"
-          className="relative overflow-hidden scroll-mt-24 border-t border-slate-200/70 bg-[#f8fbff] py-18 sm:py-26"
+          className="relative overflow-hidden scroll-mt-24 border-t border-slate-200/70 bg-[#f8fbff] pt-18 pb-22 sm:py-26"
         >
           <SceneAmbientLight tint="violet" reverse />
           <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 space-y-10">
@@ -682,8 +684,26 @@ export function LandingPage() {
                         </li>
                       ))}
                     </ul>
+
+                    <div className="mt-4 rounded-2xl border border-white/15 bg-white/[0.06] px-4 py-3 text-xs leading-relaxed text-blue-100">
+                      <span className="font-semibold text-white">Sobre a IA: </span>
+                      A IA ajuda a escrever documentos do paciente. Você lê, ajusta e só salva se
+                      aprovar. Nada é enviado sem a sua revisão.
+                    </div>
                   </div>
                 </div>
+              </div>
+            </SceneReveal>
+
+            {/* Aviso discreto sobre novidades em preparação (sem competir com o CTA principal) */}
+            <SceneReveal delayMs={120} className="mt-6">
+              <div className="mx-auto flex max-w-3xl items-start sm:items-center gap-2.5 rounded-2xl border border-slate-200/90 bg-slate-50/90 px-4 py-3 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                <Sparkles className="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 text-blue-600" />
+                <p>
+                  <strong className="text-slate-800">Em breve:</strong> site próprio, sistema sob
+                  medida e material/jogo pro paciente, incluindo foco em TEA — feitos pra você,
+                  aqui mesmo.
+                </p>
               </div>
             </SceneReveal>
           </div>
@@ -694,7 +714,7 @@ export function LandingPage() {
         {/* =================================================================== */}
         <section
           id="faq"
-          className="scroll-mt-24 border-t border-slate-200/70 bg-[#f8fbff] py-18 sm:py-26"
+          className="scroll-mt-24 border-t border-slate-200/70 bg-[#f8fbff] pt-18 pb-24 sm:py-26"
         >
           <div className="mx-auto w-full max-w-4xl px-4 sm:px-6 lg:px-8 space-y-10">
             <SceneReveal className="text-center space-y-3">
@@ -886,11 +906,11 @@ export function LandingPage() {
           className={cn(
             'fixed bottom-2.5 right-2.5 sm:bottom-5 sm:right-5 z-20 inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] text-white shadow-md shadow-[#25D366]/30 ring-2 ring-white transition-all duration-200 hover:bg-[#1ebe5d] hover:opacity-100 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300',
             compactFab
-              ? 'h-10 w-10 p-0 opacity-85 sm:h-11 sm:w-11 sm:opacity-95'
-              : 'h-10 w-10 p-0 sm:h-11 sm:w-auto sm:px-4',
+              ? 'h-9 w-9 p-0 opacity-85 sm:h-11 sm:w-11 sm:opacity-95'
+              : 'h-9 w-9 p-0 sm:h-11 sm:w-auto sm:px-4',
           )}
         >
-          <WhatsAppLogo className="h-5 w-5 text-white" />
+          <WhatsAppLogo className="h-4.5 w-4.5 sm:h-5 sm:w-5 text-white" />
           <span
             className={cn(
               'text-xs sm:text-sm font-bold',

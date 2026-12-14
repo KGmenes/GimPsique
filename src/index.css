@@ -19,6 +19,7 @@
 
 @layer base {
   :root {
+    color-scheme: light only;
     --background: 210 40% 98%;
     --foreground: 222.2 47.4% 11.2%;
     --card: 0 0% 100%;
@@ -37,6 +38,15 @@
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    color-scheme: light only;
+  }
+
+  /* Garante que páginas públicas nunca abram escuras por tema do aparelho ou modo escuro forçado */
+  html:not([data-gp-app="true"]),
+  html:not([data-gp-app="true"]) body {
+    color-scheme: light only;
+    background-color: #f8fbff;
+    color: #0f172a;
   }
 
   h1, h2, h3, h4, .font-display {

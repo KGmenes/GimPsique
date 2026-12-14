@@ -338,8 +338,8 @@ export function HeroShowcaseCarousel() {
       onMouseLeave={() => setHovered(false)}
       onFocusCapture={() => setPausedByInteraction(true)}
     >
-      {/* Chips em UMA linha só no celular (rolagem horizontal limpa) e centralizados no desktop */}
-      <div className="gp-no-scrollbar -mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:justify-center sm:px-0">
+      {/* Abaixo de 640px quebra em pills compactas (sem corte/rolagem escondida, toque >= 40px); no desktop mantém linha centralizada */}
+      <div className="flex flex-wrap items-center justify-center gap-2 sm:flex-nowrap">
         {HERO_SLIDES.map((slide, idx) => {
           const Icon = slide.icon
           const active = idx === activeIdx
@@ -349,13 +349,13 @@ export function HeroShowcaseCarousel() {
               type="button"
               onClick={() => selectSlide(idx)}
               className={cn(
-                'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer',
+                'inline-flex min-h-[40px] shrink-0 items-center gap-1.5 sm:gap-2 whitespace-nowrap rounded-full border px-3 py-2 sm:px-3.5 text-xs font-semibold transition-all cursor-pointer',
                 active
                   ? 'border-blue-700 bg-blue-700 text-white shadow-md shadow-blue-700/20'
                   : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-900',
               )}
             >
-              <Icon className={cn('h-3.5 w-3.5', active ? 'text-blue-100' : 'text-blue-700')} />
+              <Icon className={cn('h-3.5 w-3.5 shrink-0', active ? 'text-blue-100' : 'text-blue-700')} />
               <span>{slide.label}</span>
             </button>
           )

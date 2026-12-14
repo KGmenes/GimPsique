@@ -35,7 +35,31 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 
-const PUBLIC_PATHS = new Set(['/login', '/cadastro', '/esqueci-senha', '/redefinir-senha'])
+const PUBLIC_EXACT_PATHS = new Set([
+  '/login',
+  '/cadastro',
+  '/esqueci-senha',
+  '/redefinir-senha',
+  '/confirmar-email',
+])
+
+function isPublicRoutePath(pathname: string): boolean {
+  if (PUBLIC_EXACT_PATHS.has(pathname)) return true
+  return pathname.startsWith('/agendar/') || pathname.startsWith('/confirmar/')
+}
+
+function updateDocumentColorSchemeMeta(scheme: 'light only' | 'dark', themeColor: string) {
+  const schemeMeta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
+  if (schemeMeta) schemeMeta.content = scheme
+
+  const supportedMeta = document.querySelector<HTMLMetaElement>(
+    'meta[name="supported-color-schemes"]',
+  )
+  if (supportedMeta) supportedMeta.content = scheme
+
+  const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+  if (themeColorMeta) themeColorMeta.content = themeColor
+}
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const { user, psicologo } = useAuth()
@@ -53,7 +77,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   }, [location.pathname, user])
 
-  const isAuthenticatedApp = Boolean(user && !PUBLIC_PATHS.has(location.pathname))
+  const isAuthenticatedApp = Boolean(user && !isPublicRoutePath(location.pathname))
 
   const accent = useMemo(
     () => normalizeCorPrincipal(livePreview?.cor_principal ?? psicologo?.cor_principal),
@@ -79,6 +103,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       root.removeAttribute('data-gp-accent')
       root.removeAttribute('data-gp-theme')
       root.removeAttribute('data-gp-font')
+      root.style.colorScheme = 'light only'
+      updateDocumentColorSchemeMeta('light only', '#ffffff')
       return
     }
 
@@ -86,6 +112,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.setAttribute('data-gp-accent', accent)
     root.setAttribute('data-gp-theme', theme)
     root.setAttribute('data-gp-font', fontSize)
+
+    if (theme === 'escuro') {
+      root.style.colorScheme = 'dark'
+      updateDocumentColorSchemeMeta('dark', '#0b1120')
+    } else {
+      root.style.colorScheme = 'light only'
+      updateDocumentColorSchemeMeta('light only', '#ffffff')
+    }
 
     return () => {
       // Mantém atributos estáveis durante transições dentro do app
