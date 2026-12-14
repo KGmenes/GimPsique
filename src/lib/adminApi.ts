@@ -53,6 +53,10 @@ export interface AdminPsicologoRow {
   ia_limite_mensal: number | null
   ia_uso_mes_atual: number | null
   ia_uso_total: number | null
+  termos_aceitos_em: string | null
+  termos_versao: string | null
+  email_confirmado?: boolean
+  email_confirmado_em: string | null
   created_at: string
   total_pacientes: number
   total_sessoes: number

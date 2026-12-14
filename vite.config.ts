@@ -240,6 +240,8 @@ function localApiPlugin(
             databaseUrl,
             neonAuthUrl,
             neonDataApiUrl,
+            resendApiKey,
+            emailFrom: reminderEmailFrom,
           })
           res.statusCode = result.status
           res.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -625,11 +627,15 @@ export default defineConfig(({ mode }) => {
   const asaasApiKey = env.ASAAS_API_KEY ?? process.env.ASAAS_API_KEY ?? ''
   const asaasWebhookToken = env.ASAAS_WEBHOOK_TOKEN ?? process.env.ASAAS_WEBHOOK_TOKEN ?? ''
   const asaasEnv = env.ASAAS_ENV ?? process.env.ASAAS_ENV ?? 'production'
-  const appUrl = env.APP_URL ?? process.env.APP_URL ?? 'https://gim-psique.vercel.app'
+  const appUrl = env.APP_URL ?? process.env.APP_URL ?? 'https://www.gimpsique.com.br'
   const resendApiKey = env.RESEND_API_KEY ?? process.env.RESEND_API_KEY ?? ''
   const backupEmailFrom = env.BACKUP_EMAIL_FROM ?? process.env.BACKUP_EMAIL_FROM ?? ''
   const reminderEmailFrom =
-    env.LEMBRETE_EMAIL_FROM ?? process.env.LEMBRETE_EMAIL_FROM ?? backupEmailFrom
+    env.EMAIL_FROM ??
+    process.env.EMAIL_FROM ??
+    env.LEMBRETE_EMAIL_FROM ??
+    process.env.LEMBRETE_EMAIL_FROM ??
+    backupEmailFrom
   const cronSecret = env.CRON_SECRET ?? process.env.CRON_SECRET ?? ''
 
   return {

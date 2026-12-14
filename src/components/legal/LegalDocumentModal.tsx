@@ -1,142 +1,191 @@
-import { ShieldCheck, X } from 'lucide-react'
-import { SITE_CONFIG } from '@/config/siteConfig'
+import { X } from 'lucide-react'
+import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
+import { SITE_CONFIG, formatPlanPriceBrl } from '@/config/siteConfig'
 
 export type LegalDocKind = 'termos' | 'privacidade'
 
 interface LegalDocumentModalProps {
   doc: LegalDocKind | null
   onClose: () => void
+  onSwitchDoc?: (next: LegalDocKind) => void
 }
 
-export function LegalDocumentModal({ doc, onClose }: LegalDocumentModalProps) {
+export function LegalDocumentModal({ doc, onClose, onSwitchDoc }: LegalDocumentModalProps) {
   if (!doc) return null
 
   const isTermos = doc === 'termos'
+  const priceLabel = formatPlanPriceBrl(SITE_CONFIG.planPriceBrl)
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={isTermos ? 'Termos de Uso' : 'Política de Privacidade e Sigilo'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-[2px]"
+      aria-label={isTermos ? 'Termos de Uso — GimPsique' : 'Política de Privacidade — GimPsique'}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-4 backdrop-blur-[2px]"
+      onClick={onClose}
     >
-      <div className="max-h-[88vh] w-full max-w-2xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl flex flex-col">
-        <div className="flex items-center justify-between border-b border-slate-100 bg-blue-950 px-6 py-4 text-white">
-          <div className="flex items-center gap-2.5">
-            <ShieldCheck className="h-5 w-5 text-sky-300 shrink-0" />
-            <div>
-              <h3 className="font-display text-base font-bold leading-tight">
-                {isTermos
-                  ? 'Termos de Uso — GimPsique'
-                  : 'Política de Privacidade e Sigilo (LGPD & CFP) — GimPsique'}
-              </h3>
-              <p className="text-[11px] text-blue-200">
-                Última atualização: dezembro de 2026 • Versão 2.0
-              </p>
+      <div
+        className="flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Cabeçalho com logo completa e alternador opcional */}
+        <div className="shrink-0 border-b border-slate-100 bg-blue-950 px-5 py-4 sm:px-6 text-white space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1.5 min-w-0">
+              <GimPsiqueLogo variant="light" size="sm" showSubtitle />
+              <div>
+                <h3 className="font-display text-base sm:text-lg font-bold leading-snug">
+                  {isTermos
+                    ? 'Termos de Uso'
+                    : 'Política de Privacidade e Sigilo (LGPD)'}
+                </h3>
+                <p className="text-[11px] text-blue-200">
+                  Versão {SITE_CONFIG.termsVersion} • {SITE_CONFIG.siteDomain}
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar"
+              className="rounded-lg p-1.5 text-blue-100 hover:bg-white/15 cursor-pointer shrink-0"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar"
-            className="rounded-lg p-1 text-blue-100 hover:bg-white/15 cursor-pointer"
-          >
-            <X className="h-5 w-5" />
-          </button>
+
+          {onSwitchDoc && (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => onSwitchDoc('termos')}
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  isTermos
+                    ? 'bg-white text-blue-950'
+                    : 'bg-white/10 text-blue-100 hover:bg-white/20'
+                }`}
+              >
+                Termos de Uso
+              </button>
+              <button
+                type="button"
+                onClick={() => onSwitchDoc('privacidade')}
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  !isTermos
+                    ? 'bg-white text-blue-950'
+                    : 'bg-white/10 text-blue-100 hover:bg-white/20'
+                }`}
+              >
+                Política de Privacidade
+              </button>
+            </div>
+          )}
         </div>
 
-        <div className="overflow-y-auto p-6 space-y-5 text-sm leading-relaxed text-slate-700">
+        {/* Corpo com rolagem fluida no celular e desktop */}
+        <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6 space-y-5 text-sm leading-relaxed text-slate-700">
           {isTermos ? (
             <>
               <section className="space-y-1.5">
                 <h4 className="font-display text-sm font-bold text-slate-900">
-                  1. Objeto e Natureza do Serviço
+                  1. O que é o {SITE_CONFIG.brandName}
                 </h4>
                 <p>
-                  O <strong>{SITE_CONFIG.brandName}</strong> ({SITE_CONFIG.siteDomain}) é uma plataforma web de apoio à gestão
-                  administrativa e clínica para profissionais de psicologia que atuam de forma
-                  independente, oferecendo agenda, cadastro de pacientes, registro de evolução em
-                  prontuário, anotações privadas separadas, controle financeiro, emissão de recibos
-                  e declarações, além de ferramentas opcionais de apoio com inteligência artificial.
+                  O <strong>{SITE_CONFIG.brandName}</strong> ({SITE_CONFIG.siteDomain}) é uma
+                  ferramenta digital de organização para profissionais de psicologia (agenda,
+                  prontuário com anotações privadas separadas, financeiro, comprovantes, Receita
+                  Saúde e materiais de apoio). O sistema <strong>não substitui o julgamento clínico</strong>{' '}
+                  nem as obrigações éticas e legais previstas pelo Conselho Federal de Psicologia
+                  (CFP). Toda a responsabilidade clínica, técnica e documental pelos atendimentos é
+                  integralmente do psicólogo.
                 </p>
               </section>
 
               <section className="space-y-1.5">
                 <h4 className="font-display text-sm font-bold text-slate-900">
-                  2. Responsabilidade Ética, Clínica e Profissional (CFP)
+                  2. Dados dos pacientes, segurança e sigilo (LGPD)
                 </h4>
                 <p>
-                  A responsabilidade ética, técnica, clínica e legal sobre atendimentos, registros
-                  em prontuário (Resolução CFP nº 001/2009), documentos psicológicos (Resolução CFP
-                  nº 006/2019), declarações, recibos fiscais e guarda de informações permanece
-                  integralmente sob titularidade de cada profissional inscrito no Conselho Regional
-                  de Psicologia (CRP). O sistema atua exclusivamente como ferramenta organizacional
-                  e nunca substitui o julgamento clínico do profissional.
+                  Os dados de pacientes inseridos na plataforma pertencem e são de responsabilidade
+                  do psicólogo titular da conta (controlador). O {SITE_CONFIG.brandName} atua como
+                  operador técnico: guarda as informações com criptografia, isolamento rígido por
+                  conta no banco de dados (RLS) e sigilo em conformidade com a LGPD (Lei nº
+                  13.709/2018). <strong>Nunca vendemos, alugamos nem compartilhamos</strong> dados
+                  seus ou de seus pacientes com terceiros para fins comerciais ou publicitários.
                 </p>
               </section>
 
               <section className="space-y-1.5">
                 <h4 className="font-display text-sm font-bold text-slate-900">
-                  3. Elegibilidade, Conta e Segurança de Acesso
+                  3. Conta pessoal e intransferível
                 </h4>
                 <p>
-                  O acesso à conta é pessoal e intransferível. O profissional compromete-se a
-                  manter senha forte e confidencial, encerrar sua sessão em dispositivos
-                  compartilhados e utilizar o Modo Privacidade sempre que houver terceiros próximos
-                  à tela. Novos cadastros podem passar por validação administrativa para preservar a
-                  integridade da plataforma.
+                  Cada conta é individual, pessoal e intransferível. O profissional compromete-se a
+                  manter sua senha segura, confirmar seu e-mail, encerrar a sessão em aparelhos
+                  compartilhados e usar o Modo Privacidade quando houver terceiros por perto.
                 </p>
               </section>
 
               <section className="space-y-1.5">
                 <h4 className="font-display text-sm font-bold text-slate-900">
-                  4. Período de Teste ({SITE_CONFIG.trialDays} dias), Planos e Cancelamento
+                  4. Teste grátis, assinatura e cancelamento
                 </h4>
                 <p>
-                  Novas contas têm direito a{' '}
-                  <strong>{SITE_CONFIG.trialDays} dias de teste gratuito</strong>, sem exigência de
-                  cartão de crédito. Após o período de teste, a continuidade depende da contratação
-                  do plano vigente. O cancelamento pode ser solicitado a qualquer momento, sem multa
-                  ou fidelidade, preservando o direito do profissional de exportar seus dados antes
-                  do encerramento da conta.
+                  Novas contas recebem <strong>{SITE_CONFIG.trialDays} dias grátis</strong> para
+                  testar o sistema completo, sem pedir cartão de crédito. Depois do teste, a
+                  assinatura custa <strong>{priceLabel}/mês</strong>, cobrada pelo ambiente seguro
+                  do <strong>Asaas</strong> (Pix, cartão de crédito ou boleto). Você pode cancelar
+                  quando quiser, <strong>sem multa e sem fidelidade</strong>, e exportar seus dados
+                  a qualquer momento em Configurações.
                 </p>
               </section>
 
               <section className="space-y-1.5">
                 <h4 className="font-display text-sm font-bold text-slate-900">
-                  5. Propriedade e Portabilidade dos Dados
+                  5. Atraso de pagamento (inadimplência)
                 </h4>
                 <p>
-                  Todos os registros inseridos no sistema (pacientes, evoluções, documentos,
-                  histórico financeiro e recibos) pertencem exclusivamente ao profissional
-                  responsável. O {SITE_CONFIG.brandName} disponibiliza ferramenta própria em{' '}
-                  <strong>Configurações → Exportação de Dados (LGPD)</strong> para download completo
-                  dos registros da conta em formato estruturado (JSON) a qualquer momento.
+                  Se a assinatura vencer ou não for renovada, a conta recebe um período de
+                  tolerância de <strong>3 dias</strong> com aviso na tela. Após a tolerância, o
+                  acesso às telas do sistema é bloqueado até a regularização, mas{' '}
+                  <strong>nenhum dado de paciente, prontuário ou financeiro é apagado</strong>.
                 </p>
               </section>
 
               <section className="space-y-1.5">
                 <h4 className="font-display text-sm font-bold text-slate-900">
-                  6. Uso de Recursos de Inteligência Artificial
+                  6. Recursos com Inteligência Artificial
                 </h4>
                 <p>
-                  Os recursos de IA (estruturação de evolução, planos terapêuticos e atividades) são
-                  opcionais, recebem apenas dados clínicos anonimizados (sem nome completo, CPF,
-                  e-mail ou telefone) e geram rascunhos que exigem revisão e validação obrigatória
-                  do psicólogo antes de qualquer salvamento ou entrega ao paciente.
+                  Os textos, planos terapêuticos, mapas mentais e folhas de exercício gerados pelo
+                  Assistente com IA são apenas <strong>rascunhos de apoio</strong>. Todo material
+                  criado com IA deve ser obrigatoriamente revisado, editado e aprovado pelo
+                  psicólogo antes de ser salvo no prontuário ou enviado ao paciente.
                 </p>
               </section>
 
               <section className="space-y-1.5">
                 <h4 className="font-display text-sm font-bold text-slate-900">
-                  7. Suporte, Disponibilidade e Foro
+                  7. Suporte e ausência de garantia de resultado
                 </h4>
                 <p>
-                  O suporte humano é prestado via WhatsApp ({SITE_CONFIG.supportWhatsAppDisplay}) e
-                  chat interno de ajuda. Eventuais manutenções programadas serão comunicadas com
-                  antecedência. Estes Termos são regidos pelas leis da República Federativa do
-                  Brasil, ficando eleito o foro da comarca de domicílio do usuário para dirimir
-                  eventuais controvérsias, nos termos do Código de Defesa do Consumidor.
+                  O suporte humano é prestado pelo WhatsApp ({SITE_CONFIG.supportWhatsAppDisplay})
+                  e pelo e-mail <strong>{SITE_CONFIG.supportEmail}</strong> em{' '}
+                  <strong>horário comercial</strong> (segunda a sexta-feira). O{' '}
+                  {SITE_CONFIG.brandName} é uma ferramenta de organização e produtividade e não
+                  oferece garantia de resultado clínico, financeiro ou captação de pacientes.
+                </p>
+              </section>
+
+              <section className="space-y-1.5">
+                <h4 className="font-display text-sm font-bold text-slate-900">
+                  8. Atualizações destes Termos e Foro
+                </h4>
+                <p>
+                  Podemos atualizar estes Termos quando o sistema evoluir. Quando houver mudança de
+                  versão, avisaremos e pediremos seu novo aceite no próximo login, sem apagar nenhum
+                  dado. Fica eleito o foro da comarca de <strong>São Paulo/SP</strong> para dirimir
+                  eventuais questões relacionadas a estes Termos.
                 </p>
               </section>
             </>
@@ -144,101 +193,110 @@ export function LegalDocumentModal({ doc, onClose }: LegalDocumentModalProps) {
             <>
               <section className="space-y-1.5">
                 <h4 className="font-display text-sm font-bold text-slate-900">
-                  1. Papéis na LGPD (Lei nº 13.709/2018)
+                  1. Quais dados coletamos
                 </h4>
                 <p>
-                  Em relação aos dados dos pacientes inseridos no consultório digital, o(a)
-                  psicólogo(a) atua como <strong>Controlador(a)</strong>, definindo finalidades,
-                  bases legais (tutela da saúde e cumprimento de obrigação legal/regulatória — art.
-                  7º e art. 11 da LGPD) e atendimento aos direitos dos titulares. O{' '}
-                  <strong>{SITE_CONFIG.brandName}</strong> atua como <strong>Operador</strong>,
-                  tratando os dados estritamente para prover a infraestrutura técnica solicitada.
+                  Coletamos apenas o necessário para o sistema funcionar:
+                </p>
+                <ul className="list-disc pl-5 space-y-1 text-slate-700">
+                  <li>
+                    <strong>Dados da conta do psicólogo:</strong> nome, e-mail, CRP (opcional),
+                    abordagem, telefone, nome da clínica, chave Pix e preferências visuais; data e
+                    versão do aceite dos Termos e confirmação do e-mail.
+                  </li>
+                  <li>
+                    <strong>Dados inseridos pelo psicólogo no consultório:</strong> cadastro de
+                    pacientes, agendamentos, evoluções de prontuário, anotações privadas,
+                    lançamentos financeiros, recibos e materiais de apoio.
+                  </li>
+                  <li>
+                    <strong>Dados de pagamento da assinatura:</strong> o pagamento acontece na
+                    página segura do Asaas. O {SITE_CONFIG.brandName}{' '}
+                    <strong>nunca coleta nem guarda</strong> número de cartão de crédito ou senha
+                    bancária.
+                  </li>
+                </ul>
+              </section>
+
+              <section className="space-y-1.5">
+                <h4 className="font-display text-sm font-bold text-slate-900">
+                  2. Para quê usamos os dados
+                </h4>
+                <p>
+                  Usamos os dados exclusivamente para: operar sua agenda, prontuário, financeiro e
+                  comprovantes; enviar códigos de confirmação de e-mail e recuperação de senha;
+                  enviar lembretes e backups quando ativados por você; controlar a validade da sua
+                  assinatura; e prestar suporte técnico quando solicitado. Nunca usamos dados
+                  clínicos para publicidade ou treinamento de modelos de IA.
                 </p>
               </section>
 
               <section className="space-y-1.5">
                 <h4 className="font-display text-sm font-bold text-slate-900">
-                  2. Dados Coletados e Finalidade
+                  3. Onde os dados ficam guardados
                 </h4>
                 <p>
-                  Coletamos os dados cadastrais do profissional (nome, e-mail, CRP, abordagem,
-                  dados da clínica e valores padrão) para autenticação, personalização de documentos
-                  e faturamento da assinatura; e armazenamos os registros clínicos e financeiros
-                  inseridos pelo próprio profissional para gestão da agenda, prontuário, recibos e
-                  relatórios do consultório.
+                  Os dados ficam armazenados em banco de dados PostgreSQL em nuvem (Neon) e
+                  servidores de aplicação seguros (Vercel), com tráfego protegido por criptografia
+                  HTTPS/TLS, senhas protegidas por hash criptográfico forte e cabeçalhos de
+                  proteção contra vazamento em cache do navegador.
                 </p>
               </section>
 
               <section className="space-y-1.5">
                 <h4 className="font-display text-sm font-bold text-slate-900">
-                  3. Isolamento Técnico (RLS), Sigilo e Proteção de Tela
+                  4. Quem acessa seus dados (isolamento por dono — RLS)
                 </h4>
                 <p>
-                  O banco de dados aplica políticas rigorosas de isolamento por conta em nível de
-                  linha (Row-Level Security — RLS), garantindo que cada profissional acesse
-                  exclusivamente seus próprios pacientes, sessões, documentos, recibos e finanças.
-                  Todo o tráfego ocorre sob HTTPS/TLS, sessões autenticadas são protegidas contra
-                  cache local após logout e o <strong>Modo Privacidade</strong> remove nomes,
-                  queixas e valores sensíveis da exibição em tela.
+                  <strong>Somente você (dono da conta)</strong> acessa os pacientes, sessões,
+                  prontuários, anotações privadas e registros financeiros da sua clínica. O banco
+                  de dados aplica regras de segurança em nível de linha (<strong>RLS</strong>),
+                  garantindo que nenhum outro psicólogo consiga ver, editar ou consultar informações
+                  da sua conta. A administração do sistema enxerga apenas dados cadastrais e de
+                  assinatura para suporte e faturamento, nunca prontuários de pacientes.
                 </p>
               </section>
 
               <section className="space-y-1.5">
                 <h4 className="font-display text-sm font-bold text-slate-900">
-                  4. Separação Prontuário Oficial vs. Anotações Privadas (CFP nº 001/2009)
+                  5. Seus direitos pela LGPD
                 </h4>
                 <p>
-                  As anotações privadas sigilosas são mantidas em campo separado da evolução oficial
-                  de prontuário, ocultas por padrão na interface, nunca incluídas em recibos ou
-                  declarações e jamais enviadas aos recursos de inteligência artificial. Edições em
-                  evoluções já registradas mantêm carimbo de data/hora e histórico de versões
-                  anteriores.
+                  Em conformidade com a Lei Geral de Proteção de Dados (Lei nº 13.709/2018), você
+                  tem direito a:
                 </p>
+                <ul className="list-disc pl-5 space-y-1 text-slate-700">
+                  <li>
+                    <strong>Acessar e corrigir</strong> seus dados cadastrais e de pacientes a
+                    qualquer momento dentro do sistema.
+                  </li>
+                  <li>
+                    <strong>Exportar</strong> toda a sua base em Excel ou backup completo (JSON) em{' '}
+                    <strong>Configurações → Meus dados</strong>, a qualquer hora.
+                  </li>
+                  <li>
+                    <strong>Solicitar a exclusão</strong> da sua conta e dos seus dados (lembrando
+                    da guarda mínima de 5 anos de prontuários prevista pela Resolução CFP nº
+                    001/2009, que fica sob guarda do profissional após a exportação).
+                  </li>
+                </ul>
               </section>
 
               <section className="space-y-1.5">
                 <h4 className="font-display text-sm font-bold text-slate-900">
-                  5. Processamento Anonimizado na Inteligência Artificial
+                  6. Contato de privacidade e suporte
                 </h4>
                 <p>
-                  Quando acionado voluntariamente pelo profissional, o assistente de IA recebe
-                  exclusivamente informações clínicas desidentificadas (abordagem, faixa etária e
-                  resumo técnico), removendo nome completo, CPF, e-mail, telefone e anotações
-                  privadas antes da transmissão segura ao provedor de modelo em nuvem.
-                </p>
-              </section>
-
-              <section className="space-y-1.5">
-                <h4 className="font-display text-sm font-bold text-slate-900">
-                  6. Guarda, Retenção e Exportação de Dados
-                </h4>
-                <p>
-                  A Resolução CFP nº 001/2009 prevê a guarda mínima de prontuários psicológicos por{' '}
-                  <strong>5 (cinco) anos</strong>. Enquanto sua conta estiver ativa, os registros
-                  permanecem disponíveis para consulta e exportação completa a qualquer momento em{' '}
-                  <strong>Configurações → Exportar meus dados (LGPD)</strong>. Em caso de pedido de
-                  exclusão definitiva da conta, os dados serão removidos após confirmação expressa e
-                  prazo para backup do profissional, observadas eventuais obrigações legais.
-                </p>
-              </section>
-
-              <section className="space-y-1.5">
-                <h4 className="font-display text-sm font-bold text-slate-900">
-                  7. Direitos do Titular e Canal de Contato (Encarregado / DPO)
-                </h4>
-                <p>
-                  Nos termos do art. 18 da LGPD, você pode solicitar confirmação de tratamento,
-                  acesso, correção, portabilidade ou eliminação de dados pessoais da sua conta pelo
-                  canal de suporte oficial no WhatsApp ({SITE_CONFIG.supportWhatsAppDisplay}), pelo
-                  e-mail {SITE_CONFIG.supportEmail} ou pelos recursos de exportação e edição
-                  disponíveis em Configurações ({SITE_CONFIG.siteDomain}).
+                  Para dúvidas sobre privacidade, LGPD, exportação ou exclusão de conta, escreva
+                  para <strong>{SITE_CONFIG.supportEmail}</strong> ou fale pelo WhatsApp oficial{' '}
+                  <strong>{SITE_CONFIG.supportWhatsAppDisplay}</strong> (em horário comercial).
                 </p>
               </section>
             </>
           )}
         </div>
 
-        <div className="border-t border-slate-100 bg-slate-50 px-6 py-3.5 flex justify-end">
+        <div className="shrink-0 border-t border-slate-100 bg-slate-50 px-5 py-3.5 sm:px-6 flex justify-end">
           <button
             type="button"
             onClick={onClose}

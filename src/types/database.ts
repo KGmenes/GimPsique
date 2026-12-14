@@ -139,6 +139,11 @@ export interface Psicologo {
   mensagem_cobranca_padrao?: string | null
   // Lista de espera inteligente
   mensagem_lista_espera_padrao?: string | null
+  // Aceite de Termos & Política de Privacidade + Confirmação de e-mail
+  termos_aceitos_em?: string | null
+  termos_versao?: string | null
+  email_confirmado?: boolean
+  email_confirmado_em?: string | null
   created_at: string
   updated_at: string
 }

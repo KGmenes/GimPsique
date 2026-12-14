@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { Navigate, Outlet } from 'react-router-dom'
 import {
+  CheckCircle2,
   CreditCard,
+  FileCheck2,
   Loader2,
   LogOut,
   MessageCircle,
@@ -11,11 +13,13 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
+import { LegalDocumentModal, type LegalDocKind } from '@/components/legal/LegalDocumentModal'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { getSupportWhatsAppUrl, SITE_CONFIG } from '@/config/siteConfig'
 import { useAuth } from '@/contexts/AuthContext'
+import { neon } from '@/lib/neon'
 import { getInitialRouteForPsicologo } from '@/lib/personalizacao'
 import {
   criarCheckoutAssinaturaAsaas,
@@ -23,6 +27,7 @@ import {
   type SubscriptionAccessInfo,
 } from '@/lib/subscriptionAccess'
 import { formatCurrency } from '@/lib/utils'
+import { EmailConfirmationGate } from '@/pages/ConfirmarEmailPage'
 
 function FullPageLoader() {
   return (
@@ -235,13 +240,220 @@ function SubscriptionPaywallGate({
   )
 }
 
+function TermsReacceptGate({
+  psicologoId,
+  email,
+  previousVersion,
+  onAccepted,
+  onSignOut,
+}: {
+  psicologoId: string
+  email: string
+  previousVersion: string | null
+  onAccepted: () => Promise<void>
+  onSignOut: () => Promise<void>
+}) {
+  const [checked, setChecked] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [legalDoc, setLegalDoc] = useState<LegalDocKind | null>(null)
+
+  async function handleAccept() {
+    setError(null)
+    if (!checked) {
+      setError('Marque a caixa de confirmação após ler os novos Termos de Uso e Política de Privacidade.')
+      return
+    }
+
+    setSaving(true)
+    try {
+      const { error: updateErr } = await neon
+        .from('psicologos')
+        .update({
+          termos_aceitos_em: new Date().toISOString(),
+          termos_versao: SITE_CONFIG.termsVersion,
+        })
+        .eq('id', psicologoId)
+
+      if (updateErr) {
+        setError('Não foi possível registrar seu aceite agora. Tente novamente em instantes.')
+        return
+      }
+
+      await onAccepted()
+    } catch {
+      setError('Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-blue-50/80 via-slate-50 to-white px-4 py-10">
+      <div className="mb-6">
+        <GimPsiqueLogo size="lg" showSubtitle />
+      </div>
+
+      <Card className="w-full max-w-lg border-slate-200/90 shadow-xl">
+        <CardContent className="p-6 sm:p-7 space-y-5">
+          <div className="text-center space-y-2">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-100 text-blue-800">
+              <FileCheck2 className="h-7 w-7" />
+            </div>
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
+              Atualizamos nossos Termos de Uso
+            </h1>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Os Termos de Uso e a Política de Privacidade do{' '}
+              <strong>{SITE_CONFIG.brandName}</strong> foram atualizados para a versão{' '}
+              <strong>{SITE_CONFIG.termsVersion}</strong>
+              {previousVersion ? ` (anterior: ${previousVersion})` : ''}.
+            </p>
+          </div>
+
+          <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-left text-xs text-emerald-950">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+            <span>
+              <strong>Todos os seus dados estão intactos:</strong> pacientes, agenda, prontuários e
+              financeiro da conta <strong>{email}</strong> não foram alterados. Basta confirmar o
+              aceite para continuar.
+            </span>
+          </div>
+
+          {error && (
+            <Alert tone="error" title="Confirmação necessária">
+              {error}
+            </Alert>
+          )}
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+            <label
+              htmlFor="reaccept-terms-checkbox"
+              className="flex items-start gap-3 cursor-pointer select-none"
+            >
+              <input
+                id="reaccept-terms-checkbox"
+                type="checkbox"
+                checked={checked}
+                onChange={(e) => setChecked(e.target.checked)}
+                disabled={saving}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-blue-700 focus:ring-2 focus:ring-blue-600/30 cursor-pointer"
+              />
+              <span className="text-xs sm:text-sm leading-relaxed text-slate-700">
+                Li e concordo com os{' '}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    setLegalDoc('termos')
+                  }}
+                  className="font-semibold text-blue-700 hover:text-blue-800 underline underline-offset-2 cursor-pointer"
+                >
+                  Termos de Uso
+                </button>{' '}
+                e a{' '}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    setLegalDoc('privacidade')
+                  }}
+                  className="font-semibold text-blue-700 hover:text-blue-800 underline underline-offset-2 cursor-pointer"
+                >
+                  Política de Privacidade
+                </button>{' '}
+                (versão {SITE_CONFIG.termsVersion}).
+              </span>
+            </label>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <Button
+              size="lg"
+              onClick={() => void handleAccept()}
+              disabled={saving || !checked}
+              className="w-full"
+            >
+              {saving ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Registrando aceite...
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-4 w-4" />
+                  Aceitar e continuar
+                </>
+              )}
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void onSignOut()}
+              className="mx-auto text-slate-500"
+            >
+              <LogOut className="h-4 w-4" />
+              Sair da conta
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <LegalDocumentModal
+        doc={legalDoc}
+        onClose={() => setLegalDoc(null)}
+        onSwitchDoc={(doc) => setLegalDoc(doc)}
+      />
+    </div>
+  )
+}
+
 const SUPER_ADMIN_EMAIL = 'gimeneskevin@gmail.com'
+
+function isOwnerAccount(
+  email: string | null | undefined,
+  role: string | null | undefined,
+): boolean {
+  const normalized = (email || '').trim().toLowerCase()
+  return normalized === SUPER_ADMIN_EMAIL || role === 'super_admin'
+}
 
 export function RootHomeGate({ publicElement }: { publicElement: ReactNode }) {
   const { user, psicologo, loading, refreshProfile, signOut } = useAuth()
 
   if (loading) return <FullPageLoader />
   if (!user) return <>{publicElement}</>
+
+  const owner = isOwnerAccount(psicologo?.email || user.email, psicologo?.role)
+
+  if (!owner && psicologo && psicologo.email_confirmado === false) {
+    return (
+      <EmailConfirmationGate
+        email={psicologo.email || user.email}
+        createdAt={psicologo.created_at}
+        onConfirmed={refreshProfile}
+        onSignOut={signOut}
+      />
+    )
+  }
+
+  if (
+    !owner &&
+    psicologo &&
+    psicologo.termos_versao &&
+    psicologo.termos_versao !== SITE_CONFIG.termsVersion
+  ) {
+    return (
+      <TermsReacceptGate
+        psicologoId={psicologo.id}
+        email={psicologo.email || user.email}
+        previousVersion={psicologo.termos_versao}
+        onAccepted={refreshProfile}
+        onSignOut={signOut}
+      />
+    )
+  }
 
   const access = evaluateSubscriptionAccess(psicologo, user.email)
   if (access.state === 'expired_blocked' || access.state === 'blocked_manual') {
@@ -284,6 +496,36 @@ export function PrivateRoute() {
   if (loading) return <FullPageLoader />
   if (!user) return <Navigate to="/login" replace />
 
+  const owner = isOwnerAccount(psicologo?.email || user.email, psicologo?.role)
+
+  if (!owner && psicologo && psicologo.email_confirmado === false) {
+    return (
+      <EmailConfirmationGate
+        email={psicologo.email || user.email}
+        createdAt={psicologo.created_at}
+        onConfirmed={refreshProfile}
+        onSignOut={signOut}
+      />
+    )
+  }
+
+  if (
+    !owner &&
+    psicologo &&
+    psicologo.termos_versao &&
+    psicologo.termos_versao !== SITE_CONFIG.termsVersion
+  ) {
+    return (
+      <TermsReacceptGate
+        psicologoId={psicologo.id}
+        email={psicologo.email || user.email}
+        previousVersion={psicologo.termos_versao}
+        onAccepted={refreshProfile}
+        onSignOut={signOut}
+      />
+    )
+  }
+
   const access = evaluateSubscriptionAccess(psicologo, user.email)
   if (access.state === 'expired_blocked' || access.state === 'blocked_manual') {
     return (
@@ -322,6 +564,10 @@ export function PublicOnlyRoute() {
 
   if (loading) return <FullPageLoader />
   if (user) {
+    const owner = isOwnerAccount(psicologo?.email || user.email, psicologo?.role)
+    if (!owner && psicologo && psicologo.email_confirmado === false) {
+      return <Navigate to="/confirmar-email" replace />
+    }
     const initialRoute = getInitialRouteForPsicologo(psicologo)
     try {
       window.sessionStorage.setItem(`gimpsique:initial_routed:${user.id}`, '1')

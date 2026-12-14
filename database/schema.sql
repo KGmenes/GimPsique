@@ -997,3 +997,70 @@ CREATE POLICY seedmkt_interesses_own_insert ON public.seedmkt_interesses
 
 CREATE INDEX IF NOT EXISTS idx_seedmkt_interesses_created
   ON public.seedmkt_interesses (created_at DESC);
+
+-- =============================================================================
+-- 18. ACEITE DE TERMOS, VERSÃO E CONFIRMAÇÃO DE E-MAIL POR CÓDIGO (6 DÍGITOS)
+-- =============================================================================
+ALTER TABLE public.psicologos
+  ADD COLUMN IF NOT EXISTS termos_aceitos_em TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS termos_versao TEXT,
+  ADD COLUMN IF NOT EXISTS email_confirmado BOOLEAN NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS email_confirmado_em TIMESTAMPTZ;
+
+UPDATE public.psicologos
+  SET termos_versao = '2026-12-14'
+  WHERE termos_versao IS NULL;
+
+CREATE TABLE IF NOT EXISTS public.codigos_verificacao_email (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  email TEXT NOT NULL,
+  finalidade TEXT NOT NULL CHECK (finalidade IN ('confirmacao_email', 'recuperacao_senha')),
+  codigo_hash TEXT NOT NULL,
+  tentativas INTEGER NOT NULL DEFAULT 0,
+  max_tentativas INTEGER NOT NULL DEFAULT 5,
+  expires_at TIMESTAMPTZ NOT NULL,
+  usado_em TIMESTAMPTZ,
+  solicitado_ip_hash TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.codigos_verificacao_email ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.codigos_verificacao_email FROM PUBLIC, authenticated;
+
+CREATE INDEX IF NOT EXISTS idx_codigos_verif_email_lookup
+  ON public.codigos_verificacao_email (email, finalidade, created_at DESC);
+
+CREATE OR REPLACE FUNCTION public.protect_psicologos_email_confirmado()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF lower(NEW.email) = 'gimeneskevin@gmail.com' THEN
+      NEW.email_confirmado := true;
+      NEW.email_confirmado_em := COALESCE(NEW.email_confirmado_em, now());
+    ELSIF current_user = 'authenticated' THEN
+      NEW.email_confirmado := false;
+      NEW.email_confirmado_em := NULL;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'UPDATE' THEN
+    IF current_user = 'authenticated' THEN
+      NEW.email_confirmado := OLD.email_confirmado;
+      NEW.email_confirmado_em := OLD.email_confirmado_em;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_psicologos_email_confirmado ON public.psicologos;
+CREATE TRIGGER trg_protect_psicologos_email_confirmado
+  BEFORE INSERT OR UPDATE ON public.psicologos
+  FOR EACH ROW
+  EXECUTE FUNCTION public.protect_psicologos_email_confirmado();

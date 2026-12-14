@@ -12,6 +12,7 @@ import {
   User,
 } from 'lucide-react'
 import { AuthLayout } from '@/components/auth/AuthLayout'
+import { LegalDocumentModal, type LegalDocKind } from '@/components/legal/LegalDocumentModal'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input, Label, Select } from '@/components/ui/input'
@@ -32,6 +33,8 @@ export function CadastroPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
+  const [acceptedTerms, setAcceptedTerms] = useState(false)
+  const [legalModalDoc, setLegalModalDoc] = useState<LegalDocKind | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -65,6 +68,11 @@ export function CadastroPage() {
       return
     }
 
+    if (!acceptedTerms) {
+      setError('Você precisa ler e aceitar os Termos de Uso e a Política de Privacidade para criar sua conta.')
+      return
+    }
+
     setSubmitting(true)
     const result = await signUp({
       nome,
@@ -72,6 +80,7 @@ export function CadastroPage() {
       crp,
       abordagem,
       password,
+      acceptedTerms: true,
     })
     setSubmitting(false)
 
@@ -80,7 +89,7 @@ export function CadastroPage() {
       return
     }
 
-    navigate('/', { replace: true })
+    navigate('/confirmar-email', { replace: true })
   }
 
   return (
@@ -293,7 +302,52 @@ export function CadastroPage() {
           )}
         </div>
 
-        <Button type="submit" size="lg" className="w-full mt-2" disabled={submitting}>
+        {/* Aceite obrigatório dos Termos de Uso e Política de Privacidade */}
+        <div className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-3.5">
+          <label className="flex items-start gap-2.5 cursor-pointer select-none">
+            <input
+              id="cadastro-termos"
+              type="checkbox"
+              checked={acceptedTerms}
+              onChange={(e) => setAcceptedTerms(e.target.checked)}
+              disabled={submitting}
+              required
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+            />
+            <span className="text-xs leading-relaxed text-slate-700">
+              Li e concordo com os{' '}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault()
+                  setLegalModalDoc('termos')
+                }}
+                className="font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900 cursor-pointer"
+              >
+                Termos de Uso
+              </button>{' '}
+              e a{' '}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault()
+                  setLegalModalDoc('privacidade')
+                }}
+                className="font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900 cursor-pointer"
+              >
+                Política de Privacidade
+              </button>
+              .
+            </span>
+          </label>
+        </div>
+
+        <Button
+          type="submit"
+          size="lg"
+          className="w-full mt-2"
+          disabled={submitting || !acceptedTerms}
+        >
           {submitting ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -314,6 +368,12 @@ export function CadastroPage() {
           </Link>
         </div>
       </form>
+
+      <LegalDocumentModal
+        doc={legalModalDoc}
+        onClose={() => setLegalModalDoc(null)}
+        onSwitchDoc={(next) => setLegalModalDoc(next)}
+      />
     </AuthLayout>
   )
 }

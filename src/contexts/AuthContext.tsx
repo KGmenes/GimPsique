@@ -24,6 +24,7 @@ export interface SignUpInput {
   crp?: string
   abordagem?: string
   password: string
+  acceptedTerms?: boolean
 }
 
 interface AuthResult {
@@ -138,7 +139,13 @@ function extractUserFromSession(sessionData: unknown): AuthUser | null {
 
 async function fetchOrCreatePsicologo(
   authUser: AuthUser,
-  extra?: { nome?: string; crp?: string; abordagem?: string },
+  extra?: {
+    nome?: string
+    crp?: string
+    abordagem?: string
+    isNewSignup?: boolean
+    acceptedTerms?: boolean
+  },
 ): Promise<Psicologo | null> {
   const { data: existing, error: selectError } = await neon
     .from('psicologos')
@@ -158,6 +165,7 @@ async function fetchOrCreatePsicologo(
   trialEnd.setDate(trialEnd.getDate() + SITE_CONFIG.trialDays)
   const trialAteIso = trialEnd.toISOString().slice(0, 10)
   const trialEndsAtIso = trialEnd.toISOString()
+  const nowIso = new Date().toISOString()
 
   const { data: inserted, error: insertError } = await neon
     .from('psicologos')
@@ -173,6 +181,11 @@ async function fetchOrCreatePsicologo(
       valor_mensalidade: SITE_CONFIG.planPriceBrl,
       trial_ate: trialAteIso,
       trial_ends_at: trialEndsAtIso,
+      termos_aceitos_em: extra?.acceptedTerms ? nowIso : null,
+      termos_versao: SITE_CONFIG.termsVersion,
+      // Novas contas criadas pelo cadastro exigem confirmação do e-mail por código de 6 dígitos
+      email_confirmado: extra?.isNewSignup ? false : true,
+      email_confirmado_em: extra?.isNewSignup ? null : nowIso,
     })
     .select('*')
     .single()
@@ -389,6 +402,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    if (!input.acceptedTerms) {
+      return {
+        error:
+          'Você precisa ler e aceitar os Termos de Uso e a Política de Privacidade para criar sua conta.',
+      }
+    }
+
+    const triggerConfirmationCodeEmail = async () => {
+      try {
+        const token = await getAuthBearerToken()
+        if (!token) return
+        await fetch('/api/auth-security', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ acao: 'enviar_codigo_confirmacao' }),
+        })
+      } catch {
+        // Usuário pode reenviar na tela de confirmação caso o envio inicial falhe
+      }
+    }
+
     try {
       const { error } = await neon.auth.signUp.email({
         name: nome,
@@ -418,9 +455,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           nome,
           crp: input.crp,
           abordagem: input.abordagem,
+          isNewSignup: true,
+          acceptedTerms: true,
         })
         setUser(retryUser)
         setPsicologo(profile)
+        await triggerConfirmationCodeEmail()
         return { error: null }
       }
 
@@ -428,9 +468,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         nome,
         crp: input.crp,
         abordagem: input.abordagem,
+        isNewSignup: true,
+        acceptedTerms: true,
       })
       setUser(createdUser)
       setPsicologo(profile)
+      await triggerConfirmationCodeEmail()
       return { error: null }
     } catch (err) {
       const message = err instanceof Error ? err.message : null

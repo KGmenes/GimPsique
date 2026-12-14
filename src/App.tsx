@@ -14,6 +14,7 @@ import { AgendamentoPublicoPage } from '@/pages/AgendamentoPublicoPage'
 import { AgendaPage } from '@/pages/AgendaPage'
 import { CadastroPage } from '@/pages/CadastroPage'
 import { ConfiguracoesPage } from '@/pages/ConfiguracoesPage'
+import { ConfirmarEmailPage } from '@/pages/ConfirmarEmailPage'
 import { ConfirmarPresencaPage } from '@/pages/ConfirmarPresencaPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { EsqueciSenhaPage } from '@/pages/EsqueciSenhaPage'
@@ -45,6 +46,9 @@ export function App() {
 
             {/* Página pública de confirmação de presença em 1 clique por sessão */}
             <Route path="/confirmar/:codigo" element={<ConfirmarPresencaPage />} />
+
+            {/* Confirmação de e-mail por código de 6 dígitos após cadastro */}
+            <Route path="/confirmar-email" element={<ConfirmarEmailPage />} />
 
             <Route element={<PublicOnlyRoute />}>
               <Route path="/login" element={<LoginPage />} />

@@ -8,9 +8,12 @@ import {
   Copy,
   Crown,
   Edit3,
+  FileCheck2,
   History,
   KeyRound,
   Loader2,
+  MailCheck,
+  MailWarning,
   MessageSquarePlus,
   Percent,
   RefreshCw,
@@ -1123,6 +1126,21 @@ export function AdminPage() {
 
                             {item.crp && <Badge tone="slate">CRP {item.crp}</Badge>}
 
+                            {item.email_confirmado === false ? (
+                              <Badge tone="amber">
+                                <MailWarning className="h-3 w-3" />
+                                E-mail pendente
+                              </Badge>
+                            ) : (
+                              <Badge tone="emerald">
+                                <MailCheck className="h-3 w-3" />
+                                E-mail confirmado
+                                {item.email_confirmado_em
+                                  ? ` (${formatShortDatePtBr(item.email_confirmado_em)})`
+                                  : ''}
+                              </Badge>
+                            )}
+
                             {isSuperAdmin && access.discountPercent > 0 && (
                               <Badge tone="emerald">
                                 <Percent className="h-3 w-3" />
@@ -1149,6 +1167,12 @@ export function AdminPage() {
                           <p className="text-xs text-slate-600">{item.email}</p>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
                             <span>Cadastro: {formatShortDatePtBr(item.created_at)}</span>
+                            <span className="inline-flex items-center gap-1">
+                              <FileCheck2 className="h-3 w-3 text-slate-400" />
+                              {item.termos_aceitos_em
+                                ? `Termos v.${item.termos_versao || '2026-12-14'} aceitos em ${formatShortDatePtBr(item.termos_aceitos_em)} às ${formatTimePtBr(item.termos_aceitos_em)}`
+                                : `Conta anterior (Termos v.${item.termos_versao || '2026-12-14'})`}
+                            </span>
                             {item.abordagem && <span>• {item.abordagem}</span>}
                             <span>
                               • {item.total_pacientes} paciente(s) • {item.total_sessoes} sessão(ões)
