@@ -50,8 +50,21 @@ export function App() {
             {/* Página pública de confirmação de presença em 1 clique por sessão */}
             <Route path="/confirmar/:codigo" element={<ConfirmarPresencaPage />} />
 
-            {/* Página pública dos jogos calmos do Cantinho Lúdico (sem login e sem dados clínicos) */}
-            <Route path="/jogos/:slug" element={<JogoPublicoPage />} />
+            {/* Rotas públicas exatas dos 3 jogos calmos do Cantinho Lúdico (sem login e sem dados clínicos) */}
+            <Route
+              path="/jogos/detetives-das-emocoes"
+              element={<JogoPublicoPage fixedSlug="detetives-das-emocoes" />}
+            />
+            <Route
+              path="/jogos/minha-rotina-meu-caminho"
+              element={<JogoPublicoPage fixedSlug="minha-rotina-meu-caminho" />}
+            />
+            <Route
+              path="/jogos/memoria-em-missao"
+              element={<JogoPublicoPage fixedSlug="memoria-em-missao" />}
+            />
+            {/* Qualquer outro caminho em /jogos/* cai em tela calma sem abrir áreas internas */}
+            <Route path="/jogos/*" element={<JogoPublicoPage />} />
 
             {/* Confirmação de e-mail por código de 6 dígitos após cadastro */}
             <Route path="/confirmar-email" element={<ConfirmarEmailPage />} />

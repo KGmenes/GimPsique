@@ -262,7 +262,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             path === '/esqueci-senha' ||
             path === '/redefinir-senha' ||
             path.startsWith('/agendar/') ||
-            path.startsWith('/confirmar/')
+            path.startsWith('/confirmar/') ||
+            path.startsWith('/jogos/')
           if (loggedOutFlag && !isPublic) {
             window.location.replace('/login')
           }

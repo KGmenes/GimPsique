@@ -695,14 +695,16 @@ export function LandingPage() {
               </div>
             </SceneReveal>
 
-            {/* Aviso discreto sobre novidades em preparação (sem competir com o CTA principal) */}
+            {/* Aviso discreto sobre Cantinho Lúdico já ativo e novidades em preparação */}
             <SceneReveal delayMs={120} className="mt-6">
               <div className="mx-auto flex max-w-3xl items-start sm:items-center gap-2.5 rounded-2xl border border-slate-200/90 bg-slate-50/90 px-4 py-3 text-xs sm:text-sm text-slate-600 leading-relaxed">
                 <Sparkles className="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 text-blue-600" />
                 <p>
-                  <strong className="text-slate-800">Em breve:</strong> site próprio, sistema sob
-                  medida e material/jogo pro paciente, incluindo foco em TEA — feitos pra você,
-                  aqui mesmo.
+                  <strong className="text-slate-800">Cantinho Lúdico já está no sistema:</strong>{' '}
+                  jogos calmos pra criança e adolescente, incluindo foco em TEA, pra mostrar na
+                  sessão ou mandar o link pra fazer em casa.{' '}
+                  <strong className="text-slate-800">Em breve:</strong> site próprio e sistema sob
+                  medida, feitos pra você, aqui mesmo.
                 </p>
               </div>
             </SceneReveal>

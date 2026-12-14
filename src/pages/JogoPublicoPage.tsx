@@ -3,16 +3,38 @@ import { useParams, useSearchParams } from 'react-router-dom'
 import { HeartHandshake, Play } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { GamePlayerBySlug } from '@/components/jogos/GamePlayerBySlug'
-import { isValidJogoSlug, normalizeDificuldade } from '@/data/jogos/catalogo'
+import {
+  isValidJogoSlug,
+  type JogoDificuldade,
+  type JogoSlug,
+} from '@/data/jogos/catalogo'
 
-export function JogoPublicoPage() {
-  const { slug } = useParams<{ slug: string }>()
+interface JogoPublicoPageProps {
+  fixedSlug?: JogoSlug
+}
+
+function parseStrictPublicDificuldade(raw: string | null): {
+  valid: boolean
+  value: JogoDificuldade
+} {
+  if (raw === null || raw.trim() === '') {
+    return { valid: true, value: 'facil' }
+  }
+  if (raw === 'facil' || raw === 'normal') {
+    return { valid: true, value: raw }
+  }
+  return { valid: false, value: 'facil' }
+}
+
+export function JogoPublicoPage({ fixedSlug }: JogoPublicoPageProps) {
+  const { slug: paramSlug } = useParams<{ slug: string }>()
   const [searchParams] = useSearchParams()
   const [exited, setExited] = useState(false)
 
-  const initialDificuldade = normalizeDificuldade(searchParams.get('dificuldade'))
+  const resolvedSlug = fixedSlug ?? paramSlug
+  const dificuldadeCheck = parseStrictPublicDificuldade(searchParams.get('dificuldade'))
 
-  if (!isValidJogoSlug(slug)) {
+  if (!isValidJogoSlug(resolvedSlug) || !dificuldadeCheck.valid) {
     return (
       <div
         style={{ colorScheme: 'light only' }}
@@ -20,12 +42,15 @@ export function JogoPublicoPage() {
       >
         <div />
         <div className="w-full max-w-md rounded-3xl border-2 border-[#BFDBFE] bg-white p-7 text-center space-y-4 shadow-sm">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EFF6FF] text-[#2563EB]">
+            <HeartHandshake className="h-7 w-7" />
+          </div>
           <h1 className="font-display text-2xl font-extrabold text-[#132E53]">
             Jogo não encontrado
           </h1>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-            Este endereço não corresponde a um jogo ativo. Peça um novo link ao seu profissional de
-            psicologia.
+            Este link está incompleto ou não corresponde a um jogo disponível. Peça um novo link ao
+            profissional de psicologia que acompanha você.
           </p>
         </div>
         <footer className="pt-6">
@@ -72,8 +97,8 @@ export function JogoPublicoPage() {
 
   return (
     <GamePlayerBySlug
-      slug={slug}
-      initialDificuldade={initialDificuldade}
+      slug={resolvedSlug}
+      initialDificuldade={dificuldadeCheck.value}
       allowDifficultyChange
       exitLabel="Sair"
       onExit={() => setExited(true)}
