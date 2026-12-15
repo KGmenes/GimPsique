@@ -33,6 +33,7 @@ import {
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { ListaEsperaAlertsPanel } from '@/components/agenda/ListaEsperaAlertsPanel'
+import { NovidadesVersaoCard } from '@/components/dashboard/NovidadesVersaoCard'
 import { CobrancaGentilPanel } from '@/components/financeiro/CobrancaGentilPanel'
 import { getFraseDoDia } from '@/lib/frasesDoDia'
 import { Alert } from '@/components/ui/alert'
@@ -49,7 +50,11 @@ import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { useThemePreferences } from '@/contexts/ThemeContext'
 import { neon } from '@/lib/neon'
-import { buildSessionConfirmUrl, formatWhatsAppReminderMessage } from '@/lib/personalizacao'
+import {
+  buildSessionConfirmUrl,
+  formatWhatsAppReminderMessage,
+  resolveSessionClinicAddress,
+} from '@/lib/personalizacao'
 import { maskCurrency, maskInitials, maskPatientName } from '@/lib/privacy'
 import {
   getSessionPendingAmount,
@@ -70,6 +75,7 @@ import {
   getSaoPauloDateParts,
 } from '@/lib/utils'
 import type {
+  ConsultorioEndereco,
   ListaEsperaItem,
   Paciente,
   Sessao,
@@ -184,6 +190,7 @@ export function DashboardPage() {
   const [sessoes, setSessoes] = useState<Sessao[]>([])
   const [transacoes, setTransacoes] = useState<TransacaoFinanceira[]>([])
   const [waitlist, setWaitlist] = useState<ListaEsperaItem[]>([])
+  const [consultorioEnderecos, setConsultorioEnderecos] = useState<ConsultorioEndereco[]>([])
   const [loading, setLoading] = useState(true)
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -201,19 +208,25 @@ export function DashboardPage() {
     setError(null)
 
     try {
-      const [pacientesRes, sessoesRes, transacoesRes, waitlistRes] = await Promise.all([
-        neon.from('pacientes').select('*').order('nome', { ascending: true }),
-        neon.from('sessoes').select('*').order('data_hora', { ascending: false }),
-        neon
-          .from('transacoes_financeiras')
-          .select('*')
-          .order('data_vencimento', { ascending: false }),
-        neon
-          .from('lista_espera')
-          .select('*')
-          .eq('status', 'aguardando')
-          .order('ordem', { ascending: true }),
-      ])
+      const [pacientesRes, sessoesRes, transacoesRes, waitlistRes, enderecosRes] =
+        await Promise.all([
+          neon.from('pacientes').select('*').order('nome', { ascending: true }),
+          neon.from('sessoes').select('*').order('data_hora', { ascending: false }),
+          neon
+            .from('transacoes_financeiras')
+            .select('*')
+            .order('data_vencimento', { ascending: false }),
+          neon
+            .from('lista_espera')
+            .select('*')
+            .eq('status', 'aguardando')
+            .order('ordem', { ascending: true }),
+          neon
+            .from('consultorio_enderecos')
+            .select('*')
+            .order('is_principal', { ascending: false })
+            .order('created_at', { ascending: true }),
+        ])
 
       if (pacientesRes.error) throw new Error(pacientesRes.error.message)
       if (sessoesRes.error) throw new Error(sessoesRes.error.message)
@@ -223,6 +236,7 @@ export function DashboardPage() {
       setSessoes((sessoesRes.data as Sessao[] | null) ?? [])
       setTransacoes((transacoesRes.data as TransacaoFinanceira[] | null) ?? [])
       setWaitlist((waitlistRes.data as ListaEsperaItem[] | null) ?? [])
+      setConsultorioEnderecos((enderecosRes.data as ConsultorioEndereco[] | null) ?? [])
       setHasLoadedOnce(true)
     } catch (err) {
       const msg =
@@ -584,6 +598,9 @@ export function DashboardPage() {
           </div>
         </div>
       </section>
+
+      {/* Card calmo de novidades da versão (aparece 1x por versão apenas no Dashboard) */}
+      <NovidadesVersaoCard />
 
       {/* Card discreto: Frase do dia (psicologia e psicanálise) */}
       <Card className="border-slate-200/80 bg-gradient-to-r from-slate-50/90 via-white to-blue-50/40 shadow-2xs">
@@ -1087,6 +1104,7 @@ export function DashboardPage() {
                       sessao.status === 'confirmada' ||
                       sessao.status === 'aguardando_confirmacao')
                   const confirmUrl = buildSessionConfirmUrl(sessao.confirmacao_token)
+                  const clinicAddr = resolveSessionClinicAddress(sessao, consultorioEnderecos)
                   const whatsUrl = canWhatsRemind
                     ? buildWhatsAppUrl(
                         patient?.whatsapp || patient?.telefone,
@@ -1095,6 +1113,8 @@ export function DashboardPage() {
                           patientName,
                           dataHoraIso: sessao.data_hora,
                           confirmUrl,
+                          localNome: clinicAddr?.localNome,
+                          localEndereco: clinicAddr?.localEndereco,
                         }),
                       )
                     : null

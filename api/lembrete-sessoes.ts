@@ -28,6 +28,8 @@ interface PendingReminderRow {
   psicologo_nome: string
   psicologo_clinica: string | null
   psicologo_crp: string | null
+  local_nome: string | null
+  local_endereco: string | null
 }
 
 function resolveAppOrigin(req?: IncomingMessage, envAppUrl?: string): string | null {
@@ -202,6 +204,11 @@ async function sendReminderViaResend(params: {
       ? ` (${row.psicologo_clinica.trim()})`
       : ''
   const modalidadeLabel = row.modalidade === 'presencial' ? 'Presencial' : 'Online'
+  const localParts =
+    row.modalidade === 'presencial'
+      ? [row.local_nome?.trim(), row.local_endereco?.trim()].filter((v): v is string => Boolean(v))
+      : []
+  const localLabel = localParts.length > 0 ? localParts.join(' — ') : null
   const whenPhrase =
     relWord === 'hoje'
       ? `hoje, ${sp.dateBr}, às ${sp.timeBr}`
@@ -217,6 +224,7 @@ async function sendReminderViaResend(params: {
     '',
     `Passando para lembrar da sua sessão ${whenPhrase} (${sp.weekday}), com ${profName}${clinicExtra}.`,
     `Modalidade: ${modalidadeLabel}.`,
+    ...(localLabel ? [`Local: ${localLabel}.`] : []),
   ]
   if (confirmUrl) {
     textLines.push(
@@ -261,7 +269,8 @@ async function sendReminderViaResend(params: {
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 18px; margin: 18px 0; font-size: 14px;">
           <p style="margin: 0 0 6px;"><strong>Profissional:</strong> ${escapeHtml(profName)}${row.psicologo_crp ? ` (CRP ${escapeHtml(row.psicologo_crp)})` : ''}</p>
           <p style="margin: 0 0 6px;"><strong>Data e horário:</strong> ${escapeHtml(sp.dateBr)} às ${escapeHtml(sp.timeBr)} (horário de Brasília)</p>
-          <p style="margin: 0;"><strong>Modalidade:</strong> ${escapeHtml(modalidadeLabel)}</p>
+          <p style="margin: ${localLabel ? '0 0 6px' : '0'};"><strong>Modalidade:</strong> ${escapeHtml(modalidadeLabel)}</p>
+          ${localLabel ? `<p style="margin: 0;"><strong>Local:</strong> ${escapeHtml(localLabel)}</p>` : ''}
         </div>
         ${confirmBlockHtml}
         <p style="font-size: 14px; color: #334155;">
@@ -355,10 +364,16 @@ async function processPendingReminders(params: {
        pac.email AS paciente_email,
        p.nome AS psicologo_nome,
        p.clinica_nome AS psicologo_clinica,
-       p.crp AS psicologo_crp
+       p.crp AS psicologo_crp,
+       COALESCE(ce_sel.nome_local, ce_pri.nome_local) AS local_nome,
+       COALESCE(ce_sel.endereco_completo, ce_pri.endereco_completo) AS local_endereco
      FROM public.sessoes s
      JOIN public.pacientes pac ON pac.id = s.paciente_id AND pac.psicologo_id = s.psicologo_id
      JOIN public.psicologos p ON p.id = s.psicologo_id
+     LEFT JOIN public.consultorio_enderecos ce_sel
+       ON ce_sel.id = s.consultorio_endereco_id AND ce_sel.psicologo_id = s.psicologo_id
+     LEFT JOIN public.consultorio_enderecos ce_pri
+       ON ce_pri.psicologo_id = s.psicologo_id AND ce_pri.is_principal = true
      WHERE p.status_conta = 'ativo'
        AND pac.status <> 'inativo'
        AND COALESCE(pac.receber_lembrete_email, true) = true

@@ -49,7 +49,11 @@ import {
   getCachedEmailServiceStatus,
   getSessionReminderBadgeInfo,
 } from '@/lib/lembreteEmail'
-import { buildSessionConfirmUrl, formatWhatsAppReminderMessage } from '@/lib/personalizacao'
+import {
+  buildSessionConfirmUrl,
+  formatWhatsAppReminderMessage,
+  resolveSessionClinicAddress,
+} from '@/lib/personalizacao'
 import { maskClinicalText, maskCurrency } from '@/lib/privacy'
 import { printDeclaracaoComparecimento } from '@/lib/printDocuments'
 import { emitirReciboSessaoComRegistro } from '@/lib/recibos'
@@ -64,11 +68,12 @@ import {
   shouldCountSessionAsPending,
 } from '@/lib/sessionBilling'
 import { buildWhatsAppUrl, cn, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
-import type { Paciente, Sessao, SessaoStatus } from '@/types/database'
+import type { ConsultorioEndereco, Paciente, Sessao, SessaoStatus } from '@/types/database'
 
 interface SessoesPacienteSectionProps {
   paciente: Paciente
   sessoes: Sessao[]
+  consultorioEnderecos?: ConsultorioEndereco[]
   onNovaSessao: () => void
   onEditarSessao: (sessao: Sessao) => void
   onMarcarPago: (sessao: Sessao) => void
@@ -91,6 +96,7 @@ const statusMeta: Record<
 export function SessoesPacienteSection({
   paciente,
   sessoes,
+  consultorioEnderecos = [],
   onNovaSessao,
   onEditarSessao,
   onMarcarPago,
@@ -321,6 +327,7 @@ export function SessoesPacienteSection({
                 psicologo,
                 emailServiceConfigured,
               })
+              const clinicAddr = resolveSessionClinicAddress(sessao, consultorioEnderecos)
               const sessaoWhatsUrl = canWhatsRemind
                 ? buildWhatsAppUrl(
                     paciente.whatsapp || paciente.telefone,
@@ -329,6 +336,8 @@ export function SessoesPacienteSection({
                       patientName: paciente.nome,
                       dataHoraIso: sessao.data_hora,
                       confirmUrl: buildSessionConfirmUrl(sessao.confirmacao_token),
+                      localNome: clinicAddr?.localNome,
+                      localEndereco: clinicAddr?.localEndereco,
                     }),
                   )
                 : null
@@ -370,7 +379,7 @@ export function SessoesPacienteSection({
                             ) : (
                               <>
                                 <MapPin className="h-3.5 w-3.5" />
-                                Presencial
+                                {clinicAddr ? `Presencial — ${clinicAddr.localNome}` : 'Presencial'}
                               </>
                             )}
                           </span>

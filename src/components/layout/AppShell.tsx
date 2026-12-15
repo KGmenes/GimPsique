@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState, type TouchEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -12,6 +12,8 @@ import {
   LogOut,
   Menu,
   MessageSquarePlus,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Puzzle,
   Settings,
@@ -40,6 +42,8 @@ import {
 } from '@/lib/subscriptionAccess'
 import { cn, formatCurrency, getInitials } from '@/lib/utils'
 
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'gimpsique:sidebar_collapsed'
+
 const navItems = [
   { label: 'Dashboard', to: '/', icon: LayoutDashboard, end: true },
   { label: 'Agenda', to: '/agenda', icon: CalendarDays, end: false },
@@ -51,8 +55,8 @@ const navItems = [
 function getPageMeta(pathname: string): { title: string; subtitle: string } {
   if (pathname === '/') {
     return {
-      title: 'Dashboard Executivo',
-      subtitle: 'Visão geral do seu consultório em tempo real',
+      title: 'Dashboard',
+      subtitle: 'Visão geral do seu consultório com calma e clareza',
     }
   }
   if (pathname.startsWith('/agenda')) {
@@ -82,13 +86,13 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
   if (pathname.startsWith('/financeiro')) {
     return {
       title: 'Financeiro',
-      subtitle: 'Receitas de sessões, pendências e despesas do consultório',
+      subtitle: 'Receitas de sessões, pendências, cobrança gentil e Receita Saúde',
     }
   }
   if (pathname.startsWith('/configuracoes')) {
     return {
       title: 'Configurações',
-      subtitle: 'Perfil profissional, CRP, abordagem e valores padrão',
+      subtitle: 'Perfil, endereços, agenda, financeiro, notificações e segurança',
     }
   }
   if (pathname.startsWith('/cantinho-ludico')) {
@@ -106,10 +110,19 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
   if (pathname.startsWith('/admin')) {
     return {
       title: 'Administração',
-      subtitle: 'Aprovações de psicólogos, suporte de contas e equipe',
+      subtitle: 'Contas, financeiro SaaS, novidades e suporte',
     }
   }
   return { title: 'GimPsique', subtitle: 'Gestão Clínica Psicológica' }
+}
+
+function readInitialSidebarCollapsed(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
 }
 
 export function AppShell() {
@@ -117,9 +130,12 @@ export function AppShell() {
   const { user, psicologo, signOut } = useAuth()
   const { privacyMode, togglePrivacyMode } = usePrivacy()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readInitialSidebarCollapsed)
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false)
   const [startingCheckout, setStartingCheckout] = useState(false)
   const [checkoutBannerError, setCheckoutBannerError] = useState<string | null>(null)
+
+  const touchOriginRef = useRef<{ x: number; y: number; ignore: boolean } | null>(null)
 
   const displayName = psicologo?.nome || user?.name || 'Psicólogo(a)'
   const initials = getInitials(displayName)
@@ -137,6 +153,82 @@ export function AppShell() {
     (psicologo?.role === 'colaborador' && psicologo?.status_conta === 'ativo')
   const subscriptionAccess = evaluateSubscriptionAccess(psicologo, user?.email)
 
+  // Persiste preferência de menu recolhido no computador
+  function handleToggleDesktopSidebar() {
+    setSidebarCollapsed((prev) => {
+      const next = !prev
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, next ? '1' : '0')
+      } catch {
+        // ignore storage errors
+      }
+      return next
+    })
+  }
+
+  // Fecha menu mobile ao trocar de rota
+  useEffect(() => {
+    setMobileMenuOpen(false)
+  }, [location.pathname])
+
+  // Trava rolagem do fundo apenas enquanto o drawer mobile estiver aberto — sempre destrava ao fechar
+  useEffect(() => {
+    if (!mobileMenuOpen) {
+      document.body.style.overflow = ''
+      return
+    }
+    document.body.style.overflow = 'hidden'
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = ''
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [mobileMenuOpen])
+
+  // Gesto de arrastar no celular: direita na borda esquerda abre, esquerda fecha (sem brigar com rolagem vertical)
+  function handleTouchStart(event: TouchEvent<HTMLDivElement>) {
+    if (typeof window === 'undefined' || window.innerWidth >= 1024) return
+    const touch = event.touches[0]
+    if (!touch) return
+
+    const target = event.target as HTMLElement | null
+    const isInteractiveDrag = Boolean(
+      target?.closest('input, textarea, select, [draggable="true"], [data-no-drawer-swipe="true"]'),
+    )
+    touchOriginRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      ignore: isInteractiveDrag,
+    }
+  }
+
+  function handleTouchEnd(event: TouchEvent<HTMLDivElement>) {
+    const origin = touchOriginRef.current
+    touchOriginRef.current = null
+    if (!origin || origin.ignore) return
+    if (typeof window === 'undefined' || window.innerWidth >= 1024) return
+
+    const touch = event.changedTouches[0]
+    if (!touch) return
+
+    const deltaX = touch.clientX - origin.x
+    const deltaY = touch.clientY - origin.y
+
+    // Exige movimento nitidamente horizontal para nunca brigar com a rolagem vertical
+    if (Math.abs(deltaX) < 52 || Math.abs(deltaX) < Math.abs(deltaY) * 1.6) {
+      return
+    }
+
+    if (!mobileMenuOpen && origin.x <= 36 && deltaX >= 56) {
+      setMobileMenuOpen(true)
+    } else if (mobileMenuOpen && deltaX <= -52) {
+      setMobileMenuOpen(false)
+    }
+  }
+
   async function handleQuickSubscribe() {
     if (startingCheckout) return
     setStartingCheckout(true)
@@ -152,73 +244,172 @@ export function AppShell() {
     }
   }
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col bg-white border-r border-slate-200/80">
-      {/* Brand header */}
-      <div className="flex h-20 items-center justify-between gap-2 px-5 border-b border-slate-100">
-        <Link
-          to="/"
-          onClick={() => setMobileMenuOpen(false)}
-          className="flex items-center gap-2.5 min-w-0 flex-1"
+  function renderSidebarContent(isCollapsedDesktop: boolean) {
+    return (
+      <div className="flex h-full flex-col bg-white border-r border-slate-200/80">
+        {/* Brand header */}
+        <div
+          className={cn(
+            'flex h-20 items-center border-b border-slate-100',
+            isCollapsedDesktop ? 'justify-center px-2' : 'justify-between gap-2 px-4',
+          )}
         >
-          {customBrand ? (
-            <>
+          {!isCollapsedDesktop ? (
+            <Link
+              to="/"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center gap-2.5 min-w-0 flex-1"
+            >
+              {customBrand ? (
+                <>
+                  {customLogoUrl ? (
+                    <img
+                      src={customLogoUrl}
+                      alt={clinicBrandName}
+                      className={cn(
+                        'h-10 w-10 shrink-0 object-cover border border-slate-200 bg-white shadow-xs',
+                        logoFormato === 'redondo' ? 'rounded-full' : 'rounded-xl',
+                      )}
+                    />
+                  ) : (
+                    <div
+                      className={cn(
+                        'flex h-10 w-10 shrink-0 items-center justify-center bg-blue-700 text-xs font-bold text-white shadow-xs',
+                        logoFormato === 'redondo' ? 'rounded-full' : 'rounded-xl',
+                      )}
+                    >
+                      {getInitials(clinicBrandName)}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-display text-sm font-bold text-slate-900 truncate leading-tight">
+                      {clinicBrandName}
+                    </p>
+                    <p className="text-[11px] font-medium text-slate-500 truncate mt-0.5">
+                      por <span className="font-semibold text-blue-700">GimPsique</span>
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <GimPsiqueLogo size="sm" showSubtitle />
+              )}
+            </Link>
+          ) : (
+            <Link
+              to="/"
+              title="GimPsique — Ir para o início"
+              className="flex items-center justify-center"
+            >
               {customLogoUrl ? (
                 <img
                   src={customLogoUrl}
                   alt={clinicBrandName}
                   className={cn(
-                    'h-10 w-10 shrink-0 object-cover border border-slate-200 bg-white shadow-xs',
+                    'h-9 w-9 object-cover border border-slate-200 bg-white',
                     logoFormato === 'redondo' ? 'rounded-full' : 'rounded-xl',
                   )}
                 />
               ) : (
-                <div
-                  className={cn(
-                    'flex h-10 w-10 shrink-0 items-center justify-center bg-blue-700 text-xs font-bold text-white shadow-xs',
-                    logoFormato === 'redondo' ? 'rounded-full' : 'rounded-xl',
-                  )}
-                >
-                  {getInitials(clinicBrandName)}
-                </div>
+                <GimPsiqueLogo variant="icon" size="sm" />
               )}
-              <div className="min-w-0">
-                <p className="font-display text-sm font-bold text-slate-900 truncate leading-tight">
-                  {clinicBrandName}
-                </p>
-                <p className="text-[11px] font-medium text-slate-500 truncate mt-0.5">
-                  por <span className="font-semibold text-blue-700">GimPsique</span>
-                </p>
-              </div>
-            </>
-          ) : (
-            <GimPsiqueLogo size="md" />
+            </Link>
           )}
-        </Link>
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(false)}
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:hidden cursor-pointer shrink-0"
-          aria-label="Fechar menu"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
 
-      {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-1" aria-label="Menu principal">
-        <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          Consultório
-        </p>
-        {navItems.map(({ label, to, icon: Icon, end }) => (
+          {/* Botão fechar no celular */}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:hidden cursor-pointer shrink-0"
+            aria-label="Fechar menu"
+          >
+            <X className="h-5 w-5" />
+          </button>
+
+          {/* Botão recolher no computador (quando expandido) */}
+          {!isCollapsedDesktop && (
+            <button
+              type="button"
+              onClick={handleToggleDesktopSidebar}
+              title="Recolher menu lateral"
+              aria-label="Recolher menu lateral"
+              className="hidden lg:inline-flex rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors cursor-pointer shrink-0"
+            >
+              <PanelLeftClose className="h-4.5 w-4.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Botão expandir quando recolhido no computador */}
+        {isCollapsedDesktop && (
+          <div className="hidden lg:flex justify-center pt-3">
+            <button
+              type="button"
+              onClick={handleToggleDesktopSidebar}
+              title="Expandir menu lateral"
+              aria-label="Expandir menu lateral"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/80 bg-slate-50 text-slate-500 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 transition-colors cursor-pointer"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Navigation */}
+        <nav
+          className={cn(
+            'flex-1 overflow-y-auto py-5 space-y-1',
+            isCollapsedDesktop ? 'px-2' : 'px-3',
+          )}
+          aria-label="Menu principal"
+        >
+          {!isCollapsedDesktop && (
+            <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Consultório
+            </p>
+          )}
+
+          {navItems.map(({ label, to, icon: Icon, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              title={isCollapsedDesktop ? label : undefined}
+              onClick={() => setMobileMenuOpen(false)}
+              className={({ isActive }) =>
+                cn(
+                  'group flex items-center rounded-xl text-sm font-medium transition-all duration-150',
+                  isCollapsedDesktop ? 'justify-center p-2.5' : 'gap-3 px-3.5 py-2.5',
+                  isActive
+                    ? 'bg-blue-700 text-white shadow-sm shadow-blue-700/20'
+                    : 'text-slate-600 hover:bg-blue-50/80 hover:text-blue-800',
+                )
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <Icon
+                    className={cn(
+                      'h-4.5 w-4.5 shrink-0 transition-colors',
+                      isActive ? 'text-blue-100' : 'text-slate-400 group-hover:text-blue-700',
+                    )}
+                  />
+                  {!isCollapsedDesktop && <span>{label}</span>}
+                </>
+              )}
+            </NavLink>
+          ))}
+
+          {/* Item Cantinho Lúdico com selo discreto "Novo" */}
           <NavLink
-            key={to}
-            to={to}
-            end={end}
+            to="/cantinho-ludico"
+            title={isCollapsedDesktop ? 'Cantinho Lúdico (Novo)' : undefined}
             onClick={() => setMobileMenuOpen(false)}
             className={({ isActive }) =>
               cn(
-                'group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
+                'group flex rounded-xl text-sm font-medium transition-all duration-150',
+                isCollapsedDesktop
+                  ? 'items-center justify-center p-2.5'
+                  : 'items-start gap-2.5 px-3.5 py-2.5',
                 isActive
                   ? 'bg-blue-700 text-white shadow-sm shadow-blue-700/20'
                   : 'text-slate-600 hover:bg-blue-50/80 hover:text-blue-800',
@@ -227,271 +418,315 @@ export function AppShell() {
           >
             {({ isActive }) => (
               <>
-                <Icon
+                <Puzzle
                   className={cn(
                     'h-4.5 w-4.5 shrink-0 transition-colors',
-                    isActive ? 'text-blue-100' : 'text-slate-400 group-hover:text-blue-700',
+                    !isCollapsedDesktop && 'mt-0.5',
+                    isActive ? 'text-blue-100' : 'text-blue-600 group-hover:text-blue-700',
                   )}
                 />
-                <span>{label}</span>
-              </>
-            )}
-          </NavLink>
-        ))}
-
-        {/* Item Cantinho Lúdico com selo discreto "Novo" (sem cortar em tela estreita) */}
-        <NavLink
-          to="/cantinho-ludico"
-          onClick={() => setMobileMenuOpen(false)}
-          className={({ isActive }) =>
-            cn(
-              'group flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
-              isActive
-                ? 'bg-blue-700 text-white shadow-sm shadow-blue-700/20'
-                : 'text-slate-600 hover:bg-blue-50/80 hover:text-blue-800',
-            )
-          }
-        >
-          {({ isActive }) => (
-            <>
-              <Puzzle
-                className={cn(
-                  'mt-0.5 h-4.5 w-4.5 shrink-0 transition-colors',
-                  isActive ? 'text-blue-100' : 'text-blue-600 group-hover:text-blue-700',
+                {!isCollapsedDesktop && (
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <span className="block leading-snug whitespace-normal">Cantinho Lúdico</span>
+                    <span
+                      className={cn(
+                        'inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none',
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/80',
+                      )}
+                    >
+                      Novo
+                    </span>
+                  </div>
                 )}
-              />
-              <div className="min-w-0 flex-1 space-y-1">
-                <span className="block leading-snug whitespace-normal">Cantinho Lúdico</span>
-                <span
-                  className={cn(
-                    'inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none',
-                    isActive
-                      ? 'bg-white/20 text-white'
-                      : 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/80',
-                  )}
-                >
-                  Novo
-                </span>
-              </div>
-            </>
-          )}
-        </NavLink>
-
-        {/* Item discreto SeedMKT — Anúncios com selo "Em breve" (sem cortar em tela estreita) */}
-        <div className="pt-3 mt-2 border-t border-slate-100">
-          <NavLink
-            to="/seedmkt"
-            onClick={() => setMobileMenuOpen(false)}
-            className={({ isActive }) =>
-              cn(
-                'group flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
-                isActive
-                  ? 'bg-gradient-to-r from-blue-800 to-emerald-700 text-white shadow-sm'
-                  : 'text-slate-600 hover:bg-emerald-50/70 hover:text-emerald-900',
-              )
-            }
-          >
-            {({ isActive }) => (
-              <>
-                <Sprout
-                  className={cn(
-                    'mt-0.5 h-4.5 w-4.5 shrink-0 transition-colors',
-                    isActive ? 'text-emerald-200' : 'text-emerald-600',
-                  )}
-                />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <span className="block leading-snug whitespace-normal">
-                    SeedMKT — Anúncios
-                  </span>
-                  <span
-                    className={cn(
-                      'inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none',
-                      isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80',
-                    )}
-                  >
-                    Em breve
-                  </span>
-                </div>
               </>
             )}
           </NavLink>
-        </div>
 
-        {canAccessAdmin && (
-          <div className="pt-4 mt-3 border-t border-slate-100">
-            <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              {isSuperAdmin ? 'Gestão Master' : 'Suporte Admin'}
-            </p>
+          {/* Item discreto SeedMKT — Anúncios */}
+          <div className="pt-3 mt-2 border-t border-slate-100">
             <NavLink
-              to="/admin"
+              to="/seedmkt"
+              title={isCollapsedDesktop ? 'SeedMKT — Anúncios (Em breve)' : undefined}
               onClick={() => setMobileMenuOpen(false)}
               className={({ isActive }) =>
                 cn(
-                  'group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150',
+                  'group flex rounded-xl text-sm font-medium transition-all duration-150',
+                  isCollapsedDesktop
+                    ? 'items-center justify-center p-2.5'
+                    : 'items-start gap-2.5 px-3.5 py-2.5',
                   isActive
-                    ? 'bg-blue-900 text-white shadow-sm shadow-blue-900/25'
-                    : 'text-slate-700 hover:bg-blue-50/80 hover:text-blue-900',
+                    ? 'bg-emerald-700 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-emerald-50/70 hover:text-emerald-900',
                 )
               }
             >
               {({ isActive }) => (
                 <>
-                  {isSuperAdmin ? (
-                    <Crown
-                      className={cn(
-                        'h-4.5 w-4.5 shrink-0',
-                        isActive ? 'text-amber-300' : 'text-amber-500',
-                      )}
-                    />
-                  ) : (
-                    <Shield
-                      className={cn(
-                        'h-4.5 w-4.5 shrink-0',
-                        isActive ? 'text-blue-100' : 'text-blue-600',
-                      )}
-                    />
+                  <Sprout
+                    className={cn(
+                      'h-4.5 w-4.5 shrink-0 transition-colors',
+                      !isCollapsedDesktop && 'mt-0.5',
+                      isActive ? 'text-emerald-200' : 'text-emerald-600',
+                    )}
+                  />
+                  {!isCollapsedDesktop && (
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <span className="block leading-snug whitespace-normal">
+                        SeedMKT — Anúncios
+                      </span>
+                      <span
+                        className={cn(
+                          'inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none',
+                          isActive
+                            ? 'bg-white/20 text-white'
+                            : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80',
+                        )}
+                      >
+                        Em breve
+                      </span>
+                    </div>
                   )}
-                  <span>Administração</span>
                 </>
               )}
             </NavLink>
           </div>
-        )}
-      </nav>
 
-      {/* Privacy hint card */}
-      <div className="px-3 pb-3">
-        <button
-          type="button"
-          onClick={togglePrivacyMode}
-          className={cn(
-            'w-full flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer',
-            privacyMode
-              ? 'border-blue-300 bg-blue-50 text-blue-900'
-              : 'border-slate-200/80 bg-slate-50/70 text-slate-600 hover:border-blue-200 hover:bg-blue-50/40',
-          )}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            {privacyMode ? (
-              <EyeOff className="h-4 w-4 shrink-0 text-blue-700" />
-            ) : (
-              <Eye className="h-4 w-4 shrink-0 text-slate-400" />
-            )}
-            <div className="min-w-0">
-              <p className="text-xs font-semibold truncate">
-                {privacyMode ? 'Privacidade ativa' : 'Modo Privacidade'}
-              </p>
-              <p className="text-[11px] text-slate-500">Atalho: Ctrl + Shift + P</p>
-            </div>
-          </div>
-          <span
-            className={cn(
-              'h-2 w-2 shrink-0 rounded-full',
-              privacyMode ? 'bg-blue-600 ring-4 ring-blue-100' : 'bg-slate-300',
-            )}
-          />
-        </button>
-      </div>
-
-      {/* Psychologist profile footer */}
-      <div className="border-t border-slate-100 p-3.5 space-y-2.5">
-        <div className="flex items-center gap-3 rounded-xl bg-slate-50/90 p-2.5">
-          {customFotoUrl ? (
-            <img
-              src={customFotoUrl}
-              alt={displayName}
-              className="h-10 w-10 shrink-0 rounded-full object-cover border border-slate-200 shadow-xs"
-            />
-          ) : (
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-800 to-blue-600 text-xs font-bold text-white shadow-xs">
-              {initials}
+          {canAccessAdmin && (
+            <div className="pt-4 mt-3 border-t border-slate-100">
+              {!isCollapsedDesktop && (
+                <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  {isSuperAdmin ? 'Gestão Master' : 'Suporte Admin'}
+                </p>
+              )}
+              <NavLink
+                to="/admin"
+                title={isCollapsedDesktop ? 'Administração' : undefined}
+                onClick={() => setMobileMenuOpen(false)}
+                className={({ isActive }) =>
+                  cn(
+                    'group flex items-center rounded-xl text-sm font-medium transition-all duration-150',
+                    isCollapsedDesktop ? 'justify-center p-2.5' : 'gap-3 px-3.5 py-2.5',
+                    isActive
+                      ? 'bg-blue-900 text-white shadow-sm shadow-blue-900/25'
+                      : 'text-slate-700 hover:bg-blue-50/80 hover:text-blue-900',
+                  )
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    {isSuperAdmin ? (
+                      <Crown
+                        className={cn(
+                          'h-4.5 w-4.5 shrink-0',
+                          isActive ? 'text-amber-300' : 'text-amber-500',
+                        )}
+                      />
+                    ) : (
+                      <Shield
+                        className={cn(
+                          'h-4.5 w-4.5 shrink-0',
+                          isActive ? 'text-blue-100' : 'text-blue-600',
+                        )}
+                      />
+                    )}
+                    {!isCollapsedDesktop && <span>Administração</span>}
+                  </>
+                )}
+              </NavLink>
             </div>
           )}
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-slate-900 leading-tight">
-              {displayName}
-            </p>
-            <p className="truncate text-xs text-slate-500 mt-0.5">
-              {isSuperAdmin
-                ? 'Administrador Principal'
-                : psicologo?.role === 'colaborador'
-                  ? 'Colaborador de Suporte'
-                  : psicologo?.crp
-                    ? `CRP ${psicologo.crp}`
-                    : psicologo?.abordagem || user?.email}
-            </p>
-          </div>
+        </nav>
+
+        {/* Privacy hint card */}
+        <div className={cn('pb-3', isCollapsedDesktop ? 'px-2' : 'px-3')}>
           <button
             type="button"
-            onClick={() => void signOut()}
-            title="Sair da conta"
-            aria-label="Sair da conta"
-            className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
+            onClick={togglePrivacyMode}
+            title={
+              privacyMode
+                ? 'Modo Privacidade ativo (Ctrl + Shift + P)'
+                : 'Ativar Modo Privacidade (Ctrl + Shift + P)'
+            }
+            className={cn(
+              'w-full flex items-center rounded-xl border transition-all cursor-pointer',
+              isCollapsedDesktop ? 'justify-center p-2.5' : 'justify-between px-3.5 py-2.5 text-left',
+              privacyMode
+                ? 'border-blue-300 bg-blue-50 text-blue-900'
+                : 'border-slate-200/80 bg-slate-50/70 text-slate-600 hover:border-blue-200 hover:bg-blue-50/40',
+            )}
           >
-            <LogOut className="h-4 w-4" />
+            <div className={cn('flex items-center min-w-0', !isCollapsedDesktop && 'gap-2.5')}>
+              {privacyMode ? (
+                <EyeOff className="h-4 w-4 shrink-0 text-blue-700" />
+              ) : (
+                <Eye className="h-4 w-4 shrink-0 text-slate-400" />
+              )}
+              {!isCollapsedDesktop && (
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold truncate">
+                    {privacyMode ? 'Privacidade ativa' : 'Modo Privacidade'}
+                  </p>
+                  <p className="text-[11px] text-slate-500">Atalho: Ctrl + Shift + P</p>
+                </div>
+              )}
+            </div>
+            {!isCollapsedDesktop && (
+              <span
+                className={cn(
+                  'h-2 w-2 shrink-0 rounded-full',
+                  privacyMode ? 'bg-blue-600 ring-4 ring-blue-100' : 'bg-slate-300',
+                )}
+              />
+            )}
           </button>
         </div>
 
-        {/* Botão discreto de Sugestões e reclamações */}
-        <button
-          type="button"
-          onClick={() => {
-            setMobileMenuOpen(false)
-            setFeedbackModalOpen(true)
-          }}
-          className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-slate-200/70 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:border-blue-200 hover:bg-blue-50/60 hover:text-blue-800 transition-colors cursor-pointer"
+        {/* Psychologist profile footer */}
+        <div
+          className={cn(
+            'border-t border-slate-100 space-y-2.5',
+            isCollapsedDesktop ? 'p-2' : 'p-3.5',
+          )}
         >
-          <MessageSquarePlus className="h-3.5 w-3.5 text-blue-600" />
-          Sugestões e reclamações
-        </button>
+          {isCollapsedDesktop ? (
+            <div className="flex flex-col items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFeedbackModalOpen(true)}
+                title="Sugestões e reclamações"
+                aria-label="Sugestões e reclamações"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-blue-600 hover:bg-blue-50 cursor-pointer"
+              >
+                <MessageSquarePlus className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                title="Sair da conta"
+                aria-label="Sair da conta"
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-3 rounded-xl bg-slate-50/90 p-2.5">
+                {customFotoUrl ? (
+                  <img
+                    src={customFotoUrl}
+                    alt={displayName}
+                    className="h-10 w-10 shrink-0 rounded-full object-cover border border-slate-200 shadow-xs"
+                  />
+                ) : (
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-700 text-xs font-bold text-white shadow-xs">
+                    {initials}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-slate-900 leading-tight">
+                    {displayName}
+                  </p>
+                  <p className="truncate text-xs text-slate-500 mt-0.5">
+                    {isSuperAdmin
+                      ? 'Administrador Principal'
+                      : psicologo?.role === 'colaborador'
+                        ? 'Colaborador de Suporte'
+                        : psicologo?.crp
+                          ? `CRP ${psicologo.crp}`
+                          : psicologo?.abordagem || user?.email}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  title="Sair da conta"
+                  aria-label="Sair da conta"
+                  className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </div>
 
-        {/* Marca GimPsique sempre presente e discreta no rodapé do menu */}
-        <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 select-none">
-          <img
-            src="/brand/logo-icon.png"
-            alt=""
-            aria-hidden="true"
-            className="h-3.5 w-3.5 object-contain opacity-80"
-          />
-          <span>
-            <strong className="font-semibold text-slate-500">GimPsique</strong> • Gestão Clínica
-          </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false)
+                  setFeedbackModalOpen(true)
+                }}
+                className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-slate-200/70 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:border-blue-200 hover:bg-blue-50/60 hover:text-blue-800 transition-colors cursor-pointer"
+              >
+                <MessageSquarePlus className="h-3.5 w-3.5 text-blue-600" />
+                Sugestões e reclamações
+              </button>
+
+              <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 select-none">
+                <img
+                  src="/brand/logo-icon.png"
+                  alt=""
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 object-contain opacity-80"
+                />
+                <span>
+                  <strong className="font-semibold text-slate-500">GimPsique</strong> • Gestão Clínica
+                </span>
+              </div>
+            </>
+          )}
         </div>
       </div>
-    </div>
-  )
+    )
+  }
 
   return (
-    <div className="min-h-screen bg-slate-50/90 text-slate-900">
-      {/* Desktop fixed sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 lg:block">{sidebarContent}</aside>
+    <div
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      className="min-h-screen bg-slate-50/90 text-slate-900"
+    >
+      {/* Desktop fixed collapsible sidebar */}
+      <aside
+        className={cn(
+          'fixed inset-y-0 left-0 z-30 hidden lg:block transition-[width] duration-200 ease-out',
+          sidebarCollapsed ? 'w-[76px]' : 'w-64',
+        )}
+      >
+        {renderSidebarContent(sidebarCollapsed)}
+      </aside>
 
-      {/* Mobile drawer */}
+      {/* Mobile drawer com fundo escurecido leve e fechamento ao tocar fora */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[2px]"
+            aria-hidden="true"
+            className="fixed inset-0 bg-slate-900/35 backdrop-blur-[1.5px] transition-opacity"
             onClick={() => setMobileMenuOpen(false)}
           />
           <aside className="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] shadow-2xl">
-            {sidebarContent}
+            {renderSidebarContent(false)}
           </aside>
         </div>
       )}
 
-      {/* Main content area */}
-      <div className="lg:pl-64 flex min-h-screen flex-col">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 sm:gap-4 border-b border-slate-200/80 bg-white/90 px-3 sm:px-6 lg:px-8 backdrop-blur-md">
+      {/* Main content area com mais respiro visual */}
+      <div
+        className={cn(
+          'flex min-h-screen flex-col transition-[padding] duration-200 ease-out',
+          sidebarCollapsed ? 'lg:pl-[76px]' : 'lg:pl-64',
+        )}
+      >
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 sm:gap-4 border-b border-slate-200/80 bg-white/95 px-3.5 sm:px-7 lg:px-10 backdrop-blur-md">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 lg:hidden cursor-pointer shrink-0"
-              aria-label="Abrir menu"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-700 hover:bg-slate-50 lg:hidden cursor-pointer shrink-0"
+              aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
+              aria-expanded={mobileMenuOpen}
             >
-              <Menu className="h-5 w-5" />
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
             <Link to="/" className="lg:hidden shrink-0">
               {customLogoUrl ? (
@@ -552,7 +787,7 @@ export function AppShell() {
           subscriptionAccess.state === 'grace_period') && (
           <div
             className={cn(
-              'border-b px-3 py-2.5 sm:px-6 lg:px-8',
+              'border-b px-4 py-2.5 sm:px-7 lg:px-10',
               subscriptionAccess.state === 'grace_period'
                 ? 'border-amber-200 bg-amber-50 text-amber-950'
                 : 'border-blue-100 bg-blue-50/75 text-blue-950',
@@ -634,7 +869,7 @@ export function AppShell() {
           </div>
         )}
 
-        <main className="flex-1 px-3 py-5 pb-28 sm:px-6 sm:py-6 sm:pb-24 lg:px-8">
+        <main className="flex-1 px-4 py-6 pb-28 sm:px-7 sm:py-8 sm:pb-24 lg:px-10 lg:py-9">
           <div className="mx-auto max-w-7xl">
             <Outlet />
           </div>

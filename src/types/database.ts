@@ -147,6 +147,7 @@ export interface Psicologo {
   email_confirmado?: boolean
   email_confirmado_em?: string | null
   email_confirmacao_envio_status?: 'enviado' | 'nao_configurado' | 'falha_envio' | 'confirmado_manual' | null
+  ultima_versao_novidades_vista?: string | null
   created_at: string
   updated_at: string
 }
@@ -237,6 +238,7 @@ export interface Sessao {
   ultima_cobranca_em?: string | null
   ultima_cobranca_canal?: CanalCobrancaGentil | null
   total_cobrancas_enviadas?: number | null
+  consultorio_endereco_id?: string | null
   created_at: string
   updated_at: string
 }
@@ -510,6 +512,25 @@ export interface JogoProgresso {
   fases_concluidas: number
   concluido: boolean
   ultimo_acesso_em: string
+  created_at: string
+  updated_at: string
+}
+
+export interface SistemaVersaoNovidade {
+  versao: string
+  titulo: string
+  itens: string[]
+  ativa: boolean
+  publicada_em: string
+  updated_at: string
+}
+
+export interface ConsultorioEndereco {
+  id: string
+  psicologo_id: string
+  nome_local: string
+  endereco_completo: string
+  is_principal: boolean
   created_at: string
   updated_at: string
 }

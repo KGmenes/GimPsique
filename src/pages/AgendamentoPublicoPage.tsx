@@ -21,6 +21,13 @@ import { getSupportWhatsAppUrl } from '@/config/siteConfig'
 import { getAccentPalette } from '@/lib/personalizacao'
 import { cn, getInitials } from '@/lib/utils'
 
+interface PublicClinicAddress {
+  id: string
+  nome_local: string
+  endereco_completo: string
+  is_principal: boolean
+}
+
 interface PublicProfissionalInfo {
   slug: string
   nome: string
@@ -38,6 +45,7 @@ interface PublicProfissionalInfo {
   horario_atendimento_inicio: string
   horario_atendimento_fim: string
   whatsapp_contato: string | null
+  enderecos?: PublicClinicAddress[]
 }
 
 interface PublicSlot {
@@ -64,6 +72,8 @@ interface ConfirmedBookingSummary {
   duracao_minutos: number
   modalidade: 'online' | 'presencial'
   nomePaciente: string
+  localNome?: string | null
+  localEndereco?: string | null
 }
 
 const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
@@ -148,6 +158,7 @@ export function AgendamentoPublicoPage() {
   const [selectedMonth, setSelectedMonth] = useState<string>('')
   const [selectedDate, setSelectedDate] = useState<string>('')
   const [selectedHora, setSelectedHora] = useState<string>('')
+  const [selectedEnderecoId, setSelectedEnderecoId] = useState<string>('')
 
   const [nomePaciente, setNomePaciente] = useState('')
   const [telefonePaciente, setTelefonePaciente] = useState('')
@@ -193,6 +204,13 @@ export function AgendamentoPublicoPage() {
         setProfissional(data.profissional)
         setDias(data.dias ?? [])
         setLimiteDias(data.limite_dias ?? 60)
+
+        const endList = data.profissional.enderecos ?? []
+        const defaultEndId =
+          endList.find((e) => e.is_principal)?.id ?? endList[0]?.id ?? ''
+        setSelectedEnderecoId((prev) =>
+          prev && endList.some((e) => e.id === prev) ? prev : defaultEndId,
+        )
 
         const firstDayWithFreeSlot =
           data.dias.find((d) => d.horarios.some((h) => h.livre)) ?? data.dias[0] ?? null
@@ -331,6 +349,10 @@ export function AgendamentoPublicoPage() {
           hora: selectedHora,
           nome: trimmedName,
           telefone: telefonePaciente,
+          consultorio_endereco_id:
+            profissional.modalidade_sessao_padrao === 'presencial' && selectedEnderecoId
+              ? selectedEnderecoId
+              : undefined,
         }),
       })
       const data = (await res.json().catch(() => null)) as {
@@ -342,6 +364,8 @@ export function AgendamentoPublicoPage() {
           hora: string
           duracao_minutos: number
           modalidade: 'online' | 'presencial'
+          local_nome?: string | null
+          local_endereco?: string | null
         }
       } | null
 
@@ -378,6 +402,8 @@ export function AgendamentoPublicoPage() {
         duracao_minutos: data.agendamento.duracao_minutos,
         modalidade: data.agendamento.modalidade,
         nomePaciente: trimmedName,
+        localNome: data.agendamento.local_nome ?? null,
+        localEndereco: data.agendamento.local_endereco ?? null,
       })
       setSelectedHora('')
       setNomePaciente('')
@@ -525,6 +551,36 @@ export function AgendamentoPublicoPage() {
                     </span>
                   </div>
                 </div>
+
+                {profissional.modalidade_sessao_padrao === 'presencial' &&
+                  profissional.enderecos &&
+                  profissional.enderecos.length > 0 && (
+                    <div className="mt-4 rounded-xl border border-slate-200/80 bg-slate-50/75 px-3.5 py-2.5 text-xs text-slate-700">
+                      <div className="flex items-start gap-2">
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
+                        <div className="min-w-0">
+                          {profissional.enderecos.length === 1 ? (
+                            <>
+                              <span className="font-semibold text-slate-900">
+                                {profissional.enderecos[0].nome_local}
+                              </span>
+                              <span className="text-slate-600">
+                                {' '}
+                                — {profissional.enderecos[0].endereco_completo}
+                              </span>
+                            </>
+                          ) : (
+                            <span>
+                              <strong className="text-slate-900">
+                                {profissional.enderecos.length} endereços de atendimento
+                              </strong>{' '}
+                              — você poderá escolher o local na confirmação do horário.
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
               </CardContent>
             </Card>
 
@@ -566,6 +622,20 @@ export function AgendamentoPublicoPage() {
                         {confirmed.modalidade === 'online' ? 'Online' : 'Presencial'}
                       </span>
                     </div>
+                    {confirmed.modalidade === 'presencial' &&
+                      (confirmed.localNome || confirmed.localEndereco) && (
+                        <div className="flex items-start justify-between gap-4 border-t border-slate-100 pt-2">
+                          <span className="text-slate-500 shrink-0">Local</span>
+                          <span className="text-right font-semibold text-slate-900">
+                            {confirmed.localNome}
+                            {confirmed.localEndereco && (
+                              <span className="block text-xs font-normal text-slate-600">
+                                {confirmed.localEndereco}
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                      )}
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-slate-500">Nome</span>
                       <span className="font-semibold text-slate-900">{confirmed.nomePaciente}</span>
@@ -870,6 +940,72 @@ export function AgendamentoPublicoPage() {
                         )}
 
                         <form onSubmit={(e) => void handleConfirmBooking(e)} className="space-y-4">
+                          {profissional.modalidade_sessao_padrao === 'presencial' &&
+                            profissional.enderecos &&
+                            profissional.enderecos.length > 1 && (
+                              <div className="space-y-2">
+                                <Label>Escolha o endereço do consultório *</Label>
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                  {profissional.enderecos.map((end) => {
+                                    const active = selectedEnderecoId === end.id
+                                    return (
+                                      <button
+                                        key={end.id}
+                                        type="button"
+                                        onClick={() => setSelectedEnderecoId(end.id)}
+                                        className={cn(
+                                          'rounded-xl border p-3 text-left transition-all cursor-pointer',
+                                          active
+                                            ? 'shadow-xs'
+                                            : 'border-slate-200 bg-white hover:border-slate-300',
+                                        )}
+                                        style={
+                                          active
+                                            ? {
+                                                borderColor: palette.primary,
+                                                backgroundColor: palette.softBg,
+                                              }
+                                            : undefined
+                                        }
+                                      >
+                                        <div className="flex items-center gap-1.5">
+                                          <MapPin
+                                            className="h-3.5 w-3.5 shrink-0"
+                                            style={{
+                                              color: active ? palette.primary : '#64748B',
+                                            }}
+                                          />
+                                          <span className="text-xs font-bold text-slate-900">
+                                            {end.nome_local}
+                                          </span>
+                                          {end.is_principal && (
+                                            <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                              Principal
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="mt-1 text-[11px] text-slate-600 leading-relaxed">
+                                          {end.endereco_completo}
+                                        </p>
+                                      </button>
+                                    )
+                                  })}
+                                </div>
+                              </div>
+                            )}
+
+                          {profissional.modalidade_sessao_padrao === 'presencial' &&
+                            profissional.enderecos &&
+                            profissional.enderecos.length === 1 && (
+                              <div className="flex items-start gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
+                                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
+                                <span>
+                                  <strong>Local:</strong> {profissional.enderecos[0].nome_local} —{' '}
+                                  {profissional.enderecos[0].endereco_completo}
+                                </span>
+                              </div>
+                            )}
+
                           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <div>
                               <Label htmlFor="pub-nome">Seu nome completo *</Label>

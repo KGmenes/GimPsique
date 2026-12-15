@@ -59,6 +59,7 @@ import {
   removerColaborador,
   removerPsicologo,
   resetarSenhaUsuario,
+  salvarNovidadesVersao,
   type AdminActorInfo,
   type AdminAuditLogRow,
   type AdminCobrancaAssinaturaRow,
@@ -75,6 +76,7 @@ import {
   ABORDAGENS_TERAPEUTICAS,
   type AssinaturaEvento,
   type PermissoesColaborador,
+  type SistemaVersaoNovidade,
   type StatusConta,
   type StatusFeedbackUsuario,
   type TipoFeedbackUsuario,
@@ -86,6 +88,7 @@ type AdminTab =
   | 'uso_ia'
   | 'feedbacks'
   | 'jogos_pedidos'
+  | 'novidades'
   | 'seedmkt'
   | 'colaboradores'
   | 'auditoria'
@@ -121,6 +124,7 @@ const auditActionLabels: Record<string, string> = {
   atualizar_limite_ia_padrao: 'Alterou limite mensal padrão de IA',
   atualizar_status_feedback: 'Atualizou status de sugestão/reclamação',
   confirmar_email_manual: 'Confirmou e-mail manualmente',
+  publicar_novidades_versao: 'Publicou novidades de versão',
 }
 
 const feedbackTipoMeta: Record<
@@ -176,6 +180,11 @@ export function AdminPage() {
   const [feedbackTipoFilter, setFeedbackTipoFilter] = useState<'todos' | TipoFeedbackUsuario>('todos')
   const [seedMktInteresses, setSeedMktInteresses] = useState<AdminSeedMktInteresseRow[]>([])
   const [jogosPedidos, setJogosPedidos] = useState<AdminJogoPedidoRow[]>([])
+  const [versoesNovidades, setVersoesNovidades] = useState<SistemaVersaoNovidade[]>([])
+  const [novVersao, setNovVersao] = useState('1.2')
+  const [novTitulo, setNovTitulo] = useState('Novidades da versão 1.2')
+  const [novItensText, setNovItensText] = useState('')
+  const [savingNovidades, setSavingNovidades] = useState(false)
   const [emailServiceConfigured, setEmailServiceConfigured] = useState<boolean | null>(null)
 
   const [activeTab, setActiveTab] = useState<AdminTab>('psicologos')
@@ -254,6 +263,19 @@ export function AdminPage() {
       setFeedbacksUsuarios(data.feedbacksUsuarios ?? [])
       setSeedMktInteresses(data.seedMktInteresses ?? [])
       setJogosPedidos(data.jogosPersonalizadosPedidos ?? [])
+      const releases = data.versoesNovidades ?? []
+      setVersoesNovidades(releases)
+      const activeRel = releases.find((r) => r.ativa) ?? releases[0]
+      if (activeRel) {
+        const parts = activeRel.versao.split('.').map((n) => Number.parseInt(n, 10))
+        if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+          const nextVer = `${parts[0]}.${parts[1] + 1}`
+          setNovVersao((curr) => (curr === '1.2' ? nextVer : curr))
+          setNovTitulo((curr) =>
+            curr === 'Novidades da versão 1.2' ? `Novidades da versão ${nextVer}` : curr,
+          )
+        }
+      }
       setEmailServiceConfigured(
         typeof data.emailServiceConfigured === 'boolean' ? data.emailServiceConfigured : null,
       )
@@ -995,6 +1017,20 @@ export function AdminPage() {
             >
               <Puzzle className="h-4 w-4" />
               Pedidos de Jogos ({jogosPedidos.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('novidades')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+                activeTab === 'novidades'
+                  ? 'bg-blue-700 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-800',
+              )}
+            >
+              <Sparkles className="h-4 w-4" />
+              Novidades / Versão
             </button>
 
             <button
@@ -2121,6 +2157,165 @@ export function AdminPage() {
             )}
           </CardContent>
         </Card>
+      )}
+
+      {/* ABA: NOVIDADES POR VERSÃO (EXCLUSIVO DO DONO) */}
+      {activeTab === 'novidades' && isSuperAdmin && (
+        <div className="space-y-5">
+          <Card>
+            <CardHeader className="border-b border-slate-100 pb-4">
+              <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+                <Sparkles className="h-5 w-5 text-blue-700" />
+                Publicar novidades de uma nova versão
+              </CardTitle>
+              <CardDescription>
+                Escreva os 3 a 5 itens curtos em português simples. Ao publicar, cada psicólogo verá
+                este card uma única vez no próximo acesso ao Dashboard — sem precisar mexer em código.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="pt-5">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault()
+                  setError(null)
+                  setSuccess(null)
+                  const itens = novItensText
+                    .split('\n')
+                    .map((l) => l.replace(/^[-•*]\s*/, '').trim())
+                    .filter((l) => l.length > 0)
+                  if (!novVersao.trim() || !novTitulo.trim() || itens.length === 0) {
+                    setError('Preencha o número da versão, o título e pelo menos 1 item de novidade.')
+                    return
+                  }
+                  setSavingNovidades(true)
+                  try {
+                    const res = await salvarNovidadesVersao({
+                      versao: novVersao.trim(),
+                      titulo: novTitulo.trim(),
+                      itens,
+                    })
+                    setSuccess(res.message)
+                    setNovItensText('')
+                    await loadPainel()
+                  } catch (err) {
+                    setError(
+                      err instanceof Error ? err.message : 'Não foi possível salvar as novidades.',
+                    )
+                  } finally {
+                    setSavingNovidades(false)
+                  }
+                }}
+                className="space-y-4"
+              >
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div>
+                    <Label htmlFor="admin-nov-versao">Versão (ex.: 1.2)</Label>
+                    <Input
+                      id="admin-nov-versao"
+                      value={novVersao}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        setNovVersao(v)
+                        if (novTitulo.startsWith('Novidades da versão ')) {
+                          setNovTitulo(`Novidades da versão ${v}`)
+                        }
+                      }}
+                      placeholder="1.2"
+                      disabled={savingNovidades}
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Label htmlFor="admin-nov-titulo">Título do card</Label>
+                    <Input
+                      id="admin-nov-titulo"
+                      value={novTitulo}
+                      onChange={(e) => setNovTitulo(e.target.value)}
+                      placeholder="Novidades da versão 1.2"
+                      disabled={savingNovidades}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="admin-nov-itens">
+                    Itens das novidades (1 item curto por linha, de 3 a 5 linhas)
+                  </Label>
+                  <Textarea
+                    id="admin-nov-itens"
+                    rows={5}
+                    value={novItensText}
+                    onChange={(e) => setNovItensText(e.target.value)}
+                    placeholder={`Ex.:\nNova visualização mensal mais rápida na agenda.\nNovo jogo calmo adicionado ao Cantinho Lúdico.\nMelhoria no carregamento da lista de pacientes.`}
+                    disabled={savingNovidades}
+                  />
+                </div>
+
+                <Button type="submit" disabled={savingNovidades}>
+                  {savingNovidades ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Publicando novidades...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4" />
+                      Salvar e publicar versão
+                    </>
+                  )}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="border-b border-slate-100 pb-4">
+              <CardTitle className="text-base">Versões já publicadas</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-3">
+              {versoesNovidades.length === 0 ? (
+                <p className="text-sm text-slate-500">Nenhuma versão registrada ainda.</p>
+              ) : (
+                versoesNovidades.map((rel) => (
+                  <div
+                    key={rel.versao}
+                    className={cn(
+                      'rounded-2xl border p-4 space-y-2',
+                      rel.ativa ? 'border-blue-200 bg-blue-50/40' : 'border-slate-200 bg-white',
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-display text-sm font-bold text-slate-900">
+                          {rel.titulo}
+                        </span>
+                        <Badge tone={rel.ativa ? 'blue' : 'slate'}>
+                          v.{rel.versao} {rel.ativa ? '• Ativa' : ''}
+                        </Badge>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setNovVersao(rel.versao)
+                          setNovTitulo(rel.titulo)
+                          setNovItensText(Array.isArray(rel.itens) ? rel.itens.join('\n') : '')
+                        }}
+                      >
+                        Carregar para editar
+                      </Button>
+                    </div>
+                    <ul className="list-disc pl-5 text-xs text-slate-700 space-y-1">
+                      {(Array.isArray(rel.itens) ? rel.itens : []).map((it, i) => (
+                        <li key={i}>{it}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {/* ABA: INTERESSADOS SEEDMKT (EXCLUSIVO DO DONO) */}

@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   Award,
+  Bell,
   Building2,
   Calendar,
   CalendarCheck2,
@@ -27,12 +28,15 @@ import {
   Stethoscope,
   Trash2,
   Upload,
+  User,
 } from 'lucide-react'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
+import { ConsultorioEnderecosSection } from '@/components/configuracoes/ConsultorioEnderecosSection'
 import {
   PersonalizacaoSection,
   type PersonalizacaoDraftState,
 } from '@/components/configuracoes/PersonalizacaoSection'
+import { SettingsAccordionSection } from '@/components/configuracoes/SettingsAccordionSection'
 import {
   LegalDocumentModal,
   type LegalDocKind,
@@ -210,6 +214,15 @@ function slugifyBookingAddress(raw: string): string {
     .slice(0, 60)
 }
 
+type SettingsSectionId =
+  | 'perfil'
+  | 'consultorio'
+  | 'agenda'
+  | 'financeiro'
+  | 'notificacoes'
+  | 'assinatura'
+  | 'seguranca'
+
 export function ConfiguracoesPage() {
   const navigate = useNavigate()
   const { psicologo, user, refreshProfile } = useAuth()
@@ -219,6 +232,24 @@ export function ConfiguracoesPage() {
   const [searchParams] = useSearchParams()
   const returnedFromCheckout = searchParams.get('checkout') === 'enviado'
   const [sendingConfirmCode, setSendingConfirmCode] = useState(false)
+  const [openSections, setOpenSections] = useState<SettingsSectionId[]>(() =>
+    returnedFromCheckout ? ['assinatura'] : ['perfil'],
+  )
+
+  function isSectionOpen(id: SettingsSectionId): boolean {
+    return openSections.includes(id)
+  }
+
+  function toggleSection(id: SettingsSectionId) {
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 1024
+    setOpenSections((prev) => {
+      const alreadyOpen = prev.includes(id)
+      if (isMobile) {
+        return alreadyOpen ? [] : [id]
+      }
+      return alreadyOpen ? prev.filter((item) => item !== id) : [...prev, id]
+    })
+  }
 
   const [nome, setNome] = useState('')
   const [crp, setCrp] = useState('')
@@ -1188,168 +1219,27 @@ export function ConfiguracoesPage() {
         </Alert>
       )}
 
-      {/* Confirmação de e-mail pendente (quando o cadastro entrou sem bloqueio por falha/ausência de envio) */}
-      {psicologo &&
-        psicologo.email_confirmado === false &&
-        psicologo.role !== 'super_admin' && (
-          <Card className="border-amber-200 bg-amber-50/50">
-            <CardContent className="p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
-                  <Mail className="h-5 w-5" />
-                </div>
-                <div className="space-y-0.5">
-                  <p className="text-sm font-bold text-slate-900">
-                    Seu e-mail está pendente de confirmação
-                  </p>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Você pode continuar usando o GimPsique normalmente. Quando quiser, confirme o
-                    endereço <strong>{psicologo.email}</strong> com um código de 6 dígitos.
-                  </p>
-                </div>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void handleConfirmarEmailAgora()}
-                disabled={sendingConfirmCode}
-                className="shrink-0 bg-white"
-              >
-                {sendingConfirmCode ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Enviando código...
-                  </>
-                ) : (
-                  <>
-                    <Send className="h-3.5 w-3.5" />
-                    Confirmar e-mail agora
-                  </>
-                )}
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-
-      {/* Estado da Conta e Assinatura Asaas */}
-      {subscriptionAccess.state !== 'owner_or_staff' && (
-        <Card className="border-blue-200/80 bg-white">
+      {/* 1. SEÇÃO PERFIL */}
+      <SettingsAccordionSection
+        id="perfil"
+        title="Perfil"
+        summary="Nome profissional, CRP, abordagem, telefone, cidade e assinatura nos documentos."
+        icon={<User className="h-5 w-5" />}
+        open={isSectionOpen('perfil')}
+        onToggle={() => toggleSection('perfil')}
+      >
+        <Card className="border-slate-200/90 bg-white">
           <CardHeader className="border-b border-slate-100 pb-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
-                  <CreditCard className="h-5 w-5 text-blue-700" />
-                  Assinatura GimPsique
-                </CardTitle>
-                <CardDescription>
-                  Status da sua conta, renovação mensal segura via Asaas (Pix, cartão ou boleto)
-                </CardDescription>
-              </div>
-              <Badge
-                tone={
-                  subscriptionAccess.state === 'active_paid'
-                    ? 'emerald'
-                    : subscriptionAccess.state === 'active_trial'
-                      ? 'blue'
-                      : 'amber'
-                }
-              >
-                {subscriptionAccess.state === 'active_paid'
-                  ? 'Assinatura ativa'
-                  : subscriptionAccess.state === 'active_trial'
-                    ? 'Período de teste'
-                    : 'Tolerância'}
-              </Badge>
-            </div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Award className="h-4.5 w-4.5 text-blue-700" />
+              Dados do Profissional
+            </CardTitle>
+            <CardDescription>
+              Identificação exibida no sistema, no cabeçalho dos PDFs e na assinatura dos documentos
+            </CardDescription>
           </CardHeader>
 
-          <CardContent className="pt-5 space-y-4">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
-                <p className="font-display text-lg font-bold text-slate-900">
-                  {subscriptionAccess.state === 'active_paid' && subscriptionAccess.paidUntil
-                    ? `Assinatura ativa até ${formatShortDatePtBr(subscriptionAccess.paidUntil)}`
-                    : subscriptionAccess.state === 'active_paid'
-                      ? 'Assinatura ativa (conta isenta)'
-                      : subscriptionAccess.state === 'active_trial' &&
-                          subscriptionAccess.trialEndsAt
-                        ? `Teste grátis até ${formatShortDatePtBr(subscriptionAccess.trialEndsAt)}`
-                        : subscriptionAccess.graceUntil
-                          ? `Período vencido — tolerância até ${formatShortDatePtBr(
-                              subscriptionAccess.graceUntil,
-                            )}`
-                          : 'Período de teste grátis'}
-                </p>
-                <p className="text-xs text-slate-600">
-                  {subscriptionAccess.discountPercent > 0 ? (
-                    <>
-                      Valor normal {formatCurrency(subscriptionAccess.basePrice)}/mês •{' '}
-                      <strong className="text-emerald-700">
-                        Próxima fatura com {subscriptionAccess.discountPercent}% de desconto:{' '}
-                        {formatCurrency(subscriptionAccess.finalPrice)}
-                      </strong>
-                    </>
-                  ) : (
-                    <>
-                      Plano mensal: <strong>{formatCurrency(subscriptionAccess.basePrice)}/mês</strong>{' '}
-                      • Pagamento hospedado no Asaas (o GimPsique nunca guarda dados de cartão).
-                    </>
-                  )}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <Button
-                  type="button"
-                  onClick={() => void handleIniciarAssinatura()}
-                  disabled={startingCheckout}
-                >
-                  {startingCheckout ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Abrindo Asaas...
-                    </>
-                  ) : (
-                    <>
-                      <CreditCard className="h-4 w-4" />
-                      {subscriptionAccess.state === 'active_paid'
-                        ? 'Renovar / Estender (+30 dias)'
-                        : 'Assinar agora'}
-                    </>
-                  )}
-                </Button>
-              </div>
-            </div>
-
-            {subscriptionAccess.discountPercent > 0 && (
-              <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-950">
-                <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
-                <span>
-                  <strong>Desconto ativo na sua próxima fatura:</strong>{' '}
-                  {subscriptionAccess.discountPercent}% OFF aplicado automaticamente no checkout do
-                  Asaas ({formatCurrency(subscriptionAccess.finalPrice)} nesta cobrança). Após o
-                  pagamento, as mensalidades seguintes voltam ao preço cheio de{' '}
-                  {formatCurrency(subscriptionAccess.basePrice)}/mês.
-                </span>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      <Card>
-        <CardHeader className="border-b border-slate-100 pb-4">
-          <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
-            <Award className="h-5 w-5 text-blue-700" />
-            Dados do Profissional
-          </CardTitle>
-          <CardDescription>
-            Identificação exibida no sistema, no cabeçalho dos PDFs e na assinatura dos documentos
-          </CardDescription>
-        </CardHeader>
-
-        <CardContent className="pt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <CardContent className="pt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <Label htmlFor="cfg-nome">Nome completo *</Label>
             <Input
@@ -1418,45 +1308,149 @@ export function ConfiguracoesPage() {
               disabled={saving}
             />
           </div>
+
+          <div className="sm:col-span-2">
+            <Label htmlFor="cfg-bio">Texto de assinatura / rodapé para documentos PDF</Label>
+            <Textarea
+              id="cfg-bio"
+              rows={2}
+              placeholder="Ex.: Especialista em Terapia Cognitivo-Comportamental • Atendimento presencial e online"
+              value={bioAssinatura}
+              onChange={(e) => setBioAssinatura(e.target.value)}
+              disabled={saving}
+            />
+          </div>
         </CardContent>
       </Card>
 
-      {/* Personalização visual e conforto (Partes 1 e 3) */}
-      <PersonalizacaoSection
-        value={{
-          logoUrl,
-          logoFormato,
-          corPrincipal,
-          clinicaNome,
-          tema,
-          fotoUrl,
-          tamanhoFonte,
-          telaInicial,
-        }}
-        profissionalNome={nome || psicologo?.nome || ''}
-        profissionalCrp={crp}
-        assinaturaUrl={assinaturaUrl}
-        chavePix={chavePix}
-        chavePixTipo={chavePixTipo}
-        disabled={saving}
-        resetting={resettingPersonalizacao}
-        onChange={handlePersonalizacaoChange}
-        onResetToDefault={handleResetPersonalizacao}
-      />
+      {/* Assinatura digitalizada */}
+      <Card className="border-slate-200/90 bg-white">
+        <CardContent className="p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <PenTool className="h-4 w-4 text-blue-700" />
+                Assinatura digitalizada para documentos em PDF
+              </p>
+              <p className="text-xs text-slate-500">
+                Envie uma imagem PNG ou JPG da sua assinatura (fundo transparente ou branco). Ela
+                aparece acima do seu nome e CRP em recibos, declarações e relatórios.
+              </p>
+            </div>
+            {assinaturaUrl && (
+              <button
+                type="button"
+                disabled={saving || uploadingAssinatura}
+                onClick={() => setAssinaturaUrl(null)}
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Remover assinatura
+              </button>
+            )}
+          </div>
 
-      <Card>
-        <CardHeader className="border-b border-slate-100 pb-4">
-          <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
-            <Building2 className="h-5 w-5 text-blue-700" />
-            Meu Consultório — Padrões, Assinatura, Pix e Horários
-          </CardTitle>
-          <CardDescription>
-            Identidade nos documentos em PDF, cobranças via Pix, mensagem padrão de WhatsApp,
-            padrões de sessão e disponibilidade semanal
-          </CardDescription>
-        </CardHeader>
+          {assinaturaError && (
+            <Alert tone="error" title="Assinatura não aceita">
+              {assinaturaError}
+            </Alert>
+          )}
 
-        <CardContent className="pt-6 space-y-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <div className="gp-paper-preview flex h-24 w-full sm:w-64 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-3">
+              {assinaturaUrl ? (
+                <img
+                  src={assinaturaUrl}
+                  alt="Assinatura digitalizada"
+                  className="max-h-16 max-w-full object-contain"
+                />
+              ) : (
+                <span className="text-xs text-slate-400">Nenhuma assinatura enviada</span>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <input
+                ref={signatureInputRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,image/png,image/jpeg"
+                className="hidden"
+                onChange={(e) => void handleUploadAssinatura(e.target.files?.[0])}
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={saving || uploadingAssinatura}
+                onClick={() => signatureInputRef.current?.click()}
+              >
+                {uploadingAssinatura ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Processando...
+                  </>
+                ) : (
+                  <>
+                    <Upload className="h-3.5 w-3.5" />
+                    {assinaturaUrl ? 'Trocar assinatura' : 'Enviar assinatura (PNG/JPG)'}
+                  </>
+                )}
+              </Button>
+              <p className="text-[11px] text-slate-500">
+                Até 2 MB. Dica: assine em papel branco com caneta escura ou use PNG sem fundo.
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+      </SettingsAccordionSection>
+
+      {/* 2. SEÇÃO CONSULTÓRIO / ENDEREÇOS */}
+      <SettingsAccordionSection
+        id="consultorio"
+        title="Consultório / Endereços"
+        summary="Endereços presenciais do consultório (com principal), logo, cores, tema e aparência."
+        icon={<Building2 className="h-5 w-5" />}
+        open={isSectionOpen('consultorio')}
+        onToggle={() => toggleSection('consultorio')}
+      >
+        <ConsultorioEnderecosSection />
+
+        {/* Personalização visual e conforto (Partes 1 e 3) */}
+        <PersonalizacaoSection
+          value={{
+            logoUrl,
+            logoFormato,
+            corPrincipal,
+            clinicaNome,
+            tema,
+            fotoUrl,
+            tamanhoFonte,
+            telaInicial,
+          }}
+          profissionalNome={nome || psicologo?.nome || ''}
+          profissionalCrp={crp}
+          assinaturaUrl={assinaturaUrl}
+          chavePix={chavePix}
+          chavePixTipo={chavePixTipo}
+          disabled={saving}
+          resetting={resettingPersonalizacao}
+          onChange={handlePersonalizacaoChange}
+          onResetToDefault={handleResetPersonalizacao}
+        />
+      </SettingsAccordionSection>
+
+      {/* 3. SEÇÃO AGENDA */}
+      <SettingsAccordionSection
+        id="agenda"
+        title="Agenda"
+        summary="Valor e duração padrão da sessão, dias e horários de atendimento e agendamento online."
+        icon={<Calendar className="h-5 w-5" />}
+        open={isSectionOpen('agenda')}
+        onToggle={() => toggleSection('agenda')}
+      >
+        <Card className="border-slate-200/90 bg-white">
+          <CardContent className="p-5 sm:p-6 space-y-6">
           {/* Padrões da sessão */}
           <div className="space-y-3">
             <p className="text-sm font-bold text-slate-900">Padrões da sessão</p>
@@ -1740,88 +1734,23 @@ export function ConfiguracoesPage() {
               </div>
             )
           })()}
+          </CardContent>
+        </Card>
+      </SettingsAccordionSection>
 
-          {/* Assinatura digitalizada */}
-          <div className="border-t border-slate-100 pt-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <PenTool className="h-4 w-4 text-blue-700" />
-                  Assinatura digitalizada para documentos em PDF
-                </p>
-                <p className="text-xs text-slate-500">
-                  Envie uma imagem PNG ou JPG da sua assinatura (fundo transparente ou branco). Ela
-                  aparece acima do seu nome e CRP em recibos, declarações e relatórios.
-                </p>
-              </div>
-              {assinaturaUrl && (
-                <button
-                  type="button"
-                  disabled={saving || uploadingAssinatura}
-                  onClick={() => setAssinaturaUrl(null)}
-                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Remover assinatura
-                </button>
-              )}
-            </div>
-
-            {assinaturaError && (
-              <Alert tone="error" title="Assinatura não aceita">
-                {assinaturaError}
-              </Alert>
-            )}
-
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-              <div className="gp-paper-preview flex h-24 w-full sm:w-64 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-3">
-                {assinaturaUrl ? (
-                  <img
-                    src={assinaturaUrl}
-                    alt="Assinatura digitalizada"
-                    className="max-h-16 max-w-full object-contain"
-                  />
-                ) : (
-                  <span className="text-xs text-slate-400">Nenhuma assinatura enviada</span>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <input
-                  ref={signatureInputRef}
-                  type="file"
-                  accept=".png,.jpg,.jpeg,image/png,image/jpeg"
-                  className="hidden"
-                  onChange={(e) => void handleUploadAssinatura(e.target.files?.[0])}
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={saving || uploadingAssinatura}
-                  onClick={() => signatureInputRef.current?.click()}
-                >
-                  {uploadingAssinatura ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Processando...
-                    </>
-                  ) : (
-                    <>
-                      <Upload className="h-3.5 w-3.5" />
-                      {assinaturaUrl ? 'Trocar assinatura' : 'Enviar assinatura (PNG/JPG)'}
-                    </>
-                  )}
-                </Button>
-                <p className="text-[11px] text-slate-500">
-                  Até 2 MB. Dica: assine em papel branco com caneta escura ou use PNG sem fundo.
-                </p>
-              </div>
-            </div>
-          </div>
-
+      {/* 4. SEÇÃO FINANCEIRO / PIX */}
+      <SettingsAccordionSection
+        id="financeiro"
+        title="Financeiro / Pix"
+        summary="Chave Pix para comprovantes e cobranças, além das regras da cobrança gentil."
+        icon={<KeyRound className="h-5 w-5" />}
+        open={isSectionOpen('financeiro')}
+        onToggle={() => toggleSection('financeiro')}
+      >
+        <Card className="border-slate-200/90 bg-white">
+          <CardContent className="p-5 sm:p-6 space-y-6">
           {/* Chave Pix do psicólogo */}
-          <div className="border-t border-slate-100 pt-5 space-y-3">
+          <div className="space-y-3">
             <div>
               <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                 <KeyRound className="h-4 w-4 text-blue-700" />
@@ -2060,9 +1989,23 @@ export function ConfiguracoesPage() {
               </>
             )}
           </div>
+          </CardContent>
+        </Card>
+      </SettingsAccordionSection>
 
+      {/* 5. SEÇÃO NOTIFICAÇÕES */}
+      <SettingsAccordionSection
+        id="notificacoes"
+        title="Notificações"
+        summary="Lembretes por e-mail 24h antes, mensagem padrão de WhatsApp e lista de espera."
+        icon={<Bell className="h-5 w-5" />}
+        open={isSectionOpen('notificacoes')}
+        onToggle={() => toggleSection('notificacoes')}
+      >
+        <Card className="border-slate-200/90 bg-white">
+          <CardContent className="p-5 sm:p-6 space-y-6">
           {/* Lembrete automático de sessão por e-mail (24h antes) */}
-          <div className="border-t border-slate-100 pt-5 space-y-3">
+          <div className="space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
@@ -2279,50 +2222,223 @@ export function ConfiguracoesPage() {
               </p>
             </div>
           </div>
+          </CardContent>
+        </Card>
+      </SettingsAccordionSection>
 
-          <div className="border-t border-slate-100 pt-5">
-            <Label htmlFor="cfg-bio">Texto de assinatura / rodapé para documentos PDF</Label>
-            <Textarea
-              id="cfg-bio"
-              rows={3}
-              placeholder="Ex.: Especialista em Terapia Cognitivo-Comportamental • Atendimento presencial e online"
-              value={bioAssinatura}
-              onChange={(e) => setBioAssinatura(e.target.value)}
-              disabled={saving}
-            />
-          </div>
-        </CardContent>
-      </Card>
+      {/* 6. SEÇÃO ASSINATURA */}
+      <SettingsAccordionSection
+        id="assinatura"
+        title="Assinatura"
+        summary="Status da sua conta, período de teste, renovação segura via Asaas e desconto ativo."
+        icon={<CreditCard className="h-5 w-5" />}
+        badge={
+          subscriptionAccess.state !== 'owner_or_staff' ? (
+            <Badge
+              tone={
+                subscriptionAccess.state === 'active_paid'
+                  ? 'emerald'
+                  : subscriptionAccess.state === 'active_trial'
+                    ? 'blue'
+                    : 'amber'
+              }
+            >
+              {subscriptionAccess.state === 'active_paid'
+                ? 'Ativa'
+                : subscriptionAccess.state === 'active_trial'
+                  ? 'Em teste'
+                  : 'Tolerância'}
+            </Badge>
+          ) : undefined
+        }
+        open={isSectionOpen('assinatura')}
+        onToggle={() => toggleSection('assinatura')}
+      >
+        {subscriptionAccess.state === 'owner_or_staff' ? (
+          <Card className="border-slate-200/90 bg-white">
+            <CardContent className="p-5 text-sm text-slate-600">
+              Esta conta possui acesso administrativo isento de cobrança mensal.
+            </CardContent>
+          </Card>
+        ) : (
+          <Card className="border-blue-200/80 bg-white">
+            <CardHeader className="border-b border-slate-100 pb-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <CreditCard className="h-4.5 w-4.5 text-blue-700" />
+                    Assinatura GimPsique
+                  </CardTitle>
+                  <CardDescription>
+                    Status da sua conta, renovação mensal segura via Asaas (Pix, cartão ou boleto)
+                  </CardDescription>
+                </div>
+                <Badge
+                  tone={
+                    subscriptionAccess.state === 'active_paid'
+                      ? 'emerald'
+                      : subscriptionAccess.state === 'active_trial'
+                        ? 'blue'
+                        : 'amber'
+                  }
+                >
+                  {subscriptionAccess.state === 'active_paid'
+                    ? 'Assinatura ativa'
+                    : subscriptionAccess.state === 'active_trial'
+                      ? 'Período de teste'
+                      : 'Tolerância'}
+                </Badge>
+              </div>
+            </CardHeader>
 
-      <div className="flex justify-end">
-        <Button type="submit" size="lg" disabled={saving}>
-          {saving ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Salvando configurações...
-            </>
-          ) : (
-            <>
-              <Save className="h-4 w-4" />
-              Salvar Configurações
-            </>
+            <CardContent className="pt-5 space-y-4">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <p className="font-display text-lg font-bold text-slate-900">
+                    {subscriptionAccess.state === 'active_paid' && subscriptionAccess.paidUntil
+                      ? `Assinatura ativa até ${formatShortDatePtBr(subscriptionAccess.paidUntil)}`
+                      : subscriptionAccess.state === 'active_paid'
+                        ? 'Assinatura ativa (conta isenta)'
+                        : subscriptionAccess.state === 'active_trial' &&
+                            subscriptionAccess.trialEndsAt
+                          ? `Teste grátis até ${formatShortDatePtBr(subscriptionAccess.trialEndsAt)}`
+                          : subscriptionAccess.graceUntil
+                            ? `Período vencido — tolerância até ${formatShortDatePtBr(
+                                subscriptionAccess.graceUntil,
+                              )}`
+                            : 'Período de teste grátis'}
+                  </p>
+                  <p className="text-xs text-slate-600">
+                    {subscriptionAccess.discountPercent > 0 ? (
+                      <>
+                        Valor normal {formatCurrency(subscriptionAccess.basePrice)}/mês •{' '}
+                        <strong className="text-emerald-700">
+                          Próxima fatura com {subscriptionAccess.discountPercent}% de desconto:{' '}
+                          {formatCurrency(subscriptionAccess.finalPrice)}
+                        </strong>
+                      </>
+                    ) : (
+                      <>
+                        Plano mensal:{' '}
+                        <strong>{formatCurrency(subscriptionAccess.basePrice)}/mês</strong> •
+                        Pagamento hospedado no Asaas (o GimPsique nunca guarda dados de cartão).
+                      </>
+                    )}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    type="button"
+                    onClick={() => void handleIniciarAssinatura()}
+                    disabled={startingCheckout}
+                  >
+                    {startingCheckout ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Abrindo Asaas...
+                      </>
+                    ) : (
+                      <>
+                        <CreditCard className="h-4 w-4" />
+                        {subscriptionAccess.state === 'active_paid'
+                          ? 'Renovar / Estender (+30 dias)'
+                          : 'Assinar agora'}
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </div>
+
+              {subscriptionAccess.discountPercent > 0 && (
+                <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-950">
+                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                  <span>
+                    <strong>Desconto ativo na sua próxima fatura:</strong>{' '}
+                    {subscriptionAccess.discountPercent}% OFF aplicado automaticamente no checkout do
+                    Asaas ({formatCurrency(subscriptionAccess.finalPrice)} nesta cobrança). Após o
+                    pagamento, as mensalidades seguintes voltam ao preço cheio de{' '}
+                    {formatCurrency(subscriptionAccess.basePrice)}/mês.
+                  </span>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+      </SettingsAccordionSection>
+
+      {/* 7. SEÇÃO SEGURANÇA */}
+      <SettingsAccordionSection
+        id="seguranca"
+        title="Segurança"
+        summary="Confirmação de e-mail, exportação de dados, backup semanal e Termos de Uso."
+        icon={<ShieldCheck className="h-5 w-5" />}
+        badge={
+          psicologo &&
+          psicologo.email_confirmado === false &&
+          psicologo.role !== 'super_admin' ? (
+            <Badge tone="amber">E-mail pendente</Badge>
+          ) : undefined
+        }
+        open={isSectionOpen('seguranca')}
+        onToggle={() => toggleSection('seguranca')}
+      >
+        {psicologo &&
+          psicologo.email_confirmado === false &&
+          psicologo.role !== 'super_admin' && (
+            <Card className="border-amber-200 bg-amber-50/50">
+              <CardContent className="p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+                    <Mail className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-bold text-slate-900">
+                      Seu e-mail está pendente de confirmação
+                    </p>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Você pode continuar usando o GimPsique normalmente. Quando quiser, confirme o
+                      endereço <strong>{psicologo.email}</strong> com um código de 6 dígitos.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleConfirmarEmailAgora()}
+                  disabled={sendingConfirmCode}
+                  className="shrink-0 bg-white"
+                >
+                  {sendingConfirmCode ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Enviando código...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-3.5 w-3.5" />
+                      Confirmar e-mail agora
+                    </>
+                  )}
+                </Button>
+              </CardContent>
+            </Card>
           )}
-        </Button>
-      </div>
 
-      {/* Meus dados — Exportação, Backup Automático e Documentos Legais */}
-      <Card>
-        <CardHeader className="border-b border-slate-100 pb-4">
-          <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
-            <Database className="h-5 w-5 text-blue-700" />
-            Meus dados — Exportação e Backup Automático
-          </CardTitle>
-          <CardDescription>
-            Exporte sua lista de pacientes em Excel, faça backup completo por período ou ative o
-            envio automático semanal por e-mail
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="pt-6 space-y-5">
+        {/* Meus dados — Exportação, Backup Automático e Documentos Legais */}
+        <Card className="border-slate-200/90 bg-white">
+          <CardHeader className="border-b border-slate-100 pb-4">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Database className="h-4.5 w-4.5 text-blue-700" />
+              Meus dados — Exportação e Backup Automático
+            </CardTitle>
+            <CardDescription>
+              Exporte sua lista de pacientes em Excel, faça backup completo por período ou ative o
+              envio automático semanal por e-mail
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-6 space-y-5">
           {backupNotice && (
             <Alert
               tone={backupNotice.tone === 'success' ? 'success' : 'error'}
@@ -2654,6 +2770,28 @@ export function ConfiguracoesPage() {
           </div>
         </CardContent>
       </Card>
+      </SettingsAccordionSection>
+
+      {/* Barra limpa de salvar no rodapé do formulário (persiste dados de todas as seções) */}
+      <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-3 shadow-md backdrop-blur-md">
+        <p className="text-xs text-slate-600">
+          Suas alterações nas seções acima ficam guardadas ao abrir ou recolher — clique para salvar
+          tudo.
+        </p>
+        <Button type="submit" size="lg" disabled={saving}>
+          {saving ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Salvando configurações...
+            </>
+          ) : (
+            <>
+              <Save className="h-4 w-4" />
+              Salvar Configurações
+            </>
+          )}
+        </Button>
+      </div>
 
       <LegalDocumentModal doc={legalModal} onClose={() => setLegalModal(null)} />
     </form>

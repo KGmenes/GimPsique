@@ -1,6 +1,7 @@
 import { formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
 import type {
   ChavePixTipo,
+  ConsultorioEndereco,
   CorPrincipal,
   LogoFormato,
   ModalidadeSessao,
@@ -258,18 +259,49 @@ export function buildSessionConfirmUrl(
 }
 
 /**
+ * Resolve o endereço de consultório efetivo de uma sessão presencial:
+ * usa o endereço escolhido na sessão ou faz fallback automático para o endereço principal.
+ */
+export function resolveSessionClinicAddress(
+  sessao: { modalidade?: string | null; consultorio_endereco_id?: string | null } | null | undefined,
+  enderecos: Pick<ConsultorioEndereco, 'id' | 'nome_local' | 'endereco_completo' | 'is_principal'>[],
+): { localNome: string; localEndereco: string } | null {
+  if (!sessao || sessao.modalidade !== 'presencial' || !enderecos || enderecos.length === 0) {
+    return null
+  }
+  const matched =
+    (sessao.consultorio_endereco_id
+      ? enderecos.find((e) => e.id === sessao.consultorio_endereco_id)
+      : undefined) ??
+    enderecos.find((e) => e.is_principal) ??
+    enderecos[0]
+  if (!matched) return null
+  return {
+    localNome: matched.nome_local,
+    localEndereco: matched.endereco_completo,
+  }
+}
+
+/**
  * Formata a mensagem padrão de lembrete/confirmação de WhatsApp substituindo {nome}, {data} e {hora}.
  * Quando confirmUrl é informado, inclui o link único de confirmação em 1 clique.
+ * Quando localNome/localEndereco são informados (sessão presencial), inclui o endereço do consultório.
  */
 export function formatWhatsAppReminderMessage(params: {
   template?: string | null
   patientName: string
   dataHoraIso?: string | null
   confirmUrl?: string | null
+  localNome?: string | null
+  localEndereco?: string | null
 }): string {
   const firstName = params.patientName.trim().split(/\s+/)[0] || 'Paciente'
   const customTemplate = (params.template ?? '').trim()
   const rawTemplate = customTemplate || DEFAULT_WHATSAPP_TEMPLATE
+  const localParts = [params.localNome?.trim(), params.localEndereco?.trim()].filter(
+    (v): v is string => Boolean(v),
+  )
+  const localSuffix = localParts.length > 0 ? `\nLocal: ${localParts.join(' — ')}` : ''
   const confirmSuffix = params.confirmUrl
     ? `\n\nConfirme sua presença ou peça remarcação em 1 clique:\n${params.confirmUrl}`
     : ''
@@ -302,14 +334,16 @@ export function formatWhatsAppReminderMessage(params: {
           ? `hoje, ${dataStr}`
           : `no dia ${dataStr}`
 
-    return `Olá, ${firstName}! Passando para lembrar da nossa sessão ${whenLabel}, às ${horaStr}. Qualquer imprevisto, me avise por aqui.${confirmSuffix}`
+    return `Olá, ${firstName}! Passando para lembrar da nossa sessão ${whenLabel}, às ${horaStr}. Qualquer imprevisto, me avise por aqui.${localSuffix}${confirmSuffix}`
   }
 
   return (
     rawTemplate
       .replace(/\{nome\}/gi, firstName)
       .replace(/\{data\}/gi, dataStr)
-      .replace(/\{hora\}/gi, horaStr) + confirmSuffix
+      .replace(/\{hora\}/gi, horaStr) +
+    localSuffix +
+    confirmSuffix
   )
 }
 

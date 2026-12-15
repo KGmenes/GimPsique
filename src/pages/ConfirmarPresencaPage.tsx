@@ -32,6 +32,8 @@ interface ConfirmSessaoInfo {
   dia_semana: string
   duracao_minutos: number
   modalidade: 'online' | 'presencial'
+  local_nome?: string | null
+  local_endereco?: string | null
   status_confirmacao: 'confirmada' | 'remarcacao_solicitada' | null
   respondido_em_br: string | null
   expirado: boolean
@@ -263,6 +265,26 @@ export function ConfirmarPresencaPage() {
                     </span>
                   </div>
                 </div>
+
+                {sessao.modalidade === 'presencial' &&
+                  (sessao.local_nome || sessao.local_endereco) && (
+                    <div className="flex items-start gap-2.5 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-sm">
+                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                          Local do atendimento
+                        </p>
+                        {sessao.local_nome && (
+                          <p className="font-semibold text-slate-900">{sessao.local_nome}</p>
+                        )}
+                        {sessao.local_endereco && (
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            {sessao.local_endereco}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
               </div>
 
               {submitError && (

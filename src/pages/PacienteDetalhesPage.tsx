@@ -32,7 +32,11 @@ import { Input, Label } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { neon } from '@/lib/neon'
-import { buildSessionConfirmUrl, formatWhatsAppReminderMessage } from '@/lib/personalizacao'
+import {
+  buildSessionConfirmUrl,
+  formatWhatsAppReminderMessage,
+  resolveSessionClinicAddress,
+} from '@/lib/personalizacao'
 import {
   maskClinicalText,
   maskCurrency,
@@ -49,6 +53,7 @@ import {
   formatTimePtBr,
 } from '@/lib/utils'
 import type {
+  ConsultorioEndereco,
   DocumentoClinico,
   MaterialPaciente,
   Paciente,
@@ -81,6 +86,7 @@ export function PacienteDetalhesPage() {
   const [sessoes, setSessoes] = useState<Sessao[]>([])
   const [documentos, setDocumentos] = useState<DocumentoClinico[]>([])
   const [materiais, setMateriais] = useState<MaterialPaciente[]>([])
+  const [consultorioEnderecos, setConsultorioEnderecos] = useState<ConsultorioEndereco[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -154,7 +160,7 @@ export function PacienteDetalhesPage() {
     setError(null)
 
     try {
-      const [pacRes, sesRes, docRes, matRes] = await Promise.all([
+      const [pacRes, sesRes, docRes, matRes, endRes] = await Promise.all([
         neon.from('pacientes').select('*').eq('id', id).maybeSingle(),
         neon
           .from('sessoes')
@@ -171,6 +177,11 @@ export function PacienteDetalhesPage() {
           .select('*')
           .eq('paciente_id', id)
           .order('created_at', { ascending: false }),
+        neon
+          .from('consultorio_enderecos')
+          .select('*')
+          .order('is_principal', { ascending: false })
+          .order('created_at', { ascending: true }),
       ])
 
       if (pacRes.error) throw new Error(pacRes.error.message)
@@ -182,6 +193,7 @@ export function PacienteDetalhesPage() {
       setSessoes((sesRes.data as Sessao[] | null) ?? [])
       setDocumentos((docRes.data as DocumentoClinico[] | null) ?? [])
       setMateriais((matRes.data as MaterialPaciente[] | null) ?? [])
+      setConsultorioEnderecos((endRes.data as ConsultorioEndereco[] | null) ?? [])
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Não foi possível carregar o perfil do paciente.',
@@ -322,6 +334,7 @@ export function PacienteDetalhesPage() {
         new Date(s.data_hora).getTime() >= Date.now(),
     )
     .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())[0]
+  const nextClinicAddr = resolveSessionClinicAddress(nextUpcomingSession, consultorioEnderecos)
   const whatsUrl = privacyMode
     ? null
     : buildWhatsAppUrl(
@@ -333,6 +346,8 @@ export function PacienteDetalhesPage() {
           confirmUrl: nextUpcomingSession
             ? buildSessionConfirmUrl(nextUpcomingSession.confirmacao_token)
             : null,
+          localNome: nextClinicAddr?.localNome,
+          localEndereco: nextClinicAddr?.localEndereco,
         }),
       )
 
@@ -523,6 +538,7 @@ export function PacienteDetalhesPage() {
         <SessoesPacienteSection
           paciente={paciente}
           sessoes={sessoes}
+          consultorioEnderecos={consultorioEnderecos}
           onNovaSessao={() => {
             setSuccessMessage(null)
             setError(null)

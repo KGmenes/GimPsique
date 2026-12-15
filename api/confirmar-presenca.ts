@@ -32,6 +32,8 @@ interface ConfirmacaoSessaoRow {
   logo_url: string | null
   logo_formato: string | null
   psicologo_telefone: string | null
+  local_nome: string | null
+  local_endereco: string | null
 }
 
 const MAX_BODY_BYTES = 8 * 1024
@@ -146,6 +148,8 @@ function buildPublicPayload(row: ConfirmacaoSessaoRow) {
       dia_semana: sp.diaSemana,
       duracao_minutos: row.duracao_minutos ?? 50,
       modalidade: row.modalidade === 'presencial' ? 'presencial' : 'online',
+      local_nome: row.modalidade === 'presencial' ? row.local_nome : null,
+      local_endereco: row.modalidade === 'presencial' ? row.local_endereco : null,
       status_confirmacao: row.confirmacao_paciente_status,
       respondido_em_br: respondidoSp
         ? `${respondidoSp.dataBr} às ${respondidoSp.horaBr}`
@@ -216,9 +220,15 @@ async function fetchSessionByToken(
        p.cor_principal,
        p.logo_url,
        p.logo_formato,
-       p.telefone AS psicologo_telefone
+       p.telefone AS psicologo_telefone,
+       COALESCE(ce_sel.nome_local, ce_pri.nome_local) AS local_nome,
+       COALESCE(ce_sel.endereco_completo, ce_pri.endereco_completo) AS local_endereco
      FROM public.sessoes s
      JOIN public.psicologos p ON p.id = s.psicologo_id
+     LEFT JOIN public.consultorio_enderecos ce_sel
+       ON ce_sel.id = s.consultorio_endereco_id AND ce_sel.psicologo_id = s.psicologo_id
+     LEFT JOIN public.consultorio_enderecos ce_pri
+       ON ce_pri.psicologo_id = s.psicologo_id AND ce_pri.is_principal = true
      WHERE s.confirmacao_token = $1
        AND p.status_conta = 'ativo'
      LIMIT 1`,

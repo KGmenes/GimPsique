@@ -348,6 +348,7 @@ export async function executarAdminAction(params: {
       let feedbacksUsuarios: unknown[] = []
       let seedMktInteresses: unknown[] = []
       let jogosPersonalizadosPedidos: unknown[] = []
+      let versoesNovidades: unknown[] = []
 
       if (actorIsSuperAdmin) {
         const colabRes = await pool.query(
@@ -480,6 +481,14 @@ export async function executarAdminAction(params: {
            LIMIT 300`,
         )
         jogosPersonalizadosPedidos = jogosPedRes.rows
+
+        const versoesRes = await pool.query(
+          `SELECT versao, titulo, itens, ativa, publicada_em, updated_at
+           FROM public.sistema_versoes_novidades
+           ORDER BY ativa DESC, publicada_em DESC
+           LIMIT 30`,
+        )
+        versoesNovidades = versoesRes.rows
       }
 
       return {
@@ -509,6 +518,7 @@ export async function executarAdminAction(params: {
           feedbacksUsuarios,
           seedMktInteresses,
           jogosPersonalizadosPedidos,
+          versoesNovidades,
           emailServiceConfigured: actorIsSuperAdmin ? Boolean(process.env.RESEND_API_KEY?.trim()) : undefined,
         },
       }
@@ -2358,6 +2368,86 @@ export async function executarAdminAction(params: {
         payload: {
           ok: true,
           message: `E-mail de ${target.nome} marcado como confirmado manualmente.`,
+        },
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // PUBLICAR / ATUALIZAR NOVIDADES DE UMA VERSÃO DO SISTEMA (EXCLUSIVO DONO)
+    // ------------------------------------------------------------------------
+    if (acao === 'salvar_novidades_versao') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Apenas o administrador principal pode publicar novidades de versão.' },
+        }
+      }
+
+      const versao = asTrimmed(reqData.versao, 24)
+      const titulo = asTrimmed(reqData.titulo, 120)
+      const rawItens = Array.isArray(reqData.itens) ? reqData.itens : []
+      const itens = rawItens
+        .map((v) => (typeof v === 'string' ? v.trim().slice(0, 240) : ''))
+        .filter((v) => v.length > 0)
+        .slice(0, 6)
+
+      if (!versao || !/^[0-9]+(\.[0-9]+)*$/.test(versao)) {
+        return {
+          status: 400,
+          payload: { error: 'Informe um número de versão válido (ex.: 1.1, 1.2, 1.3).' },
+        }
+      }
+      if (!titulo) {
+        return {
+          status: 400,
+          payload: { error: 'Informe o título do comunicado (ex.: Novidades da versão 1.2).' },
+        }
+      }
+      if (itens.length === 0) {
+        return {
+          status: 400,
+          payload: { error: 'Adicione pelo menos 1 item curto descrevendo o que mudou.' },
+        }
+      }
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        await client.query(`UPDATE public.sistema_versoes_novidades SET ativa = false WHERE versao <> $1`, [
+          versao,
+        ])
+        await client.query(
+          `INSERT INTO public.sistema_versoes_novidades (versao, titulo, itens, ativa, publicada_em, updated_at)
+           VALUES ($1, $2, $3::jsonb, true, NOW(), NOW())
+           ON CONFLICT (versao) DO UPDATE SET
+             titulo = EXCLUDED.titulo,
+             itens = EXCLUDED.itens,
+             ativa = true,
+             publicada_em = NOW(),
+             updated_at = NOW()`,
+          [versao, titulo, JSON.stringify(itens)],
+        )
+        await client.query('COMMIT')
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {})
+        throw txErr
+      } finally {
+        client.release()
+      }
+
+      await logAudit(
+        pool,
+        actor,
+        'publicar_novidades_versao',
+        { id: null, email: null },
+        { versao, titulo, total_itens: itens.length },
+      )
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          message: `Novidades da versão ${versao} publicadas! Aparecerão uma vez para cada psicólogo no próximo acesso.`,
         },
       }
     }

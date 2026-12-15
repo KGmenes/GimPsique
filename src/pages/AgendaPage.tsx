@@ -42,6 +42,7 @@ import {
   getAttendanceSchedule,
   isDateTimeWithinAttendanceSchedule,
   isDateWithinAttendanceDays,
+  resolveSessionClinicAddress,
 } from '@/lib/personalizacao'
 import { maskPatientName } from '@/lib/privacy'
 import {
@@ -58,6 +59,7 @@ import {
 } from '@/lib/utils'
 import {
   SESSAO_STATUS_OPTIONS,
+  type ConsultorioEndereco,
   type ListaEsperaItem,
   type Paciente,
   type Sessao,
@@ -143,6 +145,7 @@ export function AgendaPage() {
   const [pacientes, setPacientes] = useState<Paciente[]>([])
   const [sessoes, setSessoes] = useState<Sessao[]>([])
   const [waitlist, setWaitlist] = useState<ListaEsperaItem[]>([])
+  const [consultorioEnderecos, setConsultorioEnderecos] = useState<ConsultorioEndereco[]>([])
   const [loading, setLoading] = useState(true)
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -196,7 +199,7 @@ export function AgendaPage() {
     setError(null)
 
     try {
-      const [pacRes, sesRes, waitlistRes] = await Promise.all([
+      const [pacRes, sesRes, waitlistRes, enderecosRes] = await Promise.all([
         neon.from('pacientes').select('*').order('nome', { ascending: true }),
         neon.from('sessoes').select('*').order('data_hora', { ascending: true }),
         neon
@@ -204,6 +207,11 @@ export function AgendaPage() {
           .select('*')
           .eq('status', 'aguardando')
           .order('ordem', { ascending: true }),
+        neon
+          .from('consultorio_enderecos')
+          .select('*')
+          .order('is_principal', { ascending: false })
+          .order('created_at', { ascending: true }),
       ])
 
       if (pacRes.error) throw new Error(pacRes.error.message)
@@ -212,6 +220,7 @@ export function AgendaPage() {
       setPacientes((pacRes.data as Paciente[] | null) ?? [])
       setSessoes((sesRes.data as Sessao[] | null) ?? [])
       setWaitlist((waitlistRes.data as ListaEsperaItem[] | null) ?? [])
+      setConsultorioEnderecos((enderecosRes.data as ConsultorioEndereco[] | null) ?? [])
       setHasLoadedOnce(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao carregar a agenda.')
@@ -693,6 +702,7 @@ export function AgendaPage() {
                 const pac = pacientesById.get(sessao.paciente_id)
                 const pacName = pac?.nome ?? 'Paciente'
                 const confirmUrl = buildSessionConfirmUrl(sessao.confirmacao_token)
+                const clinicAddr = resolveSessionClinicAddress(sessao, consultorioEnderecos)
                 const whatsUrl = privacyMode
                   ? null
                   : buildWhatsAppUrl(
@@ -702,6 +712,8 @@ export function AgendaPage() {
                         patientName: pacName,
                         dataHoraIso: sessao.data_hora,
                         confirmUrl,
+                        localNome: clinicAddr?.localNome,
+                        localEndereco: clinicAddr?.localEndereco,
                       }),
                     )
                 return (
@@ -854,6 +866,7 @@ export function AgendaPage() {
                         sessao.status === 'confirmada' ||
                         sessao.status === 'aguardando_confirmacao'
                       const confirmUrl = buildSessionConfirmUrl(sessao.confirmacao_token)
+                      const clinicAddr = resolveSessionClinicAddress(sessao, consultorioEnderecos)
                       const whatsUrl =
                         privacyMode || !canSendWhatsappReminder
                           ? null
@@ -864,6 +877,8 @@ export function AgendaPage() {
                                 patientName,
                                 dataHoraIso: sessao.data_hora,
                                 confirmUrl,
+                                localNome: clinicAddr?.localNome,
+                                localEndereco: clinicAddr?.localEndereco,
                               }),
                             )
                       const isTomorrowUnconfirmed =
@@ -940,6 +955,15 @@ export function AgendaPage() {
                               >
                                 {maskPatientName(privacyMode, patientName)}
                               </p>
+                              {clinicAddr && (
+                                <p
+                                  title={clinicAddr.localEndereco}
+                                  className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-slate-500"
+                                >
+                                  <MapPin className="h-3 w-3 shrink-0 text-slate-400" />
+                                  <span className="truncate">{clinicAddr.localNome}</span>
+                                </p>
+                              )}
                             </button>
                           </div>
 

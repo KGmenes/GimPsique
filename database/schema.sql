@@ -1159,3 +1159,83 @@ CREATE POLICY jogos_progresso_own_policy ON public.jogos_progresso
 
 CREATE INDEX IF NOT EXISTS idx_jogos_progresso_paciente
   ON public.jogos_progresso (psicologo_id, paciente_id, ultimo_acesso_em DESC);
+
+-- ----------------------------------------------------------------------------
+-- 20. Novidades por Versão (Card v1.1+) & Múltiplos Endereços do Consultório
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.psicologos
+  ADD COLUMN IF NOT EXISTS ultima_versao_novidades_vista TEXT;
+
+CREATE TABLE IF NOT EXISTS public.sistema_versoes_novidades (
+  versao TEXT PRIMARY KEY,
+  titulo TEXT NOT NULL,
+  itens JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ativa BOOLEAN NOT NULL DEFAULT true,
+  publicada_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.sistema_versoes_novidades ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.sistema_versoes_novidades FROM PUBLIC, authenticated;
+GRANT SELECT ON public.sistema_versoes_novidades TO authenticated;
+
+DROP POLICY IF EXISTS sistema_versoes_novidades_read_active ON public.sistema_versoes_novidades;
+CREATE POLICY sistema_versoes_novidades_read_active ON public.sistema_versoes_novidades
+  FOR SELECT TO authenticated
+  USING (ativa = true);
+
+INSERT INTO public.sistema_versoes_novidades (versao, titulo, itens, ativa, publicada_em)
+VALUES (
+  '1.1',
+  'Novidades da versão 1.1',
+  '["Menu lateral recolhível no computador e abertura por gesto de arrastar no celular.","Configurações organizadas em seções recolhíveis para encontrar tudo com mais calma.","Mais de um endereço de consultório, com escolha por sessão presencial e no agendamento.","Cantinho Lúdico com jogos calmos para mostrar na sessão ou mandar o link pra fazer em casa.","E-mail de contato profissional atualizado para contato@gimpsique.com.br."]'::jsonb,
+  true,
+  NOW()
+)
+ON CONFLICT (versao) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS public.consultorio_enderecos (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id UUID NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  nome_local TEXT NOT NULL,
+  endereco_completo TEXT NOT NULL,
+  is_principal BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.consultorio_enderecos ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.consultorio_enderecos FROM PUBLIC, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.consultorio_enderecos TO authenticated;
+
+DROP POLICY IF EXISTS consultorio_enderecos_own_policy ON public.consultorio_enderecos;
+CREATE POLICY consultorio_enderecos_own_policy ON public.consultorio_enderecos
+  FOR ALL TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = consultorio_enderecos.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+CREATE INDEX IF NOT EXISTS idx_consultorio_enderecos_psicologo
+  ON public.consultorio_enderecos (psicologo_id, is_principal DESC, created_at ASC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_consultorio_enderecos_unique_principal
+  ON public.consultorio_enderecos (psicologo_id)
+  WHERE is_principal = true;
+
+ALTER TABLE public.sessoes
+  ADD COLUMN IF NOT EXISTS consultorio_endereco_id UUID REFERENCES public.consultorio_enderecos(id) ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_sessoes_consultorio_endereco
+  ON public.sessoes (consultorio_endereco_id)
+  WHERE consultorio_endereco_id IS NOT NULL;

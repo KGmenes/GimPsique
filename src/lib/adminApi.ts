@@ -2,6 +2,7 @@ import { getAuthBearerToken } from '@/lib/neon'
 import type {
   AssinaturaEvento,
   PermissoesColaborador,
+  SistemaVersaoNovidade,
   StatusConta,
   StatusFeedbackUsuario,
   TipoFeedbackUsuario,
@@ -172,6 +173,7 @@ export interface AdminPainelResponse {
   feedbacksUsuarios: AdminFeedbackUsuarioRow[]
   seedMktInteresses: AdminSeedMktInteresseRow[]
   jogosPersonalizadosPedidos?: AdminJogoPedidoRow[]
+  versoesNovidades?: SistemaVersaoNovidade[]
   emailServiceConfigured?: boolean
 }
 
@@ -427,5 +429,16 @@ export function confirmarEmailManual(targetId: string) {
   return callAdminApi<{ ok: true; message: string }>({
     acao: 'confirmar_email_manual',
     targetId,
+  })
+}
+
+export function salvarNovidadesVersao(params: {
+  versao: string
+  titulo: string
+  itens: string[]
+}) {
+  return callAdminApi<{ ok: true; message: string }>({
+    acao: 'salvar_novidades_versao',
+    ...params,
   })
 }

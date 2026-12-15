@@ -9,6 +9,7 @@ import {
   Link2,
   Loader2,
   Lock,
+  MapPin,
   Repeat,
   Save,
   ShieldCheck,
@@ -70,6 +71,7 @@ import {
 import {
   EMOCOES_OPTIONS,
   SESSAO_STATUS_OPTIONS,
+  type ConsultorioEndereco,
   type EvolucaoHistoricoEntry,
   type FormaPagamentoSessao,
   type ModalidadeSessao,
@@ -191,6 +193,8 @@ export function SessaoModal({
   const [horaText, setHoraText] = useState('')
   const [duracaoMinutos, setDuracaoMinutos] = useState('50')
   const [modalidade, setModalidade] = useState<ModalidadeSessao>('online')
+  const [consultorioEnderecos, setConsultorioEnderecos] = useState<ConsultorioEndereco[]>([])
+  const [consultorioEnderecoId, setConsultorioEnderecoId] = useState('')
   const [linkTeleconsulta, setLinkTeleconsulta] = useState('')
   const [status, setStatus] = useState<SessaoStatus>('realizada')
 
@@ -280,6 +284,30 @@ export function SessaoModal({
     }
   }, [open, psicologo?.id])
 
+  useEffect(() => {
+    if (!open || !psicologo?.id) return
+    let active = true
+    void neon
+      .from('consultorio_enderecos')
+      .select('*')
+      .eq('psicologo_id', psicologo.id)
+      .order('is_principal', { ascending: false })
+      .order('created_at', { ascending: true })
+      .then(({ data }) => {
+        if (!active) return
+        const list = (data as ConsultorioEndereco[] | null) ?? []
+        setConsultorioEnderecos(list)
+        const principalId = list.find((e) => e.is_principal)?.id ?? list[0]?.id ?? ''
+        setConsultorioEnderecoId((prev) => {
+          if (prev && list.some((e) => e.id === prev)) return prev
+          return principalId
+        })
+      })
+    return () => {
+      active = false
+    }
+  }, [open, psicologo?.id])
+
   const initKey = open
     ? `${sessaoInicial?.id ?? 'new'}|${pacienteFixo?.id ?? ''}|${defaultDateIso ?? ''}|${allowRecurrence ? '1' : '0'}`
     : null
@@ -333,6 +361,7 @@ export function SessaoModal({
       setHoraText(initHora)
       setDuracaoMinutos(String(sessaoInicial.duracao_minutos ?? 50))
       setModalidade(sessaoInicial.modalidade)
+      setConsultorioEnderecoId(sessaoInicial.consultorio_endereco_id ?? '')
       setLinkTeleconsulta(sessaoInicial.link_teleconsulta ?? '')
       setStatus(sessaoInicial.status)
       setRecorrente(false)
@@ -401,6 +430,7 @@ export function SessaoModal({
     setHoraText(initHora)
     setDuracaoMinutos(initDur)
     setModalidade(initMod)
+    setConsultorioEnderecoId('')
     setLinkTeleconsulta('')
     setStatus('agendada')
     setRecorrente(false)
@@ -1005,6 +1035,13 @@ export function SessaoModal({
         data_hora: baseDate.toISOString(),
         duracao_minutos: parsedDuracao,
         modalidade,
+        consultorio_endereco_id:
+          modalidade === 'presencial'
+            ? consultorioEnderecoId ||
+              consultorioEnderecos.find((e) => e.is_principal)?.id ||
+              consultorioEnderecos[0]?.id ||
+              null
+            : null,
         link_teleconsulta: modalidade === 'online' ? linkTeleconsulta.trim() || null : null,
         status,
         cobrar_falta: effectiveCobrarFalta,
@@ -2000,6 +2037,37 @@ export function SessaoModal({
                       disabled={submitting}
                     />
                   </div>
+                </div>
+              )}
+
+              {modalidade === 'presencial' && (
+                <div className="sm:col-span-2">
+                  <Label htmlFor="ses-consultorio-endereco">Local do atendimento (consultório)</Label>
+                  {consultorioEnderecos.length > 0 ? (
+                    <div className="relative">
+                      <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <Select
+                        id="ses-consultorio-endereco"
+                        value={consultorioEnderecoId}
+                        onChange={(e) => setConsultorioEnderecoId(e.target.value)}
+                        className="pl-10"
+                        disabled={submitting}
+                      >
+                        {consultorioEnderecos.map((end) => (
+                          <option key={end.id} value={end.id}>
+                            {end.nome_local}
+                            {end.is_principal ? ' (Principal)' : ''} — {end.endereco_completo}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  ) : (
+                    <p className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+                      Nenhum endereço cadastrado ainda. Você pode cadastrar seus locais em{' '}
+                      <strong>Configurações → Consultório / Endereços</strong> para exibir nos
+                      lembretes e na confirmação.
+                    </p>
+                  )}
                 </div>
               )}
             </div>

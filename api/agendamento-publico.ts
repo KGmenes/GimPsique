@@ -318,18 +318,32 @@ export async function executarAgendamentoPublicoGet(params: {
   }
 
   // Seleciona ESTRITAMENTE data_hora e duracao_minutos — zero dado de paciente ou clínico
-  const { rows: sessRows } = await pool.query<{
-    data_hora: string | Date
-    duracao_minutos: number | null
-  }>(
-    `SELECT data_hora, duracao_minutos
-     FROM public.sessoes
-     WHERE psicologo_id = $1
-       AND status NOT IN ('cancelada', 'falta', 'falta_justificada', 'remarcada')
-       AND data_hora >= NOW() - INTERVAL '1 day'
-       AND data_hora <= NOW() + INTERVAL '62 days'`,
-    [prof.id],
-  )
+  const [{ rows: sessRows }, { rows: enderecosRows }] = await Promise.all([
+    pool.query<{
+      data_hora: string | Date
+      duracao_minutos: number | null
+    }>(
+      `SELECT data_hora, duracao_minutos
+       FROM public.sessoes
+       WHERE psicologo_id = $1
+         AND status NOT IN ('cancelada', 'falta', 'falta_justificada', 'remarcada')
+         AND data_hora >= NOW() - INTERVAL '1 day'
+         AND data_hora <= NOW() + INTERVAL '62 days'`,
+      [prof.id],
+    ),
+    pool.query<{
+      id: string
+      nome_local: string
+      endereco_completo: string
+      is_principal: boolean
+    }>(
+      `SELECT id, nome_local, endereco_completo, is_principal
+       FROM public.consultorio_enderecos
+       WHERE psicologo_id = $1
+       ORDER BY is_principal DESC, created_at ASC`,
+      [prof.id],
+    ),
+  ])
 
   const busyIntervals: BusyInterval[] = sessRows
     .map((row) => {
@@ -400,6 +414,12 @@ export async function executarAgendamentoPublicoGet(params: {
         horario_atendimento_inicio: schedule.startTime,
         horario_atendimento_fim: schedule.endTime,
         whatsapp_contato: whatsappContact,
+        enderecos: enderecosRows.map((e) => ({
+          id: e.id,
+          nome_local: e.nome_local,
+          endereco_completo: e.endereco_completo,
+          is_principal: Boolean(e.is_principal),
+        })),
       },
       dias,
     },
@@ -432,6 +452,11 @@ export async function executarAgendamentoPublicoPost(params: {
   const horaHm = typeof raw.hora === 'string' ? raw.hora.trim() : ''
   const nome = normalizePatientName(raw.nome)
   const phone = normalizeBrazilianPhone(raw.telefone)
+  const requestedEnderecoId =
+    typeof raw.consultorio_endereco_id === 'string' &&
+    /^[0-9a-f-]{36}$/i.test(raw.consultorio_endereco_id.trim())
+      ? raw.consultorio_endereco_id.trim()
+      : null
 
   if (!slug) {
     return { status: 404, payload: { error: 'Página de agendamento não encontrada.' } }
@@ -692,6 +717,36 @@ export async function executarAgendamentoPublicoPost(params: {
         ? Number(prof.valor_sessao_padrao)
         : null
 
+    let resolvedEnderecoId: string | null = null
+    let resolvedLocalNome: string | null = null
+    let resolvedLocalEndereco: string | null = null
+    if (schedule.modalidade === 'presencial') {
+      const { rows: profEnderecos } = await client.query<{
+        id: string
+        nome_local: string
+        endereco_completo: string
+        is_principal: boolean
+      }>(
+        `SELECT id, nome_local, endereco_completo, is_principal
+         FROM public.consultorio_enderecos
+         WHERE psicologo_id = $1
+         ORDER BY is_principal DESC, created_at ASC`,
+        [prof.id],
+      )
+      const chosen =
+        (requestedEnderecoId
+          ? profEnderecos.find((e) => e.id === requestedEnderecoId)
+          : undefined) ??
+        profEnderecos.find((e) => e.is_principal) ??
+        profEnderecos[0] ??
+        null
+      if (chosen) {
+        resolvedEnderecoId = chosen.id
+        resolvedLocalNome = chosen.nome_local
+        resolvedLocalEndereco = chosen.endereco_completo
+      }
+    }
+
     const insertedSess = await client.query<{
       id: string
       data_hora: string
@@ -705,12 +760,13 @@ export async function executarAgendamentoPublicoPost(params: {
          data_hora,
          duracao_minutos,
          modalidade,
+         consultorio_endereco_id,
          status,
          valor,
          status_pagamento,
          origem_agendamento_online
        )
-       VALUES ($1, $2, $3::timestamptz, $4, $5, 'aguardando_confirmacao', $6, 'pendente', true)
+       VALUES ($1, $2, $3::timestamptz, $4, $5, $6, 'aguardando_confirmacao', $7, 'pendente', true)
        RETURNING id, data_hora, duracao_minutos, modalidade, status`,
       [
         prof.id,
@@ -718,6 +774,7 @@ export async function executarAgendamentoPublicoPost(params: {
         slotDate.toISOString(),
         schedule.duracaoMinutos,
         schedule.modalidade,
+        resolvedEnderecoId,
         defaultValor,
       ],
     )
@@ -740,6 +797,8 @@ export async function executarAgendamentoPublicoPost(params: {
           duracao_minutos: insertedSess.rows[0].duracao_minutos,
           modalidade: insertedSess.rows[0].modalidade,
           status: insertedSess.rows[0].status,
+          local_nome: resolvedLocalNome,
+          local_endereco: resolvedLocalEndereco,
         },
         mensagem:
           'Solicitação enviada com sucesso! O(a) profissional foi notificado(a) e confirmará o seu horário em breve.',
