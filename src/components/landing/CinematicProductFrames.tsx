@@ -49,7 +49,6 @@ const MINI_NAV: { id: SidebarSection; label: string; icon: typeof LayoutDashboar
 export function BrowserStageFrame({
   activeNav,
   surface = 'light',
-  accentGlow = 'from-blue-400/35 via-sky-300/25 to-indigo-400/30',
   badge,
   accentHex,
   clinicBrandName,
@@ -70,21 +69,12 @@ export function BrowserStageFrame({
 
   return (
     <div className={cn('relative', className)}>
-      {/* Aurora viva respirando suavemente atrás da tela */}
-      <div
-        aria-hidden="true"
-        className={cn(
-          'gp-aurora-breathe pointer-events-none absolute -inset-4 sm:-inset-8 rounded-[2.5rem] bg-gradient-to-tr blur-3xl',
-          accentGlow,
-        )}
-      />
-
       <div
         className={cn(
           'relative overflow-hidden rounded-2xl sm:rounded-3xl border transition-colors',
           isDark
-            ? 'border-white/[0.14] bg-[#0b152a] shadow-[0_32px_90px_-20px_rgba(2,6,23,0.92),inset_0_1px_0_rgba(255,255,255,0.12)]'
-            : 'border-slate-200/90 bg-white shadow-[0_28px_80px_-24px_rgba(15,23,42,0.22),0_0_0_1px_rgba(255,255,255,0.9)_inset]',
+            ? 'border-white/[0.14] bg-[#0b152a] shadow-[0_24px_64px_-24px_rgba(2,6,23,0.75)]'
+            : 'border-[#DDD7CC] bg-white shadow-[0_20px_56px_-28px_rgba(19,46,83,0.18)]',
         )}
       >
         {/* Barra superior de navegador limpa — endereço curto sem cortar */}

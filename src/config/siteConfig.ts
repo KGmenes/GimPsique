@@ -14,7 +14,7 @@ export const SITE_CONFIG = {
   supportWhatsAppDisplay: '(11) 91711-5620',
   supportWhatsAppMessage: 'Olá! Quero saber mais sobre o GimPsique.',
   // E-mail oficial de contato exibido na página pública, rodapé e documentos (altere somente aqui quando trocar o endereço)
-  supportEmail: 'gimeneskevin@gmail.com',
+  supportEmail: 'contato@gimpsique.com.br',
   // Redes sociais oficiais: basta preencher a URL quando os perfis forem lançados
   socialLinks: {
     instagram: '',
