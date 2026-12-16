@@ -4,6 +4,7 @@ import {
   CalendarPlus,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Copy,
   Crown,
@@ -190,6 +191,21 @@ export function AdminPage() {
   const [activeTab, setActiveTab] = useState<AdminTab>('psicologos')
   const [search, setSearch] = useState('')
   const [accessFilter, setAccessFilter] = useState<AccessFilter>('todos')
+  // Cards recolhíveis da lista de psicólogos: abrir/fechar nunca dispara ação automática
+  const [expandedPsicologoIds, setExpandedPsicologoIds] = useState<Record<string, boolean>>({})
+
+  function togglePsicologoExpanded(id: string) {
+    setExpandedPsicologoIds((prev) => {
+      if (prev[id]) {
+        const next = { ...prev }
+        delete next[id]
+        return next
+      }
+      const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024
+      // No celular só um aberto por vez; no computador pode abrir vários
+      return isDesktop ? { ...prev, [id]: true } : { [id]: true }
+    })
+  }
 
   // Controles rápidos por conta (liberar X dias, desconto % e limite mensal de IA)
   const [releaseDaysById, setReleaseDaysById] = useState<Record<string, string>>({})
@@ -1165,11 +1181,42 @@ export function AdminPage() {
                         )
                       : null
 
+                  const isExpanded = Boolean(expandedPsicologoIds[item.id])
+                  const seloAcesso: {
+                    label: string
+                    tone: 'emerald' | 'blue' | 'amber' | 'rose' | 'slate'
+                  } = !isSuperAdmin
+                    ? { label: st.label, tone: st.tone }
+                    : access.state === 'active_paid'
+                      ? { label: 'Pago', tone: 'emerald' }
+                      : access.state === 'active_trial'
+                        ? { label: 'Em teste', tone: 'blue' }
+                        : access.state === 'grace_period'
+                          ? { label: 'Tolerância', tone: 'amber' }
+                          : access.state === 'blocked_manual'
+                            ? { label: 'Bloqueado', tone: 'rose' }
+                            : { label: 'Vencido', tone: 'rose' }
+                  const vencimentoTexto = !isSuperAdmin
+                    ? null
+                    : access.state === 'active_paid' && access.paidUntil
+                      ? `Assinatura até ${formatShortDatePtBr(access.paidUntil)}`
+                      : access.state === 'active_paid'
+                        ? 'Ativo (isento)'
+                        : access.state === 'active_trial' && access.trialEndsAt
+                          ? `Teste até ${formatShortDatePtBr(access.trialEndsAt)} (${access.daysRemaining}d)`
+                          : access.state === 'grace_period' && access.graceUntil
+                            ? `Tolerância até ${formatShortDatePtBr(access.graceUntil)} (${access.graceDaysRemaining}d)`
+                            : access.state === 'blocked_manual'
+                              ? 'Bloqueado manualmente'
+                              : access.wasEverPaid
+                                ? 'Assinatura vencida'
+                                : 'Teste vencido'
+
                   return (
                     <div
                       key={item.id}
                       className={cn(
-                        'rounded-2xl border p-4 space-y-3 transition-colors',
+                        'rounded-2xl border transition-colors',
                         access.state === 'blocked_manual' || access.state === 'expired_blocked'
                           ? 'border-rose-200 bg-rose-50/20'
                           : access.state === 'grace_period'
@@ -1177,41 +1224,54 @@ export function AdminPage() {
                             : 'border-slate-200/80 bg-white',
                       )}
                     >
+                      <button
+                        type="button"
+                        onClick={() => togglePsicologoExpanded(item.id)}
+                        aria-expanded={isExpanded}
+                        aria-controls={`admin-psi-${item.id}`}
+                        className="flex w-full items-start justify-between gap-3 rounded-2xl p-4 text-left cursor-pointer hover:bg-slate-50/60 transition-colors"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-display text-sm sm:text-base font-bold text-slate-900 break-words">
+                              {item.nome}
+                            </span>
+                            <Badge tone={seloAcesso.tone}>{seloAcesso.label}</Badge>
+                            {isSuperAdmin && access.expiringSoon && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700">
+                                <AlertTriangle className="h-3 w-3" />
+                                Vence em breve
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-600 break-all">
+                            {item.email}
+                            {vencimentoTexto && (
+                              <span className="text-slate-500"> • {vencimentoTexto}</span>
+                            )}
+                          </p>
+                        </div>
+                        <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-slate-500">
+                          <span className="hidden sm:inline">{isExpanded ? 'Fechar' : 'Detalhes'}</span>
+                          <ChevronDown
+                            className={cn(
+                              'h-5 w-5 transition-transform duration-200',
+                              isExpanded && 'rotate-180',
+                            )}
+                          />
+                        </span>
+                      </button>
+
+                      {isExpanded && (
+                      <div
+                        id={`admin-psi-${item.id}`}
+                        className="space-y-3 border-t border-slate-100 px-4 pb-4 pt-3"
+                      >
                       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                         <div className="space-y-1.5 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-display text-sm sm:text-base font-bold text-slate-900">
-                              {item.nome}
-                            </span>
-
-                            {isSuperAdmin ? (
-                              <Badge
-                                tone={
-                                  access.state === 'active_paid'
-                                    ? 'emerald'
-                                    : access.state === 'active_trial'
-                                      ? 'blue'
-                                      : access.state === 'grace_period'
-                                        ? 'amber'
-                                        : 'rose'
-                                }
-                              >
-                                {access.state === 'active_paid' && access.paidUntil
-                                  ? `Pago até ${formatShortDatePtBr(access.paidUntil)}`
-                                  : access.state === 'active_paid'
-                                    ? 'Ativo (Isento)'
-                                    : access.state === 'active_trial' && access.trialEndsAt
-                                      ? `Teste até ${formatShortDatePtBr(access.trialEndsAt)} (${access.daysRemaining}d)`
-                                      : access.state === 'grace_period' && access.graceUntil
-                                        ? `Tolerância até ${formatShortDatePtBr(access.graceUntil)} (${access.graceDaysRemaining}d)`
-                                        : access.state === 'blocked_manual'
-                                          ? 'Bloqueado manualmente'
-                                          : access.wasEverPaid
-                                            ? 'Assinatura vencida'
-                                            : 'Teste vencido'}
-                              </Badge>
-                            ) : (
-                              <Badge tone={st.tone}>{st.label}</Badge>
+                            {isSuperAdmin && vencimentoTexto && (
+                              <Badge tone={seloAcesso.tone}>{vencimentoTexto}</Badge>
                             )}
 
                             {item.crp && <Badge tone="slate">CRP {item.crp}</Badge>}
@@ -1264,7 +1324,6 @@ export function AdminPage() {
                             )}
                           </div>
 
-                          <p className="text-xs text-slate-600">{item.email}</p>
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
                             <span>Cadastro: {formatShortDatePtBr(item.created_at)}</span>
                             <span className="inline-flex items-center gap-1">
@@ -1522,6 +1581,8 @@ export function AdminPage() {
                             </Button>
                           </div>
                         </div>
+                      )}
+                      </div>
                       )}
                     </div>
                   )

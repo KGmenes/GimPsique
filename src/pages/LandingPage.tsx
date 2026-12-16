@@ -10,7 +10,6 @@ import {
   Mail,
   Receipt,
   Send,
-  Sparkles,
 } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import {
@@ -18,7 +17,6 @@ import {
   InstagramLogo,
   WhatsAppLogo,
 } from '@/components/brand/SocialIcons'
-import { AbstractWaveLinesCanvas } from '@/components/landing/AbstractWaveLinesCanvas'
 import {
   AgendaSceneFrame,
   FinanceiroReceitaSceneFrame,
@@ -30,6 +28,7 @@ import {
   HeroRotatingHeadline,
   ScrollLinkedClinicalShowcase,
 } from '@/components/landing/EditorialFeatureVisuals'
+import { SynapseEdge, SynapseNetworkCanvas } from '@/components/landing/SynapseNetworkCanvas'
 import { LegalDocumentModal, type LegalDocKind } from '@/components/legal/LegalDocumentModal'
 import {
   SITE_CONFIG,
@@ -162,32 +161,32 @@ export function LandingPage() {
       {/* =================================================================== */}
       {/* TOPO FIXO — LOGO COMPLETA NA POSIÇÃO DE SEMPRE + ENTRAR / TESTAR    */}
       {/* =================================================================== */}
-      <header className="sticky top-0 z-40 border-b border-[#E6E0D6] bg-[#FAF8F4]/95 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0F3278]">
         <div className="mx-auto flex h-16 sm:h-18 w-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
           <a href="#inicio" className="shrink-0" aria-label="GimPsique — Sistema para Psicólogos">
-            <GimPsiqueLogo size="sm" showSubtitle />
+            <GimPsiqueLogo variant="light" size="sm" showSubtitle />
           </a>
 
           <nav
             aria-label="Seções da página"
-            className="hidden lg:flex items-center gap-6 text-xs font-semibold text-stone-600"
+            className="hidden lg:flex items-center gap-6 text-xs font-semibold text-blue-100"
           >
-            <a href="#agenda" className="hover:text-[#132E53] transition-colors">
+            <a href="#agenda" className="hover:text-white transition-colors">
               Agenda
             </a>
-            <a href="#prontuario" className="hover:text-[#132E53] transition-colors">
+            <a href="#prontuario" className="hover:text-white transition-colors">
               Prontuário & IA
             </a>
-            <a href="#financeiro" className="hover:text-[#132E53] transition-colors">
+            <a href="#financeiro" className="hover:text-white transition-colors">
               Financeiro
             </a>
-            <a href="#cantinho-ludico" className="hover:text-[#132E53] transition-colors">
+            <a href="#cantinho-ludico" className="hover:text-white transition-colors">
               Cantinho Lúdico
             </a>
-            <a href="#personalizacao" className="hover:text-[#132E53] transition-colors">
+            <a href="#personalizacao" className="hover:text-white transition-colors">
               Cores
             </a>
-            <a href="#preco" className="hover:text-[#132E53] transition-colors">
+            <a href="#preco" className="hover:text-white transition-colors">
               Preço
             </a>
           </nav>
@@ -195,13 +194,13 @@ export function LandingPage() {
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <Link
               to="/login"
-              className="rounded-xl border border-[#DDD7CC] bg-white px-2.5 py-2 sm:px-4 text-xs sm:text-sm font-semibold text-[#132E53] transition-colors hover:border-[#132E53]/40 hover:bg-[#F3EFE7] whitespace-nowrap"
+              className="rounded-xl border border-white/35 bg-transparent px-2.5 py-2 sm:px-4 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-white/10 whitespace-nowrap"
             >
               Entrar
             </Link>
             <Link
               to="/cadastro"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#132E53] px-3 py-2 sm:px-4.5 text-xs sm:text-sm font-bold text-white transition-colors hover:bg-[#1D4073] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 sm:px-4.5 text-xs sm:text-sm font-bold text-[#0F3278] transition-colors hover:bg-blue-50 whitespace-nowrap"
             >
               <span>Testar grátis</span>
               <ArrowRight className="hidden sm:inline h-3.5 w-3.5" />
@@ -212,21 +211,18 @@ export function LandingPage() {
 
       <main className="relative">
         {/* =================================================================== */}
-        {/* 1. ABERTURA CINEMATOGRÁFICA — LINHAS-ONDA ABSTRATAS EM MOVIMENTO    */}
+        {/* 1. ABERTURA — AZUL PROFUNDO COM SINAPSES (SÓ NESTA FAIXA DE CIMA)    */}
         {/* =================================================================== */}
-        <section
-          id="inicio"
-          className="relative overflow-hidden border-b border-[#E6E0D6] bg-[#FAF8F4]"
-        >
-          {/* Canvas leve de linhas-onda abstratas (pausa fora da tela e respeita reduced-motion) */}
+        <section id="inicio" className="relative overflow-hidden bg-[#040A1C]">
+          {/* Rede de neurônios com sinapses (pausa fora da tela e respeita reduced-motion) */}
           <div className="pointer-events-none absolute inset-0 z-0">
-            <AbstractWaveLinesCanvas />
+            <SynapseNetworkCanvas />
           </div>
 
-          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pt-14 pb-12 sm:pt-20 sm:pb-16 lg:pt-24 lg:pb-20">
+          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pt-14 pb-10 sm:pt-20 sm:pb-12 lg:pt-24 lg:pb-14">
             <div className="mx-auto max-w-4xl text-center space-y-6 sm:space-y-7">
-              <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[#DDD7CC] bg-white/90 px-4 py-1.5 text-xs font-semibold text-[#132E53]">
-                <CalendarClock className="h-3.5 w-3.5 text-[#2563EB]" />
+              <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-1.5 text-xs font-semibold text-blue-100">
+                <CalendarClock className="h-3.5 w-3.5 text-[#7DB2FF]" />
                 <span>
                   Feito para psicólogos e psicólogas • {SITE_CONFIG.trialDays} dias grátis sem cartão
                 </span>
@@ -234,7 +230,7 @@ export function LandingPage() {
 
               <HeroRotatingHeadline />
 
-              <p className="mx-auto max-w-2xl text-sm sm:text-lg text-stone-600 leading-relaxed">
+              <p className="mx-auto max-w-2xl text-sm sm:text-lg text-slate-300 leading-relaxed">
                 Agenda com agendamento online, prontuário seguro, financeiro com Receita Saúde,
                 documentos revisados por você e jogos calmos pro paciente — num só lugar, claro e
                 sem complicação.
@@ -254,21 +250,21 @@ export function LandingPage() {
                   href={whatsAppUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex h-13 w-full sm:w-auto min-w-[210px] items-center justify-center gap-2.5 rounded-2xl border border-[#D8D2C6] bg-white px-6 text-sm sm:text-base font-bold text-[#132E53] transition-colors hover:border-emerald-400 hover:bg-emerald-50/40"
+                  className="inline-flex h-13 w-full sm:w-auto min-w-[210px] items-center justify-center gap-2.5 rounded-2xl border border-white/25 bg-white/10 px-6 text-sm sm:text-base font-bold text-white transition-colors hover:border-emerald-300 hover:bg-white/15"
                 >
                   <WhatsAppLogo variant="color" className="h-5 w-5 shrink-0" />
                   <span>Falar no WhatsApp</span>
                 </a>
               </div>
 
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-slate-400">
                 Sem fidelidade • Plano único de {formattedPrice}/mês depois do teste • Seus dados
                 sempre exportáveis
               </p>
             </div>
 
             {/* Faixa arquitetônica de âncoras — aproveita o espaço sem área morta */}
-            <div className="mt-12 sm:mt-16 border-t border-[#E6E0D6] pt-6">
+            <div className="mt-12 sm:mt-14 border-t border-white/10 pt-6">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 text-center">
                 {[
                   { href: '#agenda', label: 'Agenda & Online' },
@@ -281,7 +277,7 @@ export function LandingPage() {
                   <a
                     key={item.label}
                     href={item.href}
-                    className="rounded-xl border border-[#E6E0D6] bg-white/85 px-3 py-2.5 text-xs font-semibold text-[#132E53] transition-colors hover:border-[#2563EB] hover:text-[#2563EB]"
+                    className="rounded-xl border border-white/12 bg-white/5 px-3 py-2.5 text-xs font-semibold text-blue-100 transition-colors hover:border-[#7DB2FF] hover:text-white"
                   >
                     {item.label}
                   </a>
@@ -289,6 +285,9 @@ export function LandingPage() {
               </div>
             </div>
           </div>
+
+          {/* Borda viva: corte recortado com pulso de luz entre o azul profundo e o claro */}
+          <SynapseEdge className="relative z-10" />
         </section>
 
         {/* =================================================================== */}
@@ -511,15 +510,6 @@ export function LandingPage() {
                   </div>
                 )
               })}
-            </div>
-
-            {/* 3. AVISO DISCRETO "EM BREVE" (Cantinho Lúdico já está ativo acima!) */}
-            <div className="flex items-start sm:items-center gap-2.5 rounded-2xl border border-[#DDD7CC] bg-[#F3EFE7] px-4 py-3.5 text-xs sm:text-sm text-stone-700 leading-relaxed">
-              <Sparkles className="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 text-[#2563EB]" />
-              <p>
-                <strong className="text-[#132E53]">Em breve:</strong> site próprio e sistema sob
-                medida, feitos pra você, aqui mesmo.
-              </p>
             </div>
           </div>
         </section>

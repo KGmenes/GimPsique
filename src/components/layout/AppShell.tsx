@@ -135,7 +135,12 @@ export function AppShell() {
   const [startingCheckout, setStartingCheckout] = useState(false)
   const [checkoutBannerError, setCheckoutBannerError] = useState<string | null>(null)
 
-  const touchOriginRef = useRef<{ x: number; y: number; ignore: boolean } | null>(null)
+  const touchOriginRef = useRef<{
+    x: number
+    y: number
+    ignore: boolean
+    axis: 'none' | 'h' | 'v'
+  } | null>(null)
 
   const displayName = psicologo?.nome || user?.name || 'Psicólogo(a)'
   const initials = getInitials(displayName)
@@ -188,43 +193,75 @@ export function AppShell() {
     }
   }, [mobileMenuOpen])
 
-  // Gesto de arrastar no celular: direita na borda esquerda abre, esquerda fecha (sem brigar com rolagem vertical)
+  // Gesto no celular (secundário ao botão do topo):
+  // - abrir: só começando na faixa de 20px da borda esquerda, com arraste claramente horizontal
+  // - fechar: só com o menu aberto e arraste horizontal claro para a esquerda
+  // - rolagem vertical, seleção de texto e arraste de cartões dos jogos nunca abrem/fecham o menu
+  const EDGE_SWIPE_ZONE_PX = 20
+
   function handleTouchStart(event: TouchEvent<HTMLDivElement>) {
+    touchOriginRef.current = null
     if (typeof window === 'undefined' || window.innerWidth >= 1024) return
+    if (event.touches.length !== 1) return
     const touch = event.touches[0]
     if (!touch) return
 
+    // Menu fechado: só aceita gesto iniciado na beirinha esquerda
+    if (!mobileMenuOpen && touch.clientX > EDGE_SWIPE_ZONE_PX) return
+
     const target = event.target as HTMLElement | null
     const isInteractiveDrag = Boolean(
-      target?.closest('input, textarea, select, [draggable="true"], [data-no-drawer-swipe="true"]'),
+      target?.closest(
+        'input, textarea, select, [contenteditable="true"], [draggable="true"], [data-no-drawer-swipe="true"], [data-game-root], canvas',
+      ),
     )
+    if (isInteractiveDrag) return
+
     touchOriginRef.current = {
       x: touch.clientX,
       y: touch.clientY,
-      ignore: isInteractiveDrag,
+      ignore: false,
+      axis: 'none',
+    }
+  }
+
+  function handleTouchMove(event: TouchEvent<HTMLDivElement>) {
+    const origin = touchOriginRef.current
+    if (!origin || origin.ignore || origin.axis !== 'none') return
+    const touch = event.touches[0]
+    if (!touch) return
+    const dx = Math.abs(touch.clientX - origin.x)
+    const dy = Math.abs(touch.clientY - origin.y)
+    if (dx < 10 && dy < 10) return
+    // Decide o eixo uma única vez: qualquer tendência vertical vira rolagem e o gesto é descartado
+    if (dx > dy * 2) {
+      origin.axis = 'h'
+    } else {
+      origin.axis = 'v'
+      origin.ignore = true
     }
   }
 
   function handleTouchEnd(event: TouchEvent<HTMLDivElement>) {
     const origin = touchOriginRef.current
     touchOriginRef.current = null
-    if (!origin || origin.ignore) return
+    if (!origin || origin.ignore || origin.axis !== 'h') return
     if (typeof window === 'undefined' || window.innerWidth >= 1024) return
+
+    // Se a pessoa estava selecionando texto, não mexe no menu
+    const selection = window.getSelection?.()
+    if (selection && selection.toString().trim().length > 0) return
 
     const touch = event.changedTouches[0]
     if (!touch) return
 
     const deltaX = touch.clientX - origin.x
     const deltaY = touch.clientY - origin.y
+    if (Math.abs(deltaX) < 60 || Math.abs(deltaX) < Math.abs(deltaY) * 2) return
 
-    // Exige movimento nitidamente horizontal para nunca brigar com a rolagem vertical
-    if (Math.abs(deltaX) < 52 || Math.abs(deltaX) < Math.abs(deltaY) * 1.6) {
-      return
-    }
-
-    if (!mobileMenuOpen && origin.x <= 36 && deltaX >= 56) {
+    if (!mobileMenuOpen && origin.x <= EDGE_SWIPE_ZONE_PX && deltaX >= 60) {
       setMobileMenuOpen(true)
-    } else if (mobileMenuOpen && deltaX <= -52) {
+    } else if (mobileMenuOpen && deltaX <= -60) {
       setMobileMenuOpen(false)
     }
   }
@@ -539,6 +576,19 @@ export function AppShell() {
           )}
         </nav>
 
+        {/* Aviso discreto no menu interno: novidades que virão (fora da página pública) */}
+        {!isCollapsedDesktop && (
+          <div className="px-3 pb-2">
+            <div className="flex items-start gap-2 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2.5 text-[11px] leading-relaxed text-slate-600">
+              <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600" />
+              <p>
+                <strong className="font-semibold text-slate-800">Em breve:</strong> site próprio e
+                sistema sob medida, feitos pra você, aqui mesmo.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Privacy hint card */}
         <div className={cn('pb-3', isCollapsedDesktop ? 'px-2' : 'px-3')}>
           <button
@@ -662,16 +712,8 @@ export function AppShell() {
                 Sugestões e reclamações
               </button>
 
-              <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 select-none">
-                <img
-                  src="/brand/logo-icon.png"
-                  alt=""
-                  aria-hidden="true"
-                  className="h-3.5 w-3.5 object-contain opacity-80"
-                />
-                <span>
-                  <strong className="font-semibold text-slate-500">GimPsique</strong> • Gestão Clínica
-                </span>
+              <div className="flex justify-center pt-1 select-none opacity-80">
+                <GimPsiqueLogo size="sm" showSubtitle />
               </div>
             </>
           )}
@@ -683,7 +725,11 @@ export function AppShell() {
   return (
     <div
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={() => {
+        touchOriginRef.current = null
+      }}
       className="min-h-screen bg-slate-50/90 text-slate-900"
     >
       {/* Desktop fixed collapsible sidebar */}
@@ -728,7 +774,7 @@ export function AppShell() {
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
-            <Link to="/" className="lg:hidden shrink-0">
+            <Link to="/" className="lg:hidden shrink-0" aria-label="GimPsique — Início">
               {customLogoUrl ? (
                 <img
                   src={customLogoUrl}
@@ -739,10 +785,10 @@ export function AppShell() {
                   )}
                 />
               ) : (
-                <GimPsiqueLogo variant="icon" size="sm" />
+                <GimPsiqueLogo size="sm" showSubtitle />
               )}
             </Link>
-            <div className="min-w-0">
+            <div className={cn('min-w-0', !customLogoUrl && 'hidden sm:block')}>
               <h1 className="font-display text-sm sm:text-lg font-bold tracking-tight text-slate-900 truncate">
                 {pageMeta.title}
               </h1>

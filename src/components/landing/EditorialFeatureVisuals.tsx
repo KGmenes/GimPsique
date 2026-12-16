@@ -49,7 +49,7 @@ export function HeroRotatingHeadline() {
       timerId = window.setInterval(() => {
         if (!visible || document.hidden) return
         setActiveIdx((prev) => (prev + 1) % HERO_ENDINGS.length)
-      }, 3300)
+      }, 5800)
     }
 
     const stopTimer = () => {
@@ -83,12 +83,13 @@ export function HeroRotatingHeadline() {
   return (
     <h1
       ref={containerRef}
-      className="font-display text-[2rem] leading-[1.12] font-extrabold tracking-[-0.035em] text-[#132E53] sm:text-5xl lg:text-[3.9rem] lg:leading-[1.06]"
+      className="font-display text-[2rem] leading-[1.22] font-extrabold tracking-[-0.015em] text-white sm:text-5xl sm:leading-[1.18] lg:text-[3.9rem] lg:leading-[1.12]"
+      style={{ wordSpacing: '0.18em' }}
     >
       <span className="block">Sua clínica inteira,</span>
 
       {/* Todas as variações ocupam a mesma célula de grid: altura 100% fixa, zero salto */}
-      <span className="relative my-1 sm:my-1.5 grid place-items-center" aria-live="polite">
+      <span className="relative my-2 sm:my-3 grid place-items-center" aria-live="polite">
         {HERO_ENDINGS.map((phrase, idx) => {
           const isCurrent = idx === activeIdx
           return (
@@ -96,7 +97,7 @@ export function HeroRotatingHeadline() {
               key={phrase}
               aria-hidden={!isCurrent}
               className={cn(
-                'col-start-1 row-start-1 text-[#2563EB] transition-all duration-500 ease-out will-change-[opacity,transform]',
+                'col-start-1 row-start-1 text-[#7DB2FF] transition-all duration-700 ease-out will-change-[opacity,transform]',
                 isCurrent
                   ? 'opacity-100 translate-y-0'
                   : 'opacity-0 translate-y-2 pointer-events-none select-none',
@@ -108,7 +109,7 @@ export function HeroRotatingHeadline() {
         })}
       </span>
 
-      <span className="block text-[#132E53]">— no GimPsique.</span>
+      <span className="block text-white">— no GimPsique.</span>
     </h1>
   )
 }
