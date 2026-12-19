@@ -36,6 +36,7 @@ import {
   PersonalizacaoSection,
   type PersonalizacaoDraftState,
 } from '@/components/configuracoes/PersonalizacaoSection'
+import { SegurancaContaSection } from '@/components/configuracoes/SegurancaContaSection'
 import { SettingsAccordionSection } from '@/components/configuracoes/SettingsAccordionSection'
 import {
   LegalDocumentModal,
@@ -48,6 +49,11 @@ import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { useThemePreferences } from '@/contexts/ThemeContext'
+import {
+  BACKUP_INTERVALO_OPTIONS,
+  computeBackupScheduleStatus,
+  getBackupIntervalLabel,
+} from '@/lib/accountSecurity'
 import {
   DEFAULT_GENTLE_BILLING_DAYS_AFTER,
   DEFAULT_GENTLE_BILLING_INTERVAL_DAYS,
@@ -225,16 +231,42 @@ type SettingsSectionId =
 
 export function ConfiguracoesPage() {
   const navigate = useNavigate()
-  const { psicologo, user, refreshProfile } = useAuth()
+  const { psicologo, user, refreshProfile, twoFactorStatus } = useAuth()
   const { privacyMode } = usePrivacy()
   const { setLivePreview } = useThemePreferences()
   const signatureInputRef = useRef<HTMLInputElement | null>(null)
   const [searchParams] = useSearchParams()
   const returnedFromCheckout = searchParams.get('checkout') === 'enviado'
+  const requestedSectionParam = searchParams.get('secao') as SettingsSectionId | null
+  const validSections: SettingsSectionId[] = [
+    'perfil',
+    'consultorio',
+    'agenda',
+    'financeiro',
+    'notificacoes',
+    'assinatura',
+    'seguranca',
+  ]
+  const requestedSection =
+    requestedSectionParam && validSections.includes(requestedSectionParam)
+      ? requestedSectionParam
+      : null
   const [sendingConfirmCode, setSendingConfirmCode] = useState(false)
-  const [openSections, setOpenSections] = useState<SettingsSectionId[]>(() =>
-    returnedFromCheckout ? ['assinatura'] : ['perfil'],
-  )
+  const [openSections, setOpenSections] = useState<SettingsSectionId[]>(() => {
+    if (requestedSection) return [requestedSection]
+    return returnedFromCheckout ? ['assinatura'] : ['perfil']
+  })
+
+  useEffect(() => {
+    if (!requestedSection) return
+    setOpenSections((prev) => (prev.includes(requestedSection) ? prev : [...prev, requestedSection]))
+    const timer = window.setTimeout(() => {
+      document
+        .getElementById(`config-sec-${requestedSection}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 120)
+    return () => window.clearTimeout(timer)
+  }, [requestedSection])
 
   function isSectionOpen(id: SettingsSectionId): boolean {
     return openSections.includes(id)
@@ -323,6 +355,8 @@ export function ConfiguracoesPage() {
   const [customStartBr, setCustomStartBr] = useState('')
   const [customEndBr, setCustomEndBr] = useState('')
 
+  const [backupIntervaloDias, setBackupIntervaloDias] = useState<number>(7)
+  const [savingBackupIntervalo, setSavingBackupIntervalo] = useState(false)
   const [backupEmailAtivo, setBackupEmailAtivo] = useState(false)
   const [backupEmailDestino, setBackupEmailDestino] = useState('')
   const [confirmouOutroEmailBackup, setConfirmouOutroEmailBackup] = useState(false)
@@ -348,6 +382,9 @@ export function ConfiguracoesPage() {
     effectiveBackupEmailNormalized !== accountEmailNormalized
 
   const subscriptionAccess = evaluateSubscriptionAccess(psicologo, user?.email)
+  const backupSchedule = computeBackupScheduleStatus(
+    psicologo ? { ...psicologo, backup_intervalo_dias: backupIntervaloDias } : psicologo,
+  )
 
   async function handleIniciarAssinatura() {
     if (startingCheckout) return
@@ -438,6 +475,8 @@ export function ConfiguracoesPage() {
       (psicologo.mensagem_lista_espera_padrao ?? '').trim() || DEFAULT_WAITLIST_WHATSAPP_TEMPLATE,
     )
 
+    const rawBackupInt = Number(psicologo.backup_intervalo_dias ?? 7)
+    setBackupIntervaloDias([0, 1, 3, 7, 15, 30].includes(rawBackupInt) ? rawBackupInt : 7)
     setBackupEmailAtivo(Boolean(psicologo.backup_email_ativo))
     const savedDest = (psicologo.backup_email_destino ?? '').trim()
     setBackupEmailDestino(savedDest || psicologo.email || '')
@@ -636,6 +675,12 @@ export function ConfiguracoesPage() {
         periodoLabel: range.label,
       })
 
+      await neon
+        .from('psicologos')
+        .update({ backup_ultimo_manual_em: new Date().toISOString() })
+        .eq('id', psicologo.id)
+      await refreshProfile()
+
       setBackupNotice({
         tone: 'success',
         text: `Backup completo em Excel baixado (${range.label}): ${pacientesList.length} pacientes, ${filteredSessoes.length} sessões/prontuários e ${filteredTransacoes.length} lançamentos manuais.`,
@@ -650,6 +695,36 @@ export function ConfiguracoesPage() {
       })
     } finally {
       setExportingFullXlsx(false)
+    }
+  }
+
+  async function handleAlterarIntervaloBackup(dias: number) {
+    if (!psicologo || savingBackupIntervalo) return
+    setBackupIntervaloDias(dias)
+    setSavingBackupIntervalo(true)
+    setBackupNotice(null)
+    try {
+      const { error: updErr } = await neon
+        .from('psicologos')
+        .update({ backup_intervalo_dias: dias })
+        .eq('id', psicologo.id)
+      if (updErr) throw new Error(updErr.message)
+      await refreshProfile()
+      setBackupNotice({
+        tone: 'success',
+        text:
+          dias === 0
+            ? 'Frequência de backup atualizada para Só manual. Você pode baixar ou enviar seu backup quando quiser.'
+            : `Frequência de backup atualizada: ${getBackupIntervalLabel(dias).toLowerCase()}.`,
+      })
+    } catch (err) {
+      console.error('[GimPsique Configurações] Erro ao salvar frequência de backup:', err)
+      setBackupNotice({
+        tone: 'error',
+        text: 'Não foi possível salvar a frequência de backup agora. Tente novamente.',
+      })
+    } finally {
+      setSavingBackupIntervalo(false)
     }
   }
 
@@ -675,6 +750,7 @@ export function ConfiguracoesPage() {
     const { error: updErr } = await neon
       .from('psicologos')
       .update({
+        backup_intervalo_dias: backupIntervaloDias,
         backup_email_ativo: backupEmailAtivo,
         backup_email_destino: targetEmail === accountEmailNormalized ? null : targetEmail,
       })
@@ -702,9 +778,10 @@ export function ConfiguracoesPage() {
       if (ok) {
         setBackupNotice({
           tone: 'success',
-          text: backupEmailAtivo
-            ? `Backup automático semanal ativado para ${effectiveBackupEmailNormalized}.`
-            : 'Preferências de backup por e-mail salvas com sucesso.',
+          text:
+            backupEmailAtivo && backupIntervaloDias > 0
+              ? `Backup automático (${getBackupIntervalLabel(backupIntervaloDias).toLowerCase()}) ativado para ${effectiveBackupEmailNormalized}.`
+              : 'Preferências de backup salvas com sucesso.',
         })
       }
     } finally {
@@ -853,6 +930,12 @@ export function ConfiguracoesPage() {
       link.click()
       document.body.removeChild(link)
       URL.revokeObjectURL(url)
+
+      await neon
+        .from('psicologos')
+        .update({ backup_ultimo_manual_em: new Date().toISOString() })
+        .eq('id', psicologo.id)
+      await refreshProfile()
 
       setSuccess(
         'Exportação concluída! O arquivo JSON com todos os seus pacientes, sessões, documentos, recibos e financeiro foi baixado com segurança.',
@@ -1136,6 +1219,7 @@ export function ConfiguracoesPage() {
           cobranca_gentil_intervalo_dias: parsedIntervaloCobranca,
           mensagem_cobranca_padrao: mensagemCobrancaPadrao.trim() || null,
           mensagem_lista_espera_padrao: mensagemListaEsperaPadrao.trim() || null,
+          backup_intervalo_dias: backupIntervaloDias,
         })
         .eq('id', psicologo.id)
 
@@ -2371,12 +2455,16 @@ export function ConfiguracoesPage() {
       <SettingsAccordionSection
         id="seguranca"
         title="Segurança"
-        summary="Confirmação de e-mail, exportação de dados, backup semanal e Termos de Uso."
+        summary="Tranca por inatividade, verificação em duas etapas, senha, backup no seu ritmo e Termos de Uso."
         icon={<ShieldCheck className="h-5 w-5" />}
         badge={
-          psicologo &&
-          psicologo.email_confirmado === false &&
-          psicologo.role !== 'super_admin' ? (
+          twoFactorStatus?.senhaFracaOuAntiga ? (
+            <Badge tone="amber">Revisar senha</Badge>
+          ) : backupSchedule.isOverdue ? (
+            <Badge tone="amber">Backup pendente</Badge>
+          ) : psicologo &&
+            psicologo.email_confirmado === false &&
+            psicologo.role !== 'super_admin' ? (
             <Badge tone="amber">E-mail pendente</Badge>
           ) : undefined
         }
@@ -2426,16 +2514,26 @@ export function ConfiguracoesPage() {
             </Card>
           )}
 
-        {/* Meus dados — Exportação, Backup Automático e Documentos Legais */}
+        {/* Tranca por inatividade, Verificação em duas etapas (2FA) e Senha */}
+        <SegurancaContaSection />
+
+        {/* Meus dados — Exportação, Backup no seu ritmo e Documentos Legais */}
         <Card className="border-slate-200/90 bg-white">
           <CardHeader className="border-b border-slate-100 pb-4">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Database className="h-4.5 w-4.5 text-blue-700" />
-              Meus dados — Exportação e Backup Automático
-            </CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Database className="h-4.5 w-4.5 text-blue-700" />
+                Meus dados — Backup no seu ritmo e Exportação
+              </CardTitle>
+              <Badge tone={backupSchedule.isOverdue ? 'amber' : 'emerald'}>
+                {backupSchedule.isOverdue
+                  ? 'Backup atrasado'
+                  : getBackupIntervalLabel(backupIntervaloDias)}
+              </Badge>
+            </div>
             <CardDescription>
-              Exporte sua lista de pacientes em Excel, faça backup completo por período ou ative o
-              envio automático semanal por e-mail
+              Escolha de quanto em quanto tempo quer fazer backup dos seus dados, baixe o arquivo
+              completo quando precisar ou receba por e-mail na frequência escolhida
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-6 space-y-5">
@@ -2447,6 +2545,86 @@ export function ConfiguracoesPage() {
               {backupNotice.text}
             </Alert>
           )}
+
+          {/* 0. Frequência, Último/Próximo backup e botão Fazer backup agora */}
+          <div className="rounded-2xl border border-blue-200/90 bg-blue-50/45 p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div className="sm:max-w-xs w-full">
+                <Label htmlFor="cfg-backup-intervalo">Frequência do backup</Label>
+                <Select
+                  id="cfg-backup-intervalo"
+                  value={String(backupIntervaloDias)}
+                  onChange={(e) => void handleAlterarIntervaloBackup(Number(e.target.value))}
+                  disabled={savingBackupIntervalo}
+                  className="bg-white"
+                >
+                  {BACKUP_INTERVALO_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={String(opt.value)}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <Button
+                type="button"
+                onClick={() => void handleExportarTudoExcel()}
+                disabled={exportingFullXlsx}
+                className="shrink-0"
+              >
+                {exportingFullXlsx ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Gerando backup...
+                  </>
+                ) : (
+                  <>
+                    <Download className="h-4 w-4" />
+                    Fazer backup agora
+                  </>
+                )}
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Último backup
+                </p>
+                <p className="mt-0.5 text-sm font-semibold text-slate-900">
+                  {backupSchedule.ultimoBackupIso
+                    ? `${formatShortDatePtBr(backupSchedule.ultimoBackupIso)} às ${formatTimePtBr(backupSchedule.ultimoBackupIso)}`
+                    : 'Nenhum backup realizado ainda'}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Próximo backup
+                </p>
+                <p className="mt-0.5 text-sm font-semibold text-slate-900 flex flex-wrap items-center gap-2">
+                  {backupIntervaloDias === 0 ? (
+                    'Somente manual (quando você clicar)'
+                  ) : backupSchedule.proximoBackupIso ? (
+                    <>
+                      <span>{formatShortDatePtBr(backupSchedule.proximoBackupIso)}</span>
+                      {backupSchedule.isOverdue && <Badge tone="amber">Atrasado</Badge>}
+                    </>
+                  ) : (
+                    'Hoje'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {backupSchedule.isOverdue && (
+              <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+                Seu backup passou do prazo escolhido ({getBackupIntervalLabel(backupIntervaloDias).toLowerCase()}).
+                Clique em <strong>Fazer backup agora</strong> para baixar uma cópia completa dos
+                seus dados — você pode continuar usando o sistema normalmente.
+              </p>
+            )}
+          </div>
 
           {/* 1. Exportar pacientes (Excel) */}
           <div className="flex flex-col gap-4 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -2571,29 +2749,34 @@ export function ConfiguracoesPage() {
             </div>
           </div>
 
-          {/* 3. Backup automático por e-mail (a cada 7 dias) */}
+          {/* 3. Backup automático por e-mail (no intervalo escolhido) */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <Mail className="h-4 w-4 text-blue-700 shrink-0" />
-                    Backup automático por e-mail (a cada 7 dias)
+                    Backup automático por e-mail ({getBackupIntervalLabel(backupIntervaloDias).toLowerCase()})
                   </p>
-                  <Badge tone={backupEmailAtivo ? 'emerald' : 'slate'}>
-                    {backupEmailAtivo ? 'Ativo' : 'Desativado'}
+                  <Badge tone={backupEmailAtivo && backupIntervaloDias > 0 ? 'emerald' : 'slate'}>
+                    {backupIntervaloDias === 0
+                      ? 'Só manual'
+                      : backupEmailAtivo
+                        ? 'Ativo'
+                        : 'Desativado'}
                   </Badge>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  A cada 7 dias, o GimPsique envia para o seu e-mail uma cópia de segurança em Excel
-                  (pacientes + financeiro do mês) como anexo.
+                  {backupIntervaloDias === 0
+                    ? 'Com a frequência em "Só manual", o envio automático fica pausado — você ainda pode clicar em "Enviar backup agora" quando quiser.'
+                    : `Seguindo a frequência escolhida (${getBackupIntervalLabel(backupIntervaloDias).toLowerCase()}), o GimPsique envia para o seu e-mail uma cópia de segurança em Excel (pacientes + financeiro do mês) como anexo.`}
                 </p>
               </div>
 
               <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-[11px] font-medium text-slate-700">
                 <Clock className="h-3.5 w-3.5 text-slate-500" />
                 {psicologo?.ultimo_backup_em
-                  ? `Último backup: ${formatShortDatePtBr(psicologo.ultimo_backup_em)} às ${formatTimePtBr(psicologo.ultimo_backup_em)}`
+                  ? `Último por e-mail: ${formatShortDatePtBr(psicologo.ultimo_backup_em)} às ${formatTimePtBr(psicologo.ultimo_backup_em)}`
                   : 'Nenhum backup por e-mail enviado ainda'}
               </div>
             </div>
@@ -2607,8 +2790,14 @@ export function ConfiguracoesPage() {
                 className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
               />
               <span>
-                <strong>Ativar backup automático a cada 7 dias</strong> — enviar cópia semanal de
-                pacientes e financeiro do mês em Excel por e-mail.
+                <strong>
+                  Ativar envio automático por e-mail (
+                  {backupIntervaloDias === 0
+                    ? 'escolha uma frequência acima'
+                    : getBackupIntervalLabel(backupIntervaloDias).toLowerCase()}
+                  )
+                </strong>{' '}
+                — receber cópia de pacientes e financeiro do mês em Excel no seu e-mail.
               </span>
             </label>
 

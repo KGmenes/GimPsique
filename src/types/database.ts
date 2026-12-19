@@ -107,6 +107,13 @@ export interface Psicologo {
   backup_email_ativo?: boolean
   backup_email_destino?: string | null
   ultimo_backup_em?: string | null
+  backup_intervalo_dias?: 0 | 1 | 3 | 7 | 15 | 30 | number | null
+  backup_ultimo_manual_em?: string | null
+  tranca_inatividade_minutos?: 0 | 5 | 10 | 15 | 30 | number | null
+  two_factor_ativo?: boolean
+  two_factor_ja_configurado?: boolean
+  senha_atualizada_em?: string | null
+  senha_forte_admin?: boolean | null
   ia_limite_mensal?: number | null
   // Parte 1 — Personalização visual
   logo_url?: string | null
@@ -543,6 +550,16 @@ export interface VitrineDigitalInteresse {
   nome: string
   email: string
   tipo: TipoVitrineDigital
+  created_at: string
+}
+
+export interface AdminLoginLog {
+  id: string
+  psicologo_id: string
+  evento: 'login_2fa_ok' | 'login_2fa_recuperacao' | '2fa_ativado' | 'reset_emergencia_detectado'
+  ip: string | null
+  aparelho: string | null
+  detalhes: string | null
   created_at: string
 }
 

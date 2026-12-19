@@ -5,6 +5,7 @@ import {
   CalendarDays,
   CreditCard,
   Crown,
+  Database,
   Eye,
   EyeOff,
   Globe,
@@ -33,6 +34,10 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import {
+  computeBackupScheduleStatus,
+  getBackupIntervalLabel,
+} from '@/lib/accountSecurity'
+import {
   getClinicDisplayName,
   hasCustomWorkspaceBrand,
   normalizeLogoFormato,
@@ -44,6 +49,7 @@ import {
 import { cn, formatCurrency, getInitials } from '@/lib/utils'
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'gimpsique:sidebar_collapsed'
+const BACKUP_REMINDER_DISMISSED_KEY = 'gimpsique:backup_reminder_dismissed'
 
 const navItems = [
   { label: 'Dashboard', to: '/', icon: LayoutDashboard, end: true },
@@ -141,6 +147,14 @@ export function AppShell() {
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false)
   const [startingCheckout, setStartingCheckout] = useState(false)
   const [checkoutBannerError, setCheckoutBannerError] = useState<string | null>(null)
+  const [backupReminderDismissed, setBackupReminderDismissed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false
+    try {
+      return window.sessionStorage.getItem(BACKUP_REMINDER_DISMISSED_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
 
   const touchOriginRef = useRef<{
     x: number
@@ -164,6 +178,23 @@ export function AppShell() {
     isSuperAdmin ||
     (psicologo?.role === 'colaborador' && psicologo?.status_conta === 'ativo')
   const subscriptionAccess = evaluateSubscriptionAccess(psicologo, user?.email)
+  const backupSchedule = computeBackupScheduleStatus(psicologo)
+  const isInsideGameRoute =
+    location.pathname.startsWith('/cantinho-ludico/') && location.pathname !== '/cantinho-ludico'
+  const showCalmBackupReminder =
+    Boolean(psicologo) &&
+    backupSchedule.isOverdue &&
+    !backupReminderDismissed &&
+    !isInsideGameRoute
+
+  function handleDismissBackupReminder() {
+    setBackupReminderDismissed(true)
+    try {
+      window.sessionStorage.setItem(BACKUP_REMINDER_DISMISSED_KEY, '1')
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   // Persiste preferência de menu recolhido no computador
   function handleToggleDesktopSidebar() {
@@ -951,6 +982,38 @@ export function AppShell() {
                 {checkoutBannerError}
               </p>
             )}
+          </div>
+        )}
+
+        {/* Lembrete calmo de backup atrasado — nunca bloqueia o uso */}
+        {showCalmBackupReminder && (
+          <div className="border-b border-slate-200/90 bg-slate-100/80 px-4 py-2 sm:px-7 lg:px-10 text-slate-800">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+              <div className="flex items-center gap-2 min-w-0">
+                <Database className="h-4 w-4 shrink-0 text-blue-700" />
+                <p className="leading-snug">
+                  <strong>Lembrete de backup:</strong> já passou o intervalo escolhido (
+                  {getBackupIntervalLabel(backupSchedule.intervaloDias).toLowerCase()}) desde seu
+                  último backup.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Link to="/configuracoes?secao=seguranca">
+                  <Button type="button" size="sm" variant="outline" className="h-7 px-2.5 text-xs bg-white">
+                    Fazer backup agora
+                  </Button>
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleDismissBackupReminder}
+                  aria-label="Lembrar depois"
+                  title="Lembrar depois"
+                  className="rounded-lg p-1 text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

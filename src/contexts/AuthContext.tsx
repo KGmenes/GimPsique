@@ -8,6 +8,12 @@ import {
   type ReactNode,
 } from 'react'
 import { SITE_CONFIG } from '@/config/siteConfig'
+import {
+  avaliarSenhaLoginAdmin,
+  consultarStatusSeguranca2FA,
+  encerrarSessao2FA,
+  type TwoFactorSecurityStatus,
+} from '@/lib/accountSecurity'
 import { getAuthBearerToken, isNeonConfigured, neon } from '@/lib/neon'
 import { validateNewPassword } from '@/lib/passwordPolicy'
 import type { Psicologo } from '@/types/database'
@@ -37,10 +43,13 @@ interface AuthContextValue {
   user: AuthUser | null
   psicologo: Psicologo | null
   loading: boolean
+  twoFactorStatus: TwoFactorSecurityStatus | null
+  twoFactorLoading: boolean
   signIn: (email: string, password: string) => Promise<AuthResult>
   signUp: (input: SignUpInput) => Promise<AuthResult>
   signOut: () => Promise<void>
   refreshProfile: () => Promise<void>
+  refreshTwoFactorStatus: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -209,6 +218,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [psicologo, setPsicologo] = useState<Psicologo | null>(null)
   const [loading, setLoading] = useState(true)
+  const [twoFactorStatus, setTwoFactorStatus] = useState<TwoFactorSecurityStatus | null>(null)
+  const [twoFactorLoading, setTwoFactorLoading] = useState(false)
+
+  const refreshTwoFactorStatus = useCallback(async () => {
+    if (!isNeonConfigured) {
+      setTwoFactorStatus(null)
+      setTwoFactorLoading(false)
+      return
+    }
+    setTwoFactorLoading(true)
+    try {
+      const status = await consultarStatusSeguranca2FA()
+      setTwoFactorStatus(status)
+    } catch {
+      // Se falhar, mantém estado seguro (admin continuará bloqueado no servidor se não verificado)
+      setTwoFactorStatus(null)
+    } finally {
+      setTwoFactorLoading(false)
+    }
+  }, [])
 
   const syncSession = useCallback(async () => {
     if (!isNeonConfigured) {
@@ -225,19 +254,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!currentUser) {
         setUser(null)
         setPsicologo(null)
+        setTwoFactorStatus(null)
         return
       }
 
       setUser(currentUser)
       const profile = await fetchOrCreatePsicologo(currentUser)
       setPsicologo(profile)
+      if (profile) {
+        await refreshTwoFactorStatus()
+      }
     } catch {
       setUser(null)
       setPsicologo(null)
+      setTwoFactorStatus(null)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [refreshTwoFactorStatus])
 
   useEffect(() => {
     void syncSession()
@@ -309,6 +343,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     try {
+      // Garante que cada novo login comece sem sessão 2FA herdada
+      await encerrarSessao2FA()
+      setTwoFactorStatus(null)
+
       const { error } = await neon.auth.signIn.email({
         email: normalizedEmail,
         password,
@@ -360,6 +398,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(loggedUser)
       setPsicologo(profile)
 
+      // Avalia força da senha para alerta do admin (sem guardar a senha) e consulta status 2FA
+      await avaliarSenhaLoginAdmin(password)
+      await refreshTwoFactorStatus()
+
       // 3. Limpa o contador de falhas desta conta após login autenticado
       void getAuthBearerToken().then((token) => {
         if (!token) return
@@ -378,7 +420,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const message = err instanceof Error ? err.message : null
       return { error: translateAuthError(message) }
     }
-  }, [])
+  }, [refreshTwoFactorStatus])
 
   const signUp = useCallback(async (input: SignUpInput): Promise<AuthResult> => {
     if (!isNeonConfigured) {
@@ -517,7 +559,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const message = err instanceof Error ? err.message : null
       return { error: translateAuthError(message) }
     }
-  }, [])
+  }, [refreshTwoFactorStatus])
 
   const signOut = useCallback(async () => {
     clearDraftStorage()
@@ -527,10 +569,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // ignore
     }
     try {
+      await encerrarSessao2FA()
       await neon.auth.signOut()
     } finally {
       setUser(null)
       setPsicologo(null)
+      setTwoFactorStatus(null)
       // Recarrega limpando completamente o estado em memória e substituindo a entrada de histórico
       window.location.replace('/login')
     }
@@ -547,12 +591,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       psicologo,
       loading,
+      twoFactorStatus,
+      twoFactorLoading,
       signIn,
       signUp,
       signOut,
       refreshProfile,
+      refreshTwoFactorStatus,
     }),
-    [user, psicologo, loading, signIn, signUp, signOut, refreshProfile],
+    [
+      user,
+      psicologo,
+      loading,
+      twoFactorStatus,
+      twoFactorLoading,
+      signIn,
+      signUp,
+      signOut,
+      refreshProfile,
+      refreshTwoFactorStatus,
+    ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

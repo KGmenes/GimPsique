@@ -1286,3 +1286,70 @@ CREATE POLICY vitrine_digital_interesses_select_own
   );
 
 GRANT SELECT, INSERT ON public.vitrine_digital_interesses TO authenticated;
+
+
+-- ============================================================================
+-- 22. TRANCA POR INATIVIDADE, BACKUP FLEXÍVEL E 2FA / SEGURANÇA ADMIN (PROMPT 25)
+-- ============================================================================
+ALTER TABLE public.psicologos
+  ADD COLUMN IF NOT EXISTS tranca_inatividade_minutos INTEGER NOT NULL DEFAULT 15
+    CHECK (tranca_inatividade_minutos IN (0, 5, 10, 15, 30)),
+  ADD COLUMN IF NOT EXISTS backup_intervalo_dias INTEGER NOT NULL DEFAULT 7
+    CHECK (backup_intervalo_dias IN (0, 1, 3, 7, 15, 30)),
+  ADD COLUMN IF NOT EXISTS backup_ultimo_manual_em TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS two_factor_ativo BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS two_factor_ja_configurado BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS senha_atualizada_em TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS senha_forte_admin BOOLEAN;
+
+-- Segredo TOTP guardado APENAS no servidor (sem acesso direto via Data API)
+CREATE TABLE IF NOT EXISTS public.usuario_2fa (
+  psicologo_id UUID PRIMARY KEY REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  secret_encrypted TEXT NOT NULL,
+  ativo BOOLEAN NOT NULL DEFAULT false,
+  ativado_em TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+REVOKE ALL ON public.usuario_2fa FROM PUBLIC, authenticated;
+
+-- Códigos de recuperação de uso único (apenas hash SHA-256)
+CREATE TABLE IF NOT EXISTS public.usuario_2fa_codigos_recuperacao (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id UUID NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  usado_em TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_usuario_2fa_rec_psicologo
+  ON public.usuario_2fa_codigos_recuperacao (psicologo_id) WHERE usado_em IS NULL;
+REVOKE ALL ON public.usuario_2fa_codigos_recuperacao FROM PUBLIC, authenticated;
+
+-- Sessões verificadas em duas etapas (ligadas a cookie HttpOnly + psicologo_id)
+CREATE TABLE IF NOT EXISTS public.sessoes_2fa_verificadas (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id UUID NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  session_fingerprint TEXT NOT NULL,
+  ip TEXT,
+  aparelho TEXT,
+  verified_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL,
+  UNIQUE (psicologo_id, session_fingerprint)
+);
+CREATE INDEX IF NOT EXISTS idx_sessoes_2fa_exp
+  ON public.sessoes_2fa_verificadas (expires_at);
+REVOKE ALL ON public.sessoes_2fa_verificadas FROM PUBLIC, authenticated;
+
+-- Registro de logins e eventos de segurança do Admin (visível só ao dono)
+CREATE TABLE IF NOT EXISTS public.admin_login_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id UUID NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  evento TEXT NOT NULL CHECK (evento IN ('login_2fa_ok', 'login_2fa_recuperacao', '2fa_ativado', 'reset_emergencia_detectado')),
+  ip TEXT,
+  aparelho TEXT,
+  detalhes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_admin_login_logs_created
+  ON public.admin_login_logs (created_at DESC);
+REVOKE ALL ON public.admin_login_logs FROM PUBLIC, authenticated;

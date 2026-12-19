@@ -186,6 +186,15 @@ export interface AdminPainelResponse {
   vitrineDigitalInteresses?: AdminVitrineDigitalInteresseRow[]
   jogosPersonalizadosPedidos?: AdminJogoPedidoRow[]
   versoesNovidades?: SistemaVersaoNovidade[]
+  adminLoginLogs?: {
+    id: string
+    psicologo_id: string
+    evento: 'login_2fa_ok' | 'login_2fa_recuperacao' | '2fa_ativado' | 'reset_emergencia_detectado'
+    ip: string | null
+    aparelho: string | null
+    detalhes: string | null
+    created_at: string
+  }[]
   emailServiceConfigured?: boolean
 }
 
@@ -197,6 +206,7 @@ async function callAdminApi<T>(payload: Record<string, unknown>): Promise<T> {
 
   const response = await fetch('/api/admin', {
     method: 'POST',
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,

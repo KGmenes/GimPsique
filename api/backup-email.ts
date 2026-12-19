@@ -625,8 +625,14 @@ export async function executarBackupEmailCron(params: {
             backup_email_ativo, backup_email_destino, ultimo_backup_em
      FROM public.psicologos
      WHERE backup_email_ativo = TRUE
+       AND COALESCE(backup_intervalo_dias, 7) > 0
        AND status_conta <> 'bloqueado'
-       AND (ultimo_backup_em IS NULL OR ultimo_backup_em <= NOW() - INTERVAL '7 days')
+       AND (
+         GREATEST(
+           COALESCE(ultimo_backup_em, '1970-01-01'::timestamptz),
+           COALESCE(backup_ultimo_manual_em, '1970-01-01'::timestamptz)
+         ) <= NOW() - make_interval(days => COALESCE(backup_intervalo_dias, 7))
+       )
      ORDER BY ultimo_backup_em ASC NULLS FIRST
      LIMIT 50`,
   )

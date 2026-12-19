@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { LegalDocumentModal, type LegalDocKind } from '@/components/legal/LegalDocumentModal'
+import { TwoFactorGate } from '@/components/security/TwoFactorGate'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -493,13 +494,55 @@ function needsTermsPrompt(
   return !psicologo.termos_aceitos_em || psicologo.termos_versao !== SITE_CONFIG.termsVersion
 }
 
+function needsTwoFactorGate(
+  owner: boolean,
+  twoFactorStatus: {
+    twoFactorAtivo: boolean
+    twoFactorObrigatorio: boolean
+    precisaConfigurar2fa: boolean
+    sessao2faVerificada: boolean
+  } | null,
+): boolean {
+  if (!twoFactorStatus) return owner
+  if (twoFactorStatus.precisaConfigurar2fa) return true
+  if (twoFactorStatus.twoFactorAtivo && !twoFactorStatus.sessao2faVerificada) return true
+  if (owner && !twoFactorStatus.sessao2faVerificada) return true
+  return false
+}
+
 export function RootHomeGate({ publicElement }: { publicElement: ReactNode }) {
-  const { user, psicologo, loading, refreshProfile, signOut } = useAuth()
+  const {
+    user,
+    psicologo,
+    loading,
+    twoFactorStatus,
+    twoFactorLoading,
+    refreshProfile,
+    refreshTwoFactorStatus,
+    signOut,
+  } = useAuth()
 
   if (loading) return <FullPageLoader />
   if (!user) return <>{publicElement}</>
 
   const owner = isOwnerAccount(psicologo?.email || user.email, psicologo?.role)
+
+  if (twoFactorLoading && (owner || psicologo?.two_factor_ativo)) {
+    return <FullPageLoader />
+  }
+  if (needsTwoFactorGate(owner, twoFactorStatus) && twoFactorStatus) {
+    return (
+      <TwoFactorGate
+        email={psicologo?.email || user.email}
+        status={twoFactorStatus}
+        onVerified={async () => {
+          await refreshTwoFactorStatus()
+          await refreshProfile()
+        }}
+        onSignOut={signOut}
+      />
+    )
+  }
 
   if (shouldBlockForEmailConfirmation(owner, psicologo) && psicologo) {
     return (
@@ -562,12 +605,38 @@ export function RootHomeGate({ publicElement }: { publicElement: ReactNode }) {
 }
 
 export function PrivateRoute() {
-  const { user, psicologo, loading, refreshProfile, signOut } = useAuth()
+  const {
+    user,
+    psicologo,
+    loading,
+    twoFactorStatus,
+    twoFactorLoading,
+    refreshProfile,
+    refreshTwoFactorStatus,
+    signOut,
+  } = useAuth()
 
   if (loading) return <FullPageLoader />
   if (!user) return <Navigate to="/login" replace />
 
   const owner = isOwnerAccount(psicologo?.email || user.email, psicologo?.role)
+
+  if (twoFactorLoading && (owner || psicologo?.two_factor_ativo)) {
+    return <FullPageLoader />
+  }
+  if (needsTwoFactorGate(owner, twoFactorStatus) && twoFactorStatus) {
+    return (
+      <TwoFactorGate
+        email={psicologo?.email || user.email}
+        status={twoFactorStatus}
+        onVerified={async () => {
+          await refreshTwoFactorStatus()
+          await refreshProfile()
+        }}
+        onSignOut={signOut}
+      />
+    )
+  }
 
   if (shouldBlockForEmailConfirmation(owner, psicologo) && psicologo) {
     return (
@@ -610,9 +679,18 @@ export function PrivateRoute() {
 }
 
 export function AdminRoute() {
-  const { user, psicologo, loading } = useAuth()
+  const {
+    user,
+    psicologo,
+    loading,
+    twoFactorStatus,
+    twoFactorLoading,
+    refreshProfile,
+    refreshTwoFactorStatus,
+    signOut,
+  } = useAuth()
 
-  if (loading) return <FullPageLoader />
+  if (loading || twoFactorLoading) return <FullPageLoader />
   if (!user || !psicologo) return <Navigate to="/login" replace />
 
   const normalizedEmail = (psicologo.email || user.email || '').trim().toLowerCase()
@@ -622,6 +700,30 @@ export function AdminRoute() {
 
   if (!isOwner && !isActiveColab) {
     return <Navigate to="/" replace />
+  }
+
+  // Sessão comum NUNCA alcança /admin — exige sessão verificada em duas etapas
+  if (isOwner) {
+    if (!twoFactorStatus) {
+      return <FullPageLoader />
+    }
+    if (
+      twoFactorStatus.precisaConfigurar2fa ||
+      !twoFactorStatus.twoFactorAtivo ||
+      !twoFactorStatus.sessao2faVerificada
+    ) {
+      return (
+        <TwoFactorGate
+          email={psicologo.email || user.email}
+          status={twoFactorStatus}
+          onVerified={async () => {
+            await refreshTwoFactorStatus()
+            await refreshProfile()
+          }}
+          onSignOut={signOut}
+        />
+      )
+    }
   }
 
   return <Outlet />

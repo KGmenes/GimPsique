@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   CalendarPlus,
@@ -14,6 +15,7 @@ import {
   History,
   KeyRound,
   Loader2,
+  Lock,
   MailCheck,
   MailWarning,
   MessageSquarePlus,
@@ -23,6 +25,7 @@ import {
   Search,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Sprout,
   Trash2,
@@ -45,6 +48,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
+import { useAuth } from '@/contexts/AuthContext'
 import {
   alterarStatusPsicologo,
   atualizarColaborador,
@@ -77,6 +81,7 @@ import { evaluateSubscriptionAccess } from '@/lib/subscriptionAccess'
 import { cn, formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
 import {
   ABORDAGENS_TERAPEUTICAS,
+  type AdminLoginLog,
   type AssinaturaEvento,
   type PermissoesColaborador,
   type SistemaVersaoNovidade,
@@ -95,6 +100,7 @@ type AdminTab =
   | 'seedmkt'
   | 'vitrine_digital'
   | 'colaboradores'
+  | 'acessos_admin'
   | 'auditoria'
 type AccessFilter = 'todos' | 'trial' | 'pago' | 'vencendo' | 'bloqueado'
 
@@ -129,6 +135,17 @@ const auditActionLabels: Record<string, string> = {
   atualizar_status_feedback: 'Atualizou status de sugestão/reclamação',
   confirmar_email_manual: 'Confirmou e-mail manualmente',
   publicar_novidades_versao: 'Publicou novidades de versão',
+  reset_emergencia_2fa: 'Reset de emergência do 2FA detectado',
+}
+
+const adminLoginEventMeta: Record<
+  string,
+  { label: string; tone: 'emerald' | 'amber' | 'blue' | 'rose' | 'slate' }
+> = {
+  login_2fa_ok: { label: 'Login com 2FA', tone: 'emerald' },
+  login_2fa_recuperacao: { label: 'Código de recuperação', tone: 'amber' },
+  '2fa_ativado': { label: '2FA ativado', tone: 'blue' },
+  reset_emergencia_detectado: { label: 'Reset de emergência', tone: 'rose' },
 }
 
 const feedbackTipoMeta: Record<
@@ -163,6 +180,7 @@ const eventoTipoMeta: Record<string, { label: string; tone: 'blue' | 'emerald' |
 }
 
 export function AdminPage() {
+  const { twoFactorStatus } = useAuth()
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -173,6 +191,7 @@ export function AdminPage() {
   const [colaboradores, setColaboradores] = useState<AdminColaboradorRow[]>([])
   const [cobrancasAssinatura, setCobrancasAssinatura] = useState<AdminCobrancaAssinaturaRow[]>([])
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogRow[]>([])
+  const [adminLoginLogs, setAdminLoginLogs] = useState<AdminLoginLog[]>([])
   const [iaLimitePadrao, setIaLimitePadrao] = useState<number>(30)
   const [iaLimitePadraoInput, setIaLimitePadraoInput] = useState<string>('30')
   const [iaAplicarTodasContas, setIaAplicarTodasContas] = useState(false)
@@ -278,6 +297,7 @@ export function AdminPage() {
       setColaboradores(data.colaboradores)
       setCobrancasAssinatura(data.cobrancasAssinatura ?? [])
       setAuditLogs(data.auditLogs)
+      setAdminLoginLogs(data.adminLoginLogs ?? [])
       const nextDefault = typeof data.iaLimitePadrao === 'number' ? data.iaLimitePadrao : 30
       setIaLimitePadrao(nextDefault)
       setIaLimitePadraoInput(String(nextDefault))
@@ -804,6 +824,18 @@ export function AdminPage() {
                   </>
                 )}
               </Badge>
+              {isSuperAdmin && (
+                <>
+                  <Badge className="bg-emerald-400/20 text-emerald-100 ring-emerald-300/35">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    2FA verificado
+                  </Badge>
+                  <Badge className="bg-white/15 text-blue-100 ring-white/25">
+                    <Lock className="h-3.5 w-3.5" />
+                    Tranca em 5 min
+                  </Badge>
+                </>
+              )}
             </div>
             <h2 className="font-display text-xl sm:text-2xl font-bold">
               Central Administrativa GimPsique
@@ -849,6 +881,23 @@ export function AdminPage() {
           {error}
         </Alert>
       )}
+      {isSuperAdmin && twoFactorStatus?.senhaFracaOuAntiga && (
+        <Alert tone="warning" title="Recomendado reforçar a senha do administrador">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              {twoFactorStatus.senhaAvisoMotivo ||
+                'Atualize para uma senha forte com pelo menos 12 caracteres (maiúscula, minúscula, número e símbolo).'}
+            </span>
+            <Link to="/configuracoes?secao=seguranca" className="shrink-0">
+              <Button type="button" size="sm" variant="outline" className="bg-white">
+                <KeyRound className="h-3.5 w-3.5" />
+                Atualizar senha
+              </Button>
+            </Link>
+          </div>
+        </Alert>
+      )}
+
       {isSuperAdmin && emailServiceConfigured === false && (
         <Alert tone="warning" title="Envio automático de códigos por e-mail ainda não ativado">
           O serviço de envio de e-mails (Resend) ainda não está configurado nas variáveis da Vercel.
@@ -1096,6 +1145,20 @@ export function AdminPage() {
             >
               <Shield className="h-4 w-4" />
               Colaboradores ({colaboradores.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('acessos_admin')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+                activeTab === 'acessos_admin'
+                  ? 'bg-blue-700 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-800',
+              )}
+            >
+              <ShieldCheck className="h-4 w-4" />
+              Acessos Admin ({adminLoginLogs.length})
             </button>
 
             <button
@@ -2516,6 +2579,60 @@ export function AdminPage() {
                         Registrado em {formatShortDatePtBr(item.created_at)} às{' '}
                         {formatTimePtBr(item.created_at)}
                       </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ABA EXCLUSIVA DO DONO: ACESSOS DO ADMIN */}
+      {activeTab === 'acessos_admin' && isSuperAdmin && (
+        <Card>
+          <CardHeader className="border-b border-slate-100 pb-4">
+            <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+              <ShieldCheck className="h-5 w-5 text-blue-700" />
+              Histórico de Acessos da Conta de Administrador
+            </CardTitle>
+            <CardDescription>
+              Registro de cada login verificado na conta do dono (data, hora, aparelho e IP), com
+              alerta por e-mail a cada novo acesso. Visível somente para você.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-5">
+            {adminLoginLogs.length === 0 ? (
+              <p className="text-center text-sm text-slate-500 py-8">
+                Nenhum login registrado ainda. Novos logins com 2FA aparecerão aqui.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {adminLoginLogs.map((log) => {
+                  const meta = adminLoginEventMeta[log.evento] ?? {
+                    label: log.evento,
+                    tone: 'slate' as const,
+                  }
+                  return (
+                    <div
+                      key={log.id}
+                      className="flex flex-col gap-2 rounded-xl border border-slate-200/80 bg-slate-50/60 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge tone={meta.tone}>{meta.label}</Badge>
+                          <span className="font-semibold text-slate-900">
+                            {log.aparelho || 'Aparelho não identificado'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600 break-words">
+                          IP: <strong>{log.ip || 'Não informado'}</strong>
+                          {log.detalhes ? ` • ${log.detalhes}` : ''}
+                        </p>
+                      </div>
+                      <span className="text-[11px] font-medium text-slate-500 shrink-0">
+                        {formatShortDatePtBr(log.created_at)} às {formatTimePtBr(log.created_at)}
+                      </span>
                     </div>
                   )
                 })}

@@ -185,6 +185,7 @@ function localApiPlugin(
           const result = await executarAdminAction({
             body,
             authHeader: req.headers.authorization,
+            cookieHeader: req.headers.cookie,
             databaseUrl,
             neonDataApiUrl,
           })
@@ -243,6 +244,9 @@ function localApiPlugin(
             resendApiKey,
             emailFrom: reminderEmailFrom,
           })
+          if (result.setCookies && result.setCookies.length > 0) {
+            res.setHeader('Set-Cookie', result.setCookies)
+          }
           res.statusCode = result.status
           res.setHeader('Content-Type', 'application/json; charset=utf-8')
           res.end(JSON.stringify(result.payload))

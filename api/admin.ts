@@ -1,9 +1,24 @@
-import { randomBytes, scryptSync } from 'node:crypto'
+import { createHash, randomBytes, scryptSync } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Pool, type PoolClient } from 'pg'
 
 const SUPER_ADMIN_EMAIL = 'gimeneskevin@gmail.com'
 const MAX_BODY_BYTES = 32 * 1024
+const TWO_FACTOR_COOKIE_NAME = 'gp_2fa_session'
+
+function extractCookieValue(cookieHeader: string | string[] | undefined, name: string): string | null {
+  const raw = Array.isArray(cookieHeader) ? cookieHeader.join('; ') : cookieHeader
+  if (!raw || typeof raw !== 'string') return null
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=')
+    if (idx === -1) continue
+    if (part.slice(0, idx).trim() === name) {
+      const val = part.slice(idx + 1).trim()
+      return val || null
+    }
+  }
+  return null
+}
 
 interface VercelLikeRequest extends IncomingMessage {
   body?: unknown
@@ -220,10 +235,11 @@ export interface AdminExecResult {
 export async function executarAdminAction(params: {
   body: unknown
   authHeader: string | string[] | undefined
+  cookieHeader?: string | string[] | undefined
   databaseUrl: string | undefined
   neonDataApiUrl: string | undefined
 }): Promise<AdminExecResult> {
-  const { body, authHeader, databaseUrl, neonDataApiUrl } = params
+  const { body, authHeader, cookieHeader, databaseUrl, neonDataApiUrl } = params
 
   if (!databaseUrl || !databaseUrl.trim()) {
     return {
@@ -256,6 +272,53 @@ export async function executarAdminAction(params: {
     return {
       status: 403,
       payload: { error: 'Acesso restrito à administração do GimPsique.' },
+    }
+  }
+
+  // Segurança reforçada do Admin (Prompt 25):
+  // Sessão comum NUNCA alcança /api/admin — exige 2FA ativo e verificado nesta sessão (cookie HttpOnly).
+  if (actorIsSuperAdmin) {
+    const tfaRes = await pool.query<{ ativo: boolean }>(
+      `SELECT ativo FROM public.usuario_2fa WHERE psicologo_id = $1 LIMIT 1`,
+      [actor.id],
+    )
+    if (!tfaRes.rows[0]?.ativo) {
+      return {
+        status: 403,
+        payload: {
+          code: 'ADMIN_2FA_SETUP_REQUIRED',
+          error: 'Ative a verificação em duas etapas para acessar a área de administração.',
+        },
+      }
+    }
+    const cookieToken = extractCookieValue(cookieHeader, TWO_FACTOR_COOKIE_NAME)
+    if (!cookieToken) {
+      return {
+        status: 403,
+        payload: {
+          code: 'ADMIN_2FA_REQUIRED',
+          error: 'Confirme o código de 6 dígitos do aplicativo autenticador para acessar o painel administrativo.',
+        },
+      }
+    }
+    const sessionHash = createHash('sha256').update(cookieToken).digest('hex')
+    const verRes = await pool.query<{ id: string }>(
+      `SELECT id
+       FROM public.sessoes_2fa_verificadas
+       WHERE psicologo_id = $1
+         AND session_fingerprint = $2
+         AND expires_at > NOW()
+       LIMIT 1`,
+      [actor.id, sessionHash],
+    )
+    if (verRes.rows.length === 0) {
+      return {
+        status: 403,
+        payload: {
+          code: 'ADMIN_2FA_REQUIRED',
+          error: 'Sessão de verificação em duas etapas expirada. Confirme o código de 6 dígitos novamente.',
+        },
+      }
     }
   }
 
@@ -350,6 +413,7 @@ export async function executarAdminAction(params: {
       let vitrineDigitalInteresses: unknown[] = []
       let jogosPersonalizadosPedidos: unknown[] = []
       let versoesNovidades: unknown[] = []
+      let adminLoginLogs: unknown[] = []
 
       if (actorIsSuperAdmin) {
         const colabRes = await pool.query(
@@ -507,6 +571,14 @@ export async function executarAdminAction(params: {
            LIMIT 30`,
         )
         versoesNovidades = versoesRes.rows
+
+        const loginLogsRes = await pool.query(
+          `SELECT id, psicologo_id, evento, ip, aparelho, detalhes, created_at
+           FROM public.admin_login_logs
+           ORDER BY created_at DESC
+           LIMIT 50`,
+        )
+        adminLoginLogs = loginLogsRes.rows
       }
 
       return {
@@ -538,6 +610,7 @@ export async function executarAdminAction(params: {
           vitrineDigitalInteresses,
           jogosPersonalizadosPedidos,
           versoesNovidades,
+          adminLoginLogs,
           emailServiceConfigured: actorIsSuperAdmin ? Boolean(process.env.RESEND_API_KEY?.trim()) : undefined,
         },
       }
@@ -2550,6 +2623,7 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
   const result = await executarAdminAction({
     body,
     authHeader: req.headers.authorization,
+    cookieHeader: req.headers.cookie,
     databaseUrl: process.env.DATABASE_URL,
     neonDataApiUrl: process.env.VITE_NEON_DATA_API_URL,
   })

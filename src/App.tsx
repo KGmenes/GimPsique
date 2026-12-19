@@ -6,6 +6,7 @@ import {
   RootHomeGate,
 } from '@/components/auth/RouteGuards'
 import { AppShell } from '@/components/layout/AppShell'
+import { InactivityLockGuard } from '@/components/security/InactivityLockGuard'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { PrivacyProvider } from '@/contexts/PrivacyContext'
 import { ThemeProvider } from '@/contexts/ThemeContext'
@@ -37,7 +38,8 @@ export function App() {
       <AuthProvider>
         <ThemeProvider>
           <PrivacyProvider>
-            <Routes>
+            <InactivityLockGuard>
+              <Routes>
             {/* Raiz "/": página de vendas para visitantes deslogados; Dashboard para quem está logado */}
             <Route element={<RootHomeGate publicElement={<LandingPage />} />}>
               <Route element={<AppShell />}>
@@ -98,7 +100,8 @@ export function App() {
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+              </Routes>
+            </InactivityLockGuard>
           </PrivacyProvider>
         </ThemeProvider>
       </AuthProvider>

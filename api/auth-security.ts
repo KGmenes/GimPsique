@@ -1,4 +1,13 @@
-import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+  randomInt,
+  scryptSync,
+  timingSafeEqual,
+} from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Pool } from 'pg'
 
@@ -12,6 +21,11 @@ interface VercelLikeResponse extends ServerResponse {
 }
 
 const MAX_BODY_BYTES = 16 * 1024
+const SUPER_ADMIN_EMAIL = 'gimeneskevin@gmail.com'
+const TWO_FACTOR_COOKIE_NAME = 'gp_2fa_session'
+const TWO_FACTOR_SESSION_HOURS = 12
+const ADMIN_PASSWORD_MAX_AGE_DAYS = 90
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 const LOGIN_WINDOW_MS = 30 * 60 * 1000 // 30 minutos
 const RESET_WINDOW_MS = 15 * 60 * 1000 // 15 minutos
 const CODE_EXPIRY_MINUTES = 15
@@ -117,6 +131,255 @@ function hashBetterAuthPassword(password: string): string {
     maxmem: 128 * 16384 * 16 * 2,
   })
   return `${salt}:${key.toString('hex')}`
+}
+
+function verifyBetterAuthPassword(password: string, storedHash: string | null | undefined): boolean {
+  if (!storedHash || !storedHash.includes(':')) return false
+  const [salt, expectedHex] = storedHash.split(':')
+  if (!salt || !expectedHex) return false
+  try {
+    const derived = scryptSync(password.normalize('NFKC'), salt, 64, {
+      N: 16384,
+      r: 16,
+      p: 1,
+      maxmem: 128 * 16384 * 16 * 2,
+    })
+    const expectedBuf = Buffer.from(expectedHex, 'hex')
+    if (derived.length !== expectedBuf.length) return false
+    return timingSafeEqual(derived, expectedBuf)
+  } catch {
+    return false
+  }
+}
+
+function getTwoFactorEncryptionKey(databaseUrl: string): Buffer {
+  const seed = process.env.TWO_FACTOR_ENCRYPTION_KEY?.trim() || databaseUrl.trim()
+  return createHash('sha256').update(`gimpsique-totp-key:v1:${seed}`).digest()
+}
+
+function encryptTotpSecret(plainSecret: string, databaseUrl: string): string {
+  const key = getTwoFactorEncryptionKey(databaseUrl)
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const encrypted = Buffer.concat([cipher.update(plainSecret, 'utf8'), cipher.final()])
+  const tag = cipher.getAuthTag()
+  return `v1:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`
+}
+
+function decryptTotpSecret(payload: string, databaseUrl: string): string | null {
+  try {
+    const parts = payload.split(':')
+    if (parts.length !== 4 || parts[0] !== 'v1') return null
+    const key = getTwoFactorEncryptionKey(databaseUrl)
+    const iv = Buffer.from(parts[1], 'hex')
+    const tag = Buffer.from(parts[2], 'hex')
+    const data = Buffer.from(parts[3], 'hex')
+    const decipher = createDecipheriv('aes-256-gcm', key, iv)
+    decipher.setAuthTag(tag)
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8')
+  } catch {
+    return null
+  }
+}
+
+function encodeBase32(bytes: Buffer): string {
+  let bits = 0
+  let value = 0
+  let output = ''
+  for (const byte of bytes) {
+    value = (value << 8) | byte
+    bits += 8
+    while (bits >= 5) {
+      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31]
+      bits -= 5
+    }
+  }
+  if (bits > 0) {
+    output += BASE32_ALPHABET[(value << (5 - bits)) & 31]
+  }
+  return output
+}
+
+function decodeBase32(input: string): Buffer {
+  const clean = input.toUpperCase().replace(/[^A-Z2-7]/g, '')
+  let bits = 0
+  let value = 0
+  const out: number[] = []
+  for (const ch of clean) {
+    const idx = BASE32_ALPHABET.indexOf(ch)
+    if (idx === -1) continue
+    value = (value << 5) | idx
+    bits += 5
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 255)
+      bits -= 8
+    }
+  }
+  return Buffer.from(out)
+}
+
+function computeTotpAtCounter(secretBase32: string, counter: number): string {
+  const key = decodeBase32(secretBase32)
+  const buf = Buffer.alloc(8)
+  const high = Math.floor(counter / 0x100000000)
+  const low = counter >>> 0
+  buf.writeUInt32BE(high, 0)
+  buf.writeUInt32BE(low, 4)
+  const hmac = createHmac('sha1', key).update(buf).digest()
+  const offset = hmac[hmac.length - 1] & 0x0f
+  const binCode =
+    ((hmac[offset] & 0x7f) << 24) |
+    ((hmac[offset + 1] & 0xff) << 16) |
+    ((hmac[offset + 2] & 0xff) << 8) |
+    (hmac[offset + 3] & 0xff)
+  return String(binCode % 1_000_000).padStart(6, '0')
+}
+
+function verifyTotpCode(secretBase32: string, rawCode: string, nowMs = Date.now()): boolean {
+  const digits = rawCode.replace(/\D/g, '')
+  if (digits.length !== 6) return false
+  const step = Math.floor(nowMs / 30_000)
+  const inputBuf = Buffer.from(digits, 'utf8')
+  for (const delta of [-1, 0, 1]) {
+    const expected = computeTotpAtCounter(secretBase32, step + delta)
+    if (timingSafeEqual(inputBuf, Buffer.from(expected, 'utf8'))) {
+      return true
+    }
+  }
+  return false
+}
+
+function generateRecoveryCodes(count = 8): string[] {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const codes: string[] = []
+  for (let i = 0; i < count; i += 1) {
+    let part1 = ''
+    let part2 = ''
+    for (let j = 0; j < 4; j += 1) {
+      part1 += chars[randomInt(0, chars.length)]
+      part2 += chars[randomInt(0, chars.length)]
+    }
+    codes.push(`${part1}-${part2}`)
+  }
+  return codes
+}
+
+function normalizeRecoveryCode(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '')
+}
+
+function hashRecoveryCode(psicologoId: string, normalizedCode: string): string {
+  return sha256(`gimpsique-2fa-rec:v1:${psicologoId}:${normalizedCode}`)
+}
+
+function parseCookieValue(req: VercelLikeRequest, cookieName: string): string | null {
+  const rawCookie = req.headers.cookie
+  if (!rawCookie || typeof rawCookie !== 'string') return null
+  const parts = rawCookie.split(';')
+  for (const part of parts) {
+    const idx = part.indexOf('=')
+    if (idx === -1) continue
+    const k = part.slice(0, idx).trim()
+    if (k === cookieName) {
+      const val = part.slice(idx + 1).trim()
+      return val || null
+    }
+  }
+  return null
+}
+
+function isSecureRequest(req: VercelLikeRequest): boolean {
+  const proto = req.headers['x-forwarded-proto']
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '').toString()
+  if (host.startsWith('localhost') || host.startsWith('127.0.0.1')) return false
+  if (typeof proto === 'string' && proto.includes('http') && !proto.includes('https')) return false
+  return true
+}
+
+function buildTwoFactorSetCookie(req: VercelLikeRequest, value: string, maxAgeSeconds: number): string {
+  const securePart = isSecureRequest(req) ? '; Secure' : ''
+  return `${TWO_FACTOR_COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${securePart}`
+}
+
+function validateStrongAdminPasswordServer(password: string): string | null {
+  if (password.length < 12) {
+    return 'A senha de administrador precisa ter no mínimo 12 caracteres, com letra maiúscula, minúscula, número e símbolo.'
+  }
+  const baseErr = validateStrongPasswordServer(password)
+  if (baseErr) return baseErr
+  const hasUpper = /[A-Z]/.test(password)
+  const hasLower = /[a-z]/.test(password)
+  const hasDigit = /\d/.test(password)
+  const hasSymbol = /[^a-zA-Z0-9\s]/.test(password)
+  if (!hasUpper || !hasLower || !hasDigit || !hasSymbol) {
+    return 'A senha de administrador deve combinar letra maiúscula, minúscula, número e símbolo.'
+  }
+  return null
+}
+
+function formatSaoPauloDateTime(date = new Date()): string {
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)
+}
+
+async function sendAdminSecurityAlertEmail(params: {
+  resendApiKey: string | undefined
+  emailFrom: string
+  toEmail: string
+  titulo: string
+  mensagem: string
+  ip: string
+  aparelho: string
+  urgente?: boolean
+}): Promise<void> {
+  if (!params.resendApiKey?.trim()) return
+  const whenBr = formatSaoPauloDateTime(new Date())
+  const accent = params.urgente ? '#b91c1c' : '#1d4ed8'
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 540px; margin: 0 auto; padding: 28px 20px; color: #0f172a; background: #ffffff;">
+      <div style="border-bottom: 1px solid #e2e8f0; padding-bottom: 14px; margin-bottom: 20px;">
+        <div style="font-size: 20px; font-weight: 700; color: #0b2447;">GimPsique</div>
+        <div style="font-size: 11px; font-weight: 600; color: #64748b; letter-spacing: 0.14em; text-transform: uppercase;">Sistema para Psicólogos</div>
+      </div>
+      <h1 style="font-size: 18px; font-weight: 700; color: ${accent}; margin: 0 0 12px;">${escapeHtml(params.titulo)}</h1>
+      <p style="font-size: 14px; line-height: 1.6; color: #334155; margin: 0 0 18px;">${escapeHtml(params.mensagem)}</p>
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; font-size: 13px; color: #334155;">
+        <p style="margin: 0 0 6px;"><strong>Data e hora (Brasília):</strong> ${escapeHtml(whenBr)}</p>
+        <p style="margin: 0 0 6px;"><strong>Aparelho / navegador:</strong> ${escapeHtml(params.aparelho)}</p>
+        <p style="margin: 0;"><strong>Endereço IP:</strong> ${escapeHtml(params.ip)}</p>
+      </div>
+      <p style="font-size: 12px; color: #64748b; margin-top: 18px;">
+        Se você não reconhece este acesso, troque a senha imediatamente e revise os acessos na área de Administração.
+      </p>
+    </div>
+  `.trim()
+
+  const text = `${params.titulo}\n\n${params.mensagem}\n\nData e hora: ${whenBr}\nAparelho: ${params.aparelho}\nIP: ${params.ip}\n\nGimPsique — https://www.gimpsique.com.br`
+
+  try {
+    await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.resendApiKey.trim()}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: params.emailFrom,
+        to: [params.toEmail],
+        subject: `${params.titulo} — GimPsique`,
+        html,
+        text,
+      }),
+    })
+  } catch (err) {
+    console.error('[GimPsique /api/auth-security] Falha ao enviar alerta admin:', err)
+  }
 }
 
 function escapeHtml(text: string): string {
@@ -517,6 +780,7 @@ interface VerificationCodeRow {
 export interface AuthSecurityExecResult {
   status: number
   payload: Record<string, unknown>
+  setCookies?: string[]
 }
 
 export async function executarAuthSecurityAction(params: {
@@ -1334,6 +1598,677 @@ export async function executarAuthSecurityAction(params: {
       }
     }
 
+    // ------------------------------------------------------------------------
+    // 7. ENCERRAR SESSÃO 2FA (LOGOUT OU INÍCIO DE NOVO LOGIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'encerrar_sessao_2fa') {
+      const cookieVal = parseCookieValue(req, TWO_FACTOR_COOKIE_NAME)
+      if (cookieVal && pool) {
+        await pool
+          .query(`DELETE FROM public.sessoes_2fa_verificadas WHERE session_fingerprint = $1`, [
+            sha256(cookieVal),
+          ])
+          .catch(() => {})
+      }
+      return {
+        status: 200,
+        payload: { ok: true },
+        setCookies: [buildTwoFactorSetCookie(req, '', 0)],
+      }
+    }
+
+    if (!pool || !databaseUrl) {
+      return {
+        status: 503,
+        payload: { error: 'Serviço de banco de dados indisponível no momento.' },
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 6. DESBLOQUEIO DA TRANCA POR INATIVIDADE (VALIDA SENHA SEM PERDER ESTADO)
+    // ------------------------------------------------------------------------
+    if (acao === 'verificar_senha_desbloqueio') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return { status: 401, payload: { error: 'Sessão expirada. Entre novamente na sua conta.' } }
+      }
+      const password = typeof reqData.password === 'string' ? reqData.password : ''
+      if (!password) {
+        return { status: 400, payload: { error: 'Digite a senha da sua conta para desbloquear.' } }
+      }
+
+      const { rows: accRows } = await pool.query<{ password: string | null }>(
+        `SELECT password
+         FROM neon_auth.account
+         WHERE "userId" = $1::uuid AND "providerId" = 'credential'
+         LIMIT 1`,
+        [profile.auth_user_id],
+      )
+      const valid = verifyBetterAuthPassword(password, accRows[0]?.password)
+      if (!valid) {
+        return {
+          status: 401,
+          payload: { error: 'Senha incorreta. Confira com calma e tente novamente.' },
+        }
+      }
+      return { status: 200, payload: { ok: true } }
+    }
+
+    // ------------------------------------------------------------------------
+    // 8. AVALIAR FORÇA DA SENHA DO ADMIN NO LOGIN (SEM GUARDAR SENHA)
+    // ------------------------------------------------------------------------
+    if (acao === 'avaliar_senha_login') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return { status: 401, payload: { error: 'Sessão não autenticada.' } }
+      }
+      const { rows: pRows } = await pool.query<{ role: string; email: string }>(
+        `SELECT role, email FROM public.psicologos WHERE id = $1 LIMIT 1`,
+        [profile.id],
+      )
+      const pRow = pRows[0]
+      const isOwner =
+        pRow?.role === 'super_admin' || pRow?.email?.trim().toLowerCase() === SUPER_ADMIN_EMAIL
+      if (!isOwner) {
+        return { status: 200, payload: { ok: true } }
+      }
+      const password = typeof reqData.password === 'string' ? reqData.password : ''
+      const isStrong = password ? validateStrongAdminPasswordServer(password) === null : false
+      await pool.query(
+        `UPDATE public.psicologos SET senha_forte_admin = $2 WHERE id = $1`,
+        [profile.id, isStrong],
+      )
+      return { status: 200, payload: { ok: true, senha_forte_admin: isStrong } }
+    }
+
+    // ------------------------------------------------------------------------
+    // 9. STATUS 2FA + DETECÇÃO AUTOMÁTICA DE RESET DE EMERGÊNCIA DO DONO
+    // ------------------------------------------------------------------------
+    if (acao === 'status_seguranca_2fa') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return { status: 401, payload: { error: 'Sessão não autenticada.' } }
+      }
+
+      const { rows: psiRows } = await pool.query<{
+        id: string
+        nome: string
+        email: string
+        role: string
+        two_factor_ativo: boolean
+        two_factor_ja_configurado: boolean
+        senha_atualizada_em: string | null
+        senha_forte_admin: boolean | null
+      }>(
+        `SELECT id, nome, email, role,
+                COALESCE(two_factor_ativo, false) AS two_factor_ativo,
+                COALESCE(two_factor_ja_configurado, false) AS two_factor_ja_configurado,
+                senha_atualizada_em,
+                senha_forte_admin
+         FROM public.psicologos
+         WHERE id = $1
+         LIMIT 1`,
+        [profile.id],
+      )
+      const psi = psiRows[0]
+      if (!psi) {
+        return { status: 404, payload: { error: 'Perfil profissional não encontrado.' } }
+      }
+
+      const isOwner =
+        psi.role === 'super_admin' || psi.email.trim().toLowerCase() === SUPER_ADMIN_EMAIL
+
+      const { rows: tfaRows } = await pool.query<{ ativo: boolean }>(
+        `SELECT ativo FROM public.usuario_2fa WHERE psicologo_id = $1 LIMIT 1`,
+        [psi.id],
+      )
+      const hasActive2fa = Boolean(tfaRows[0]?.ativo)
+
+      let resetEmergenciaDetectado = false
+      // Se o dono apagou o registro do 2FA direto no banco (saída de emergência),
+      // detectamos automaticamente, registramos no log, avisamos por e-mail e obrigamos reativar.
+      if (isOwner && psi.two_factor_ja_configurado && !hasActive2fa) {
+        resetEmergenciaDetectado = true
+        if (psi.two_factor_ativo) {
+          await pool.query(
+            `UPDATE public.psicologos SET two_factor_ativo = false WHERE id = $1`,
+            [psi.id],
+          )
+        }
+        await pool.query(`DELETE FROM public.sessoes_2fa_verificadas WHERE psicologo_id = $1`, [
+          psi.id,
+        ])
+
+        const recentReset = await pool.query<{ total: number }>(
+          `SELECT count(*)::int AS total
+           FROM public.admin_login_logs
+           WHERE psicologo_id = $1
+             AND evento = 'reset_emergencia_detectado'
+             AND created_at >= NOW() - INTERVAL '10 minutes'`,
+          [psi.id],
+        )
+        if ((recentReset.rows[0]?.total ?? 0) === 0) {
+          const clientIp = extractClientIp(req)
+          const deviceSummary = summarizeUserAgent(req.headers['user-agent'])
+          await pool.query(
+            `INSERT INTO public.admin_login_logs (psicologo_id, evento, ip, aparelho, detalhes)
+             VALUES ($1, 'reset_emergencia_detectado', $2, $3, $4)`,
+            [
+              psi.id,
+              clientIp,
+              deviceSummary,
+              'Registro 2FA removido diretamente no banco (saída de emergência). Reativação obrigatória solicitada.',
+            ],
+          )
+          await pool
+            .query(
+              `INSERT INTO public.admin_audit_logs
+                 (actor_psicologo_id, actor_email, actor_role, acao, alvo_psicologo_id, alvo_email, detalhes)
+               VALUES ($1, $2, 'super_admin', 'reset_emergencia_2fa', $1, $2, $3::jsonb)`,
+              [
+                psi.id,
+                psi.email,
+                JSON.stringify({ ip: clientIp, aparelho: deviceSummary }),
+              ],
+            )
+            .catch(() => {})
+          await sendAdminSecurityAlertEmail({
+            resendApiKey,
+            emailFrom: resolveEmailFrom(emailFrom),
+            toEmail: psi.email,
+            titulo: 'Alerta: Reset de emergência do 2FA detectado',
+            mensagem:
+              'Detectamos que o registro da verificação em duas etapas (2FA) da sua conta de administrador foi removido no banco de dados. O sistema está exigindo a reativação do 2FA antes de liberar a área administrativa.',
+            ip: clientIp,
+            aparelho: deviceSummary,
+            urgente: true,
+          })
+        }
+      }
+
+      const cookieVal = parseCookieValue(req, TWO_FACTOR_COOKIE_NAME)
+      let sessao2faVerificada = false
+      if (hasActive2fa && cookieVal) {
+        const verRes = await pool.query<{ id: string }>(
+          `SELECT id
+           FROM public.sessoes_2fa_verificadas
+           WHERE psicologo_id = $1
+             AND session_fingerprint = $2
+             AND expires_at > NOW()
+           LIMIT 1`,
+          [psi.id, sha256(cookieVal)],
+        )
+        sessao2faVerificada = verRes.rows.length > 0
+      }
+
+      const recRes = await pool.query<{ total: number }>(
+        `SELECT count(*)::int AS total
+         FROM public.usuario_2fa_codigos_recuperacao
+         WHERE psicologo_id = $1 AND usado_em IS NULL`,
+        [psi.id],
+      )
+
+      // Avalia idade e força da senha para o administrador
+      let senhaFracaOuAntiga = false
+      let senhaAvisoMotivo: string | null = null
+      if (isOwner) {
+        if (psi.senha_forte_admin === false) {
+          senhaFracaOuAntiga = true
+          senhaAvisoMotivo =
+            'Sua senha de administrador não atende ao padrão forte recomendado (mínimo de 12 caracteres com maiúscula, minúscula, número e símbolo).'
+        } else if (!psi.senha_atualizada_em) {
+          senhaFracaOuAntiga = true
+          senhaAvisoMotivo =
+            'Ainda não há registro recente de troca da senha de administrador. Recomendamos definir uma senha forte de 12+ caracteres.'
+        } else {
+          const ageDays = Math.floor(
+            (Date.now() - new Date(psi.senha_atualizada_em).getTime()) / 86_400_000,
+          )
+          if (ageDays >= ADMIN_PASSWORD_MAX_AGE_DAYS) {
+            senhaFracaOuAntiga = true
+            senhaAvisoMotivo = `Sua senha de administrador tem ${ageDays} dias. Recomendamos renovar a senha a cada ${ADMIN_PASSWORD_MAX_AGE_DAYS} dias.`
+          }
+        }
+      }
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          twoFactorAtivo: hasActive2fa,
+          twoFactorObrigatorio: isOwner,
+          precisaConfigurar2fa: isOwner && !hasActive2fa,
+          sessao2faVerificada,
+          resetEmergenciaDetectado,
+          codigosRecuperacaoRestantes: recRes.rows[0]?.total ?? 0,
+          senhaFracaOuAntiga,
+          senhaAvisoMotivo,
+        },
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 10. INICIAR ATIVAÇÃO 2FA (GERA SEGREDO NO SERVIDOR — NUNCA EXIBIDO APÓS ATIVO)
+    // ------------------------------------------------------------------------
+    if (acao === 'iniciar_ativacao_2fa') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return { status: 401, payload: { error: 'Sessão não autenticada.' } }
+      }
+
+      const existing = await pool.query<{ ativo: boolean }>(
+        `SELECT ativo FROM public.usuario_2fa WHERE psicologo_id = $1 LIMIT 1`,
+        [profile.id],
+      )
+      if (existing.rows[0]?.ativo) {
+        return {
+          status: 409,
+          payload: {
+            error:
+              'A verificação em duas etapas já está ativa nesta conta. Por segurança, o segredo não é exibido novamente depois de configurado.',
+          },
+        }
+      }
+
+      const secretBase32 = encodeBase32(randomBytes(20))
+      const encrypted = encryptTotpSecret(secretBase32, databaseUrl.trim())
+      await pool.query(
+        `INSERT INTO public.usuario_2fa (psicologo_id, secret_encrypted, ativo, updated_at)
+         VALUES ($1, $2, false, NOW())
+         ON CONFLICT (psicologo_id)
+         DO UPDATE SET secret_encrypted = EXCLUDED.secret_encrypted, ativo = false, updated_at = NOW()`,
+        [profile.id, encrypted],
+      )
+
+      const label = encodeURIComponent(`GimPsique:${profile.email}`)
+      const otpauthUrl = `otpauth://totp/${label}?secret=${secretBase32}&issuer=GimPsique&algorithm=SHA1&digits=6&period=30`
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          otpauthUrl,
+          manualSecret: secretBase32,
+        },
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 11. CONFIRMAR ATIVAÇÃO 2FA (VALIDA 1º CÓDIGO + GERA CÓDIGOS DE RECUPERAÇÃO)
+    // ------------------------------------------------------------------------
+    if (acao === 'confirmar_ativacao_2fa') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return { status: 401, payload: { error: 'Sessão não autenticada.' } }
+      }
+
+      const codigo = typeof reqData.codigo === 'string' ? reqData.codigo.trim() : ''
+      const { rows: tfaRows } = await pool.query<{ secret_encrypted: string; ativo: boolean }>(
+        `SELECT secret_encrypted, ativo FROM public.usuario_2fa WHERE psicologo_id = $1 LIMIT 1`,
+        [profile.id],
+      )
+      const row = tfaRows[0]
+      if (!row) {
+        return {
+          status: 400,
+          payload: { error: 'Inicie a configuração do aplicativo autenticador primeiro.' },
+        }
+      }
+      if (row.ativo) {
+        return {
+          status: 409,
+          payload: { error: 'A verificação em duas etapas já está ativa.' },
+        }
+      }
+
+      const secret = decryptTotpSecret(row.secret_encrypted, databaseUrl.trim())
+      if (!secret || !verifyTotpCode(secret, codigo)) {
+        return {
+          status: 400,
+          payload: {
+            error:
+              'Código inválido. Confira os 6 dígitos atuais no aplicativo autenticador e tente novamente.',
+          },
+        }
+      }
+
+      const recoveryCodes = generateRecoveryCodes(8)
+      const rawSessionToken = randomBytes(32).toString('hex')
+      const sessionFingerprint = sha256(rawSessionToken)
+      const clientIp = extractClientIp(req)
+      const deviceSummary = summarizeUserAgent(req.headers['user-agent'])
+
+      const { rows: psiRows } = await pool.query<{ role: string; email: string }>(
+        `SELECT role, email FROM public.psicologos WHERE id = $1 LIMIT 1`,
+        [profile.id],
+      )
+      const isOwner =
+        psiRows[0]?.role === 'super_admin' ||
+        psiRows[0]?.email?.trim().toLowerCase() === SUPER_ADMIN_EMAIL
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        await client.query(
+          `UPDATE public.usuario_2fa
+           SET ativo = true, ativado_em = NOW(), updated_at = NOW()
+           WHERE psicologo_id = $1`,
+          [profile.id],
+        )
+        await client.query(
+          `UPDATE public.psicologos
+           SET two_factor_ativo = true, two_factor_ja_configurado = true
+           WHERE id = $1`,
+          [profile.id],
+        )
+        await client.query(
+          `DELETE FROM public.usuario_2fa_codigos_recuperacao WHERE psicologo_id = $1`,
+          [profile.id],
+        )
+        for (const code of recoveryCodes) {
+          await client.query(
+            `INSERT INTO public.usuario_2fa_codigos_recuperacao (psicologo_id, code_hash)
+             VALUES ($1, $2)`,
+            [profile.id, hashRecoveryCode(profile.id, normalizeRecoveryCode(code))],
+          )
+        }
+        await client.query(
+          `INSERT INTO public.sessoes_2fa_verificadas
+             (psicologo_id, session_fingerprint, ip, aparelho, expires_at)
+           VALUES ($1, $2, $3, $4, NOW() + make_interval(hours => $5))`,
+          [profile.id, sessionFingerprint, clientIp, deviceSummary, TWO_FACTOR_SESSION_HOURS],
+        )
+        if (isOwner) {
+          await client.query(
+            `INSERT INTO public.admin_login_logs (psicologo_id, evento, ip, aparelho, detalhes)
+             VALUES ($1, '2fa_ativado', $2, $3, 'Verificação em duas etapas ativada com sucesso.')`,
+            [profile.id, clientIp, deviceSummary],
+          )
+        }
+        await client.query('COMMIT')
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {})
+        throw txErr
+      } finally {
+        client.release()
+      }
+
+      if (isOwner) {
+        await sendAdminSecurityAlertEmail({
+          resendApiKey,
+          emailFrom: resolveEmailFrom(emailFrom),
+          toEmail: profile.email,
+          titulo: 'Verificação em duas etapas ativada no Admin',
+          mensagem:
+            'A verificação em duas etapas (2FA) foi ativada na sua conta de administrador do GimPsique. Guarde seus códigos de recuperação em local seguro.',
+          ip: clientIp,
+          aparelho: deviceSummary,
+        })
+      }
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          recoveryCodes,
+        },
+        setCookies: [
+          buildTwoFactorSetCookie(req, rawSessionToken, TWO_FACTOR_SESSION_HOURS * 3600),
+        ],
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 12. VERIFICAR CÓDIGO 2FA (6 DÍGITOS DO APP OU CÓDIGO DE RECUPERAÇÃO)
+    // ------------------------------------------------------------------------
+    if (acao === 'verificar_codigo_2fa') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return { status: 401, payload: { error: 'Sessão expirada. Faça login novamente.' } }
+      }
+
+      const rawCode = typeof reqData.codigo === 'string' ? reqData.codigo.trim() : ''
+      if (!rawCode) {
+        return {
+          status: 400,
+          payload: { error: 'Digite o código de 6 dígitos ou um código de recuperação.' },
+        }
+      }
+
+      const { rows: tfaRows } = await pool.query<{ secret_encrypted: string; ativo: boolean }>(
+        `SELECT secret_encrypted, ativo FROM public.usuario_2fa WHERE psicologo_id = $1 LIMIT 1`,
+        [profile.id],
+      )
+      const tfa = tfaRows[0]
+      if (!tfa || !tfa.ativo) {
+        return {
+          status: 400,
+          payload: { error: 'A verificação em duas etapas não está ativa nesta conta.' },
+        }
+      }
+
+      const secret = decryptTotpSecret(tfa.secret_encrypted, databaseUrl.trim())
+      let matched = Boolean(secret && verifyTotpCode(secret, rawCode))
+      let usedRecoveryCode = false
+
+      if (!matched) {
+        const normalizedRec = normalizeRecoveryCode(rawCode)
+        if (normalizedRec.length === 8) {
+          const recHash = hashRecoveryCode(profile.id, normalizedRec)
+          const recUpd = await pool.query<{ id: string }>(
+            `UPDATE public.usuario_2fa_codigos_recuperacao
+             SET usado_em = NOW()
+             WHERE psicologo_id = $1 AND code_hash = $2 AND usado_em IS NULL
+             RETURNING id`,
+            [profile.id, recHash],
+          )
+          if (recUpd.rows.length > 0) {
+            matched = true
+            usedRecoveryCode = true
+          }
+        }
+      }
+
+      if (!matched) {
+        return {
+          status: 401,
+          payload: {
+            error:
+              'Código inválido ou expirado. Confira os 6 dígitos do aplicativo autenticador ou use um código de recuperação ainda não utilizado.',
+          },
+        }
+      }
+
+      const rawSessionToken = randomBytes(32).toString('hex')
+      const sessionFingerprint = sha256(rawSessionToken)
+      const clientIp = extractClientIp(req)
+      const deviceSummary = summarizeUserAgent(req.headers['user-agent'])
+
+      await pool.query(
+        `INSERT INTO public.sessoes_2fa_verificadas
+           (psicologo_id, session_fingerprint, ip, aparelho, expires_at)
+         VALUES ($1, $2, $3, $4, NOW() + make_interval(hours => $5))`,
+        [profile.id, sessionFingerprint, clientIp, deviceSummary, TWO_FACTOR_SESSION_HOURS],
+      )
+      void pool
+        .query(`DELETE FROM public.sessoes_2fa_verificadas WHERE expires_at < NOW()`)
+        .catch(() => {})
+
+      const { rows: psiRows } = await pool.query<{ role: string; email: string }>(
+        `SELECT role, email FROM public.psicologos WHERE id = $1 LIMIT 1`,
+        [profile.id],
+      )
+      const isOwner =
+        psiRows[0]?.role === 'super_admin' ||
+        psiRows[0]?.email?.trim().toLowerCase() === SUPER_ADMIN_EMAIL
+
+      if (isOwner) {
+        await pool.query(
+          `INSERT INTO public.admin_login_logs (psicologo_id, evento, ip, aparelho, detalhes)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [
+            profile.id,
+            usedRecoveryCode ? 'login_2fa_recuperacao' : 'login_2fa_ok',
+            clientIp,
+            deviceSummary,
+            usedRecoveryCode
+              ? 'Login de administrador confirmado com código de recuperação de uso único.'
+              : 'Login de administrador confirmado com aplicativo autenticador (2FA).',
+          ],
+        )
+        await sendAdminSecurityAlertEmail({
+          resendApiKey,
+          emailFrom: resolveEmailFrom(emailFrom),
+          toEmail: profile.email,
+          titulo: usedRecoveryCode
+            ? 'Novo login no Admin com código de recuperação'
+            : 'Novo login confirmado na sua conta Admin',
+          mensagem: usedRecoveryCode
+            ? 'Um login na sua conta de administrador foi concluído utilizando um código de recuperação de uso único.'
+            : 'Um novo acesso na sua conta de administrador do GimPsique foi confirmado com verificação em duas etapas.',
+          ip: clientIp,
+          aparelho: deviceSummary,
+          urgente: usedRecoveryCode,
+        })
+      }
+
+      const recRem = await pool.query<{ total: number }>(
+        `SELECT count(*)::int AS total
+         FROM public.usuario_2fa_codigos_recuperacao
+         WHERE psicologo_id = $1 AND usado_em IS NULL`,
+        [profile.id],
+      )
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          usedRecoveryCode,
+          remainingRecoveryCodes: recRem.rows[0]?.total ?? 0,
+        },
+        setCookies: [
+          buildTwoFactorSetCookie(req, rawSessionToken, TWO_FACTOR_SESSION_HOURS * 3600),
+        ],
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 13. DESATIVAR 2FA (SOMENTE PARA PSICÓLOGO COMUM — NUNCA PARA ADMIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'desativar_2fa') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return { status: 401, payload: { error: 'Sessão não autenticada.' } }
+      }
+      const { rows: psiRows } = await pool.query<{ role: string; email: string }>(
+        `SELECT role, email FROM public.psicologos WHERE id = $1 LIMIT 1`,
+        [profile.id],
+      )
+      const isOwner =
+        psiRows[0]?.role === 'super_admin' ||
+        psiRows[0]?.email?.trim().toLowerCase() === SUPER_ADMIN_EMAIL
+      if (isOwner) {
+        return {
+          status: 403,
+          payload: {
+            error:
+              'A verificação em duas etapas é obrigatória na conta de administrador e não pode ser desativada pelo sistema.',
+          },
+        }
+      }
+
+      const password = typeof reqData.password === 'string' ? reqData.password : ''
+      const { rows: accRows } = await pool.query<{ password: string | null }>(
+        `SELECT password
+         FROM neon_auth.account
+         WHERE "userId" = $1::uuid AND "providerId" = 'credential'
+         LIMIT 1`,
+        [profile.auth_user_id],
+      )
+      if (!verifyBetterAuthPassword(password, accRows[0]?.password)) {
+        return { status: 401, payload: { error: 'Senha atual incorreta.' } }
+      }
+
+      await pool.query(`DELETE FROM public.usuario_2fa WHERE psicologo_id = $1`, [profile.id])
+      await pool.query(`DELETE FROM public.usuario_2fa_codigos_recuperacao WHERE psicologo_id = $1`, [
+        profile.id,
+      ])
+      await pool.query(`DELETE FROM public.sessoes_2fa_verificadas WHERE psicologo_id = $1`, [
+        profile.id,
+      ])
+      await pool.query(`UPDATE public.psicologos SET two_factor_ativo = false WHERE id = $1`, [
+        profile.id,
+      ])
+
+      return {
+        status: 200,
+        payload: { ok: true },
+        setCookies: [buildTwoFactorSetCookie(req, '', 0)],
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 14. ALTERAR SENHA AUTENTICADO (COM EXIGÊNCIA DE SENHA FORTE NO ADMIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'alterar_senha_autenticado') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return { status: 401, payload: { error: 'Sessão não autenticada.' } }
+      }
+
+      const currentPassword = typeof reqData.currentPassword === 'string' ? reqData.currentPassword : ''
+      const newPassword = typeof reqData.newPassword === 'string' ? reqData.newPassword : ''
+
+      const { rows: psiRows } = await pool.query<{ role: string; email: string }>(
+        `SELECT role, email FROM public.psicologos WHERE id = $1 LIMIT 1`,
+        [profile.id],
+      )
+      const isOwner =
+        psiRows[0]?.role === 'super_admin' ||
+        psiRows[0]?.email?.trim().toLowerCase() === SUPER_ADMIN_EMAIL
+
+      const { rows: accRows } = await pool.query<{ password: string | null }>(
+        `SELECT password
+         FROM neon_auth.account
+         WHERE "userId" = $1::uuid AND "providerId" = 'credential'
+         LIMIT 1`,
+        [profile.auth_user_id],
+      )
+      if (!verifyBetterAuthPassword(currentPassword, accRows[0]?.password)) {
+        return { status: 401, payload: { error: 'A senha atual informada está incorreta.' } }
+      }
+
+      const passErr = isOwner
+        ? validateStrongAdminPasswordServer(newPassword)
+        : validateStrongPasswordServer(newPassword)
+      if (passErr) {
+        return { status: 400, payload: { error: passErr } }
+      }
+
+      const newHash = hashBetterAuthPassword(newPassword)
+      await pool.query(
+        `UPDATE neon_auth.account
+         SET password = $1, "updatedAt" = NOW()
+         WHERE "userId" = $2::uuid AND "providerId" = 'credential'`,
+        [newHash, profile.auth_user_id],
+      )
+      await pool.query(
+        `UPDATE public.psicologos
+         SET senha_atualizada_em = NOW(),
+             senha_forte_admin = CASE WHEN $2 THEN true ELSE senha_forte_admin END
+         WHERE id = $1`,
+        [profile.id, isOwner],
+      )
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          message: 'Senha atualizada com sucesso!',
+        },
+      }
+    }
+
     return { status: 400, payload: { error: 'Ação de segurança não reconhecida.' } }
   } catch (err) {
     console.error('[GimPsique /api/auth-security] Erro inesperado:', err)
@@ -1419,5 +2354,8 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     resendApiKey: process.env.RESEND_API_KEY,
     emailFrom: process.env.EMAIL_FROM || process.env.LEMBRETE_EMAIL_FROM || process.env.BACKUP_EMAIL_FROM,
   })
+  if (result.setCookies && result.setCookies.length > 0) {
+    res.setHeader('Set-Cookie', result.setCookies)
+  }
   sendJson(res, result.status, result.payload)
 }
