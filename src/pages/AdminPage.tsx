@@ -55,6 +55,8 @@ import {
   atualizarColaborador,
   atualizarLimiteIaPadrao,
   atualizarLimiteIaPsicologo,
+  atualizarLimiteThamiPadrao,
+  atualizarLimiteThamiPsicologo,
   atualizarStatusFeedback,
   confirmarEmailManual,
   criarColaborador,
@@ -76,6 +78,7 @@ import {
   type AdminJogoPedidoRow,
   type AdminPsicologoRow,
   type AdminSeedMktInteresseRow,
+  type AdminThamiUsoMensalRow,
   type AdminVitrineDigitalInteresseRow,
 } from '@/lib/adminApi'
 import { evaluateSubscriptionAccess } from '@/lib/subscriptionAccess'
@@ -133,6 +136,8 @@ const auditActionLabels: Record<string, string> = {
   definir_desconto_proxima_fatura: 'Definiu desconto para próxima fatura',
   atualizar_limite_ia_psicologo: 'Alterou limite mensal de IA da conta',
   atualizar_limite_ia_padrao: 'Alterou limite mensal padrão de IA',
+  atualizar_limite_thami_psicologo: 'Alterou limite diário da Thami da conta',
+  atualizar_limite_thami_padrao: 'Alterou limite diário padrão da Thami',
   atualizar_status_feedback: 'Atualizou status de sugestão/reclamação',
   confirmar_email_manual: 'Confirmou e-mail manualmente',
   publicar_novidades_versao: 'Publicou novidades de versão',
@@ -193,11 +198,17 @@ export function AdminPage() {
   const [cobrancasAssinatura, setCobrancasAssinatura] = useState<AdminCobrancaAssinaturaRow[]>([])
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogRow[]>([])
   const [adminLoginLogs, setAdminLoginLogs] = useState<AdminLoginLog[]>([])
-  const [iaLimitePadrao, setIaLimitePadrao] = useState<number>(30)
-  const [iaLimitePadraoInput, setIaLimitePadraoInput] = useState<string>('30')
+  const [iaLimitePadrao, setIaLimitePadrao] = useState<number>(10)
+  const [iaLimitePadraoInput, setIaLimitePadraoInput] = useState<string>('10')
   const [iaAplicarTodasContas, setIaAplicarTodasContas] = useState(false)
   const [savingIaPadrao, setSavingIaPadrao] = useState(false)
   const [iaHistoricoMensal, setIaHistoricoMensal] = useState<AdminIaUsoMensalRow[]>([])
+  const [thamiLimiteDiarioPadrao, setThamiLimiteDiarioPadrao] = useState<number>(20)
+  const [thamiLimitePadraoInput, setThamiLimitePadraoInput] = useState<string>('20')
+  const [thamiAplicarTodasContas, setThamiAplicarTodasContas] = useState(false)
+  const [savingThamiPadrao, setSavingThamiPadrao] = useState(false)
+  const [thamiHistoricoMensal, setThamiHistoricoMensal] = useState<AdminThamiUsoMensalRow[]>([])
+  const [thamiLimitById, setThamiLimitById] = useState<Record<string, string>>({})
   const [iaMesFilter, setIaMesFilter] = useState<string>('todos')
   const [feedbacksUsuarios, setFeedbacksUsuarios] = useState<AdminFeedbackUsuarioRow[]>([])
   const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<'todas' | StatusFeedbackUsuario>('todas')
@@ -299,10 +310,15 @@ export function AdminPage() {
       setCobrancasAssinatura(data.cobrancasAssinatura ?? [])
       setAuditLogs(data.auditLogs)
       setAdminLoginLogs(data.adminLoginLogs ?? [])
-      const nextDefault = typeof data.iaLimitePadrao === 'number' ? data.iaLimitePadrao : 30
+      const nextDefault = typeof data.iaLimitePadrao === 'number' ? data.iaLimitePadrao : 10
       setIaLimitePadrao(nextDefault)
       setIaLimitePadraoInput(String(nextDefault))
       setIaHistoricoMensal(data.iaHistoricoMensal ?? [])
+      const nextThamiDefault =
+        typeof data.thamiLimiteDiarioPadrao === 'number' ? data.thamiLimiteDiarioPadrao : 20
+      setThamiLimiteDiarioPadrao(nextThamiDefault)
+      setThamiLimitePadraoInput(String(nextThamiDefault))
+      setThamiHistoricoMensal(data.thamiHistoricoMensal ?? [])
       setFeedbacksUsuarios(data.feedbacksUsuarios ?? [])
       setSeedMktInteresses(data.seedMktInteresses ?? [])
       setVitrineDigitalInteresses(data.vitrineDigitalInteresses ?? [])
@@ -523,6 +539,62 @@ export function AdminPage() {
       setError(err instanceof Error ? err.message : 'Erro ao salvar limite padrão global de IA.')
     } finally {
       setSavingIaPadrao(false)
+    }
+  }
+
+  async function handleSalvarLimiteThamiConta(item: AdminPsicologoRow) {
+    const raw = (thamiLimitById[item.id] ?? String(item.thami_limite_diario ?? thamiLimiteDiarioPadrao)).trim()
+    const limite = Number.parseInt(raw, 10)
+    if (!Number.isFinite(limite) || limite < 0 || limite > 500 || String(limite) !== raw) {
+      setError('Informe um limite diário inteiro entre 0 e 500 mensagens.')
+      return
+    }
+    setError(null)
+    setSuccess(null)
+    setBusyId(item.id)
+    try {
+      await atualizarLimiteThamiPsicologo({ targetId: item.id, limite })
+      setSuccess(`Limite diário da Thami de ${item.nome} atualizado para ${limite} mensagens/dia.`)
+      setThamiLimitById((prev) => {
+        const next = { ...prev }
+        delete next[item.id]
+        return next
+      })
+      await loadPainel()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao atualizar limite diário da Thami.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleSalvarLimiteThamiPadrao(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const raw = thamiLimitePadraoInput.trim()
+    const limite = Number.parseInt(raw, 10)
+    if (!Number.isFinite(limite) || limite < 0 || limite > 500 || String(limite) !== raw) {
+      setError('Informe um limite diário padrão inteiro entre 0 e 500 mensagens.')
+      return
+    }
+    setError(null)
+    setSuccess(null)
+    setSavingThamiPadrao(true)
+    try {
+      const res = await atualizarLimiteThamiPadrao({
+        limite,
+        aplicar_em_todas_contas: thamiAplicarTodasContas,
+      })
+      setSuccess(
+        thamiAplicarTodasContas
+          ? `Limite diário da Thami alterado para ${res.thami_limite_diario_padrao}/dia e aplicado a ${res.contas_atualizadas} conta(s).`
+          : `Limite diário padrão da Thami alterado para ${res.thami_limite_diario_padrao}/dia.`,
+      )
+      setThamiAplicarTodasContas(false)
+      await loadPainel()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao salvar limite diário padrão da Thami.')
+    } finally {
+      setSavingThamiPadrao(false)
     }
   }
 
@@ -1672,17 +1744,49 @@ export function AdminPage() {
                               className="h-8 w-20 text-xs"
                               disabled={isBusy}
                             />
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={isBusy}
-                              onClick={() => void handleSalvarLimiteIaConta(item)}
-                              className="h-8 px-3 text-xs border-blue-200 text-blue-800 hover:bg-blue-50"
-                            >
-                              <Sparkles className="h-3 w-3" />
-                              Salvar limite IA
-                            </Button>
-                          </div>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={isBusy}
+                                onClick={() => void handleSalvarLimiteIaConta(item)}
+                                className="h-8 px-3 text-xs border-blue-200 text-blue-800 hover:bg-blue-50"
+                              >
+                                <Sparkles className="h-3 w-3" />
+                                Salvar limite IA
+                              </Button>
+
+                              <span className="ml-2 text-xs font-semibold text-slate-700">
+                                Thami/dia:
+                              </span>
+                              <Input
+                                type="number"
+                                min={0}
+                                max={500}
+                                step="1"
+                                value={
+                                  thamiLimitById[item.id] ??
+                                  String(item.thami_limite_diario ?? thamiLimiteDiarioPadrao)
+                                }
+                                onChange={(e) =>
+                                  setThamiLimitById((prev) => ({
+                                    ...prev,
+                                    [item.id]: e.target.value,
+                                  }))
+                                }
+                                aria-label={`Limite diário da Thami para ${item.nome}`}
+                                className="h-8 w-20 text-xs"
+                                disabled={isBusy}
+                              />
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={isBusy}
+                                onClick={() => void handleSalvarLimiteThamiConta(item)}
+                                className="h-8 px-3 text-xs border-blue-200 text-blue-800 hover:bg-blue-50"
+                              >
+                                Salvar Thami
+                              </Button>
+                            </div>
                         </div>
                       )}
                       </div>
@@ -1730,9 +1834,146 @@ export function AdminPage() {
                 (row) => `${row.ano}-${String(row.mes).padStart(2, '0')}` === iaMesFilter,
               )
 
+        const totalThamiMesAtual = psicologos.reduce(
+          (acc, p) => acc + Number(p.thami_uso_mes_atual ?? 0),
+          0,
+        )
+        const totalThamiHistorico = thamiHistoricoMensal.reduce(
+          (acc, row) => acc + Number(row.mensagens_usadas ?? 0),
+          0,
+        )
+
         return (
           <div className="space-y-6">
-            {/* Configuração global do limite padrão */}
+            {/* Limite diário global da Thami (suporte e ações) */}
+            <Card>
+              <CardHeader className="border-b border-slate-100 pb-4">
+                <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+                  <MessageSquarePlus className="h-5 w-5 text-blue-700" />
+                  Limite Diário da Thami (Suporte & Ações)
+                </CardTitle>
+                <CardDescription>
+                  Ajuste quantas mensagens por dia cada psicólogo pode enviar para a Thami (zera
+                  todo dia automaticamente). Você também pode personalizar por conta na aba
+                  Psicólogos.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-5 space-y-5">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="rounded-2xl border border-blue-100 bg-blue-50/40 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">
+                      Limite diário padrão
+                    </p>
+                    <p className="mt-1 font-display text-2xl font-bold text-blue-950">
+                      {thamiLimiteDiarioPadrao}{' '}
+                      <span className="text-sm font-medium text-blue-700">msgs/dia</span>
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Thami neste mês
+                    </p>
+                    <p className="mt-1 font-display text-2xl font-bold text-slate-900">
+                      {totalThamiMesAtual}{' '}
+                      <span className="text-sm font-medium text-slate-500">mensagens</span>
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      Total acumulado Thami
+                    </p>
+                    <p className="mt-1 font-display text-2xl font-bold text-emerald-700">
+                      {totalThamiHistorico}{' '}
+                      <span className="text-sm font-medium text-slate-500">mensagens</span>
+                    </p>
+                  </div>
+                </div>
+
+                <form
+                  onSubmit={(e) => void handleSalvarLimiteThamiPadrao(e)}
+                  className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-3"
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <div className="w-full sm:w-56">
+                      <Label htmlFor="admin-thami-limite-padrao">
+                        Limite padrão da Thami (msgs/dia)
+                      </Label>
+                      <Input
+                        id="admin-thami-limite-padrao"
+                        type="number"
+                        min={0}
+                        max={500}
+                        step="1"
+                        value={thamiLimitePadraoInput}
+                        onChange={(e) => setThamiLimitePadraoInput(e.target.value)}
+                        disabled={savingThamiPadrao}
+                      />
+                    </div>
+                    <Button type="submit" disabled={savingThamiPadrao}>
+                      {savingThamiPadrao ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Check className="h-4 w-4" />
+                      )}
+                      Salvar limite Thami
+                    </Button>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={thamiAplicarTodasContas}
+                      onChange={(e) => setThamiAplicarTodasContas(e.target.checked)}
+                      disabled={savingThamiPadrao}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                    />
+                    <span>
+                      Aplicar este limite diário da Thami a todas as contas de psicólogos
+                    </span>
+                  </label>
+                </form>
+
+                {/* Contador consolidado do mês: Thami + Documentos por psicólogo */}
+                <div className="overflow-x-auto rounded-2xl border border-slate-200/80">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Psicólogo</th>
+                        <th className="px-4 py-3">Thami hoje</th>
+                        <th className="px-4 py-3">Thami no mês</th>
+                        <th className="px-4 py-3">Documentos IA no mês</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      {psicologos.map((p) => {
+                        const thamiLim = p.thami_limite_diario ?? thamiLimiteDiarioPadrao
+                        const docLim = p.ia_limite_mensal ?? iaLimitePadrao
+                        return (
+                          <tr key={p.id} className="hover:bg-blue-50/30">
+                            <td className="px-4 py-3">
+                              <p className="font-semibold text-slate-900">{p.nome}</p>
+                              <p className="text-[11px] text-slate-500">{p.email}</p>
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap text-slate-700">
+                              <strong>{p.thami_uso_hoje ?? 0}</strong> / {thamiLim} dia
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <Badge tone={(p.thami_uso_mes_atual ?? 0) > 0 ? 'blue' : 'slate'}>
+                                {p.thami_uso_mes_atual ?? 0} msgs
+                              </Badge>
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap text-slate-700">
+                              <strong>{p.ia_uso_mes_atual ?? 0}</strong> / {docLim} mês
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Configuração global do limite padrão de documentos com IA */}
             <Card>
               <CardHeader className="border-b border-slate-100 pb-4">
                 <CardTitle className="flex items-center gap-2 text-base sm:text-lg">

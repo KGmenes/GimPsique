@@ -1353,3 +1353,80 @@ CREATE TABLE IF NOT EXISTS public.admin_login_logs (
 CREATE INDEX IF NOT EXISTS idx_admin_login_logs_created
   ON public.admin_login_logs (created_at DESC);
 REVOKE ALL ON public.admin_login_logs FROM PUBLIC, authenticated;
+
+
+-- ============================================================================
+-- 23. PROMPT 27 — THAMI (MANUAL ÚNICO, LIMITE DIÁRIO, USO MENSAL E AÇÕES)
+-- ============================================================================
+ALTER TABLE public.psicologos
+  ADD COLUMN IF NOT EXISTS thami_limite_diario INTEGER;
+
+ALTER TABLE public.psicologos
+  ALTER COLUMN ia_limite_mensal SET DEFAULT 10;
+
+INSERT INTO public.configuracoes_sistema (chave, valor_texto, updated_at)
+VALUES ('ia_limite_mensal_padrao', '10', NOW())
+ON CONFLICT (chave) DO UPDATE SET valor_texto = '10', updated_at = NOW();
+
+INSERT INTO public.configuracoes_sistema (chave, valor_texto, updated_at)
+VALUES ('thami_limite_diario_padrao', '20', NOW())
+ON CONFLICT (chave) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS public.thami_uso_diario (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id UUID NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  data_ref DATE NOT NULL,
+  mensagens_usadas INTEGER NOT NULL DEFAULT 0,
+  ultima_mensagem_em TIMESTAMPTZ,
+  UNIQUE (psicologo_id, data_ref)
+);
+
+ALTER TABLE public.thami_uso_diario ENABLE ROW LEVEL SECURITY;
+REVOKE INSERT, UPDATE, DELETE ON public.thami_uso_diario FROM PUBLIC, authenticated;
+
+CREATE TABLE IF NOT EXISTS public.thami_uso_mensal (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id UUID NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  ano INTEGER NOT NULL,
+  mes INTEGER NOT NULL,
+  mensagens_usadas INTEGER NOT NULL DEFAULT 0,
+  ultima_mensagem_em TIMESTAMPTZ,
+  UNIQUE (psicologo_id, ano, mes)
+);
+
+ALTER TABLE public.thami_uso_mensal ENABLE ROW LEVEL SECURITY;
+REVOKE INSERT, UPDATE, DELETE ON public.thami_uso_mensal FROM PUBLIC, authenticated;
+
+CREATE TABLE IF NOT EXISTS public.thami_acoes_log (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id UUID NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  tipo_acao TEXT NOT NULL,
+  entidade_id UUID,
+  resumo TEXT NOT NULL,
+  detalhes JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_thami_acoes_log_psicologo
+  ON public.thami_acoes_log (psicologo_id, created_at DESC);
+
+ALTER TABLE public.thami_acoes_log ENABLE ROW LEVEL SECURITY;
+REVOKE INSERT, UPDATE, DELETE ON public.thami_acoes_log FROM PUBLIC, authenticated;
+
+CREATE TABLE IF NOT EXISTS public.thami_acoes_pendentes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id UUID NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  tipo_acao TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  resumo_confirmacao TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente','confirmada','cancelada','expirada')),
+  expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '15 minutes'),
+  executada_em TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_thami_acoes_pendentes_psicologo
+  ON public.thami_acoes_pendentes (psicologo_id, status, expires_at DESC);
+
+ALTER TABLE public.thami_acoes_pendentes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.thami_acoes_pendentes FROM PUBLIC, authenticated;

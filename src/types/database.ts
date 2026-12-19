@@ -115,6 +115,7 @@ export interface Psicologo {
   senha_atualizada_em?: string | null
   senha_forte_admin?: boolean | null
   ia_limite_mensal?: number | null
+  thami_limite_diario?: number | null
   // Parte 1 — Personalização visual
   logo_url?: string | null
   logo_formato?: LogoFormato | null

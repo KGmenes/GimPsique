@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
+  Check,
+  History,
   Loader2,
   RotateCcw,
   SendHorizontal,
@@ -8,75 +10,42 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
+import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
-import { enviarMensagemThami, type ThamiMessage } from '@/lib/suporteThami'
-import { cn } from '@/lib/utils'
+import {
+  buildKevinWhatsAppUrl,
+  getThamiContextualSuggestions,
+  getThamiWelcomeMessage,
+  THAMI_MANUAL_DATE,
+  THAMI_MANUAL_VERSION,
+} from '@/data/thamiManual'
+import {
+  cancelarAcaoThami,
+  confirmarAcaoThami,
+  consultarStatusThami,
+  enviarMensagemThami,
+  type ThamiActionLink,
+  type ThamiActionLog,
+  type ThamiMessage,
+  type ThamiPendingAction,
+  type ThamiUsoDiario,
+} from '@/lib/suporteThami'
+import { cn, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
 
-const STORAGE_KEY = 'gimpsique:thami-chat-v1'
+const STORAGE_KEY = 'gimpsique:thami-chat-v2'
 const THAMI_AVATAR_URL = '/brand/thami-avatar.png'
 
 interface ThamiSupportChatProps {
   pageTitle: string
 }
 
-function getContextualSuggestions(pathname: string): string[] {
-  if (pathname.startsWith('/agenda')) {
-    return [
-      'Como agendar sessões recorrentes?',
-      'Como adicionar link de teleconsulta?',
-      'O que significam os status das sessões?',
-    ]
-  }
-  if (pathname.startsWith('/pacientes/novo')) {
-    return [
-      'Quais campos são mais importantes na anamnese?',
-      'Para que serve o Nível de Risco?',
-      'Como funciona o Modo Privacidade?',
-    ]
-  }
-  if (pathname.startsWith('/pacientes/')) {
-    return [
-      'Como gerar um Plano Terapêutico com IA?',
-      'Qual a diferença entre Evolução CFP e Anotações Privadas?',
-      'Como emitir Declaração ou Recibo em PDF?',
-    ]
-  }
-  if (pathname.startsWith('/pacientes')) {
-    return [
-      'Como cadastrar um novo paciente?',
-      'Como filtrar pacientes por status?',
-      'Como funciona o Modo Privacidade?',
-    ]
-  }
-  if (pathname.startsWith('/financeiro')) {
-    return [
-      'Como lançar despesas do consultório?',
-      'Como emitir recibo de pagamento em PDF?',
-      'Como marcar uma sessão como paga?',
-    ]
-  }
-  if (pathname.startsWith('/configuracoes')) {
-    return [
-      'Onde meu CRP e assinatura aparecem?',
-      'A abordagem escolhida influencia a IA?',
-      'Como definir o valor padrão da sessão?',
-    ]
-  }
-  return [
-    'Por onde devo começar no GimPsique?',
-    'Como ativar o Modo Privacidade?',
-    'Como funciona o Assistente Clínico com IA?',
-  ]
-}
-
 function createWelcomeMessage(firstName: string | null): ThamiMessage {
-  const saudacao = firstName ? `Olá, ${firstName}!` : 'Olá!'
   return {
     id: 'thami-welcome',
     role: 'assistant',
     timestamp: new Date().toISOString(),
-    text: `${saudacao} Eu sou a **Thami**, sua assistente de suporte aqui no **GimPsique**.\n\nSe ficar com qualquer dúvida sobre agenda, prontuário CFP, PDFs, financeiro ou Assistente IA, pode falar comigo — vou te guiar com calma passo a passo!`,
+    text: getThamiWelcomeMessage(firstName),
   }
 }
 
@@ -117,6 +86,16 @@ function FormattedMessageText({ text, isUser }: { text: string; isUser: boolean 
         if (!line) return <div key={idx} className="h-1" />
         if (/^-{3,}$/.test(line)) {
           return <hr key={idx} className="my-1.5 border-slate-200/80" />
+        }
+        if (line.startsWith('> ')) {
+          return (
+            <blockquote
+              key={idx}
+              className="rounded-lg border-l-2 border-emerald-400 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] text-slate-800 whitespace-pre-wrap"
+            >
+              {renderInlineFormatting(line.slice(2))}
+            </blockquote>
+          )
         }
         if (line.startsWith('### ') || line.startsWith('## ')) {
           const titleText = line.replace(/^#{2,3}\s+/, '')
@@ -187,10 +166,16 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
   }, [psicologo?.nome, user?.name])
 
   const [isOpen, setIsOpen] = useState(false)
+  const [showLogPanel, setShowLogPanel] = useState(false)
   const [avatarZoomOpen, setAvatarZoomOpen] = useState(false)
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [actionBusy, setActionBusy] = useState(false)
+  const [usoDiario, setUsoDiario] = useState<ThamiUsoDiario | null>(null)
+  const [pendingAction, setPendingAction] = useState<ThamiPendingAction | null>(null)
+  const [recentActions, setRecentActions] = useState<ThamiActionLog[]>([])
+  const [manualVersion, setManualVersion] = useState<string>(THAMI_MANUAL_VERSION)
+  const [manualDate, setManualDate] = useState<string>(THAMI_MANUAL_DATE)
   const [messages, setMessages] = useState<ThamiMessage[]>(() => {
     try {
       const saved = window.sessionStorage.getItem(STORAGE_KEY)
@@ -209,7 +194,6 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
   const scrollEndRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
 
-  // Atualiza saudação inicial se o perfil carregar depois do mount e o usuário ainda não enviou nada
   useEffect(() => {
     if (!firstName) return
     setMessages((prev) => {
@@ -229,6 +213,26 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
   }, [messages])
 
   useEffect(() => {
+    if (!isOpen) return
+    let active = true
+    void consultarStatusThami()
+      .then((res) => {
+        if (!active || !res.ok) return
+        if (res.usoDiario) setUsoDiario(res.usoDiario)
+        setPendingAction(res.pendingAction ?? null)
+        if (res.recentActions) setRecentActions(res.recentActions)
+        if (res.manualVersion) setManualVersion(res.manualVersion)
+        if (res.manualDate) setManualDate(res.manualDate)
+      })
+      .catch(() => {
+        // não bloqueia abertura do chat
+      })
+    return () => {
+      active = false
+    }
+  }, [isOpen])
+
+  useEffect(() => {
     if (!avatarZoomOpen) return
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') setAvatarZoomOpen(false)
@@ -238,24 +242,24 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
   }, [avatarZoomOpen])
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen || showLogPanel) return
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' })
     const timer = window.setTimeout(() => {
       inputRef.current?.focus()
     }, 80)
     return () => window.clearTimeout(timer)
-  }, [isOpen, messages, sending])
+  }, [isOpen, messages, sending, pendingAction, showLogPanel])
 
   const suggestions = useMemo(
-    () => getContextualSuggestions(location.pathname),
+    () => getThamiContextualSuggestions(location.pathname),
     [location.pathname],
   )
 
   async function sendQuestion(rawText: string) {
     const text = rawText.trim()
-    if (!text || sending) return
+    if (!text || sending || actionBusy) return
 
-    setError(null)
+    setShowLogPanel(false)
     const userMessage: ThamiMessage = {
       id: `user-${Date.now()}`,
       role: 'user',
@@ -264,7 +268,7 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
     }
 
     const historyForApi = messages
-      .filter((m) => m.id !== 'thami-welcome')
+      .filter((m) => m.id !== 'thami-welcome' && !m.isOfflineError)
       .map(({ role, text: msgText }) => ({ role, text: msgText }))
 
     setMessages((prev) => [...prev, userMessage])
@@ -272,7 +276,7 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
     setSending(true)
 
     try {
-      const reply = await enviarMensagemThami({
+      const res = await enviarMensagemThami({
         mensagem: text,
         historico: historyForApi,
         contextoTela: {
@@ -285,21 +289,117 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
         },
       })
 
-      const assistantMessage: ThamiMessage = {
-        id: `thami-${Date.now()}`,
-        role: 'assistant',
-        text: reply,
-        timestamp: new Date().toISOString(),
+      if (res.usoDiario) setUsoDiario(res.usoDiario)
+      if (res.recentActions) setRecentActions(res.recentActions)
+      if (res.manualVersion) setManualVersion(res.manualVersion)
+      if (res.manualDate) setManualDate(res.manualDate)
+      if ('pendingAction' in res) setPendingAction(res.pendingAction ?? null)
+
+      if (!res.ok) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `thami-err-${Date.now()}`,
+            role: 'assistant',
+            text:
+              res.error ||
+              'Estou fora do ar um pouquinho agora. Tente novamente em instantes ou chame o Kevin no WhatsApp.',
+            timestamp: new Date().toISOString(),
+            isOfflineError: true,
+            whatsappSupportUrl: res.whatsappUrl || buildKevinWhatsAppUrl(),
+          },
+        ])
+        return
       }
-      setMessages((prev) => [...prev, assistantMessage])
+
+      if (res.reply) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `thami-${Date.now()}`,
+            role: 'assistant',
+            text: res.reply!,
+            timestamp: new Date().toISOString(),
+            links: res.links,
+          },
+        ])
+      }
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Ops! Não consegui responder agora. Tente novamente em instantes.',
-      )
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `thami-err-${Date.now()}`,
+          role: 'assistant',
+          text:
+            err instanceof Error
+              ? err.message
+              : 'Estou fora do ar um pouquinho agora. Tente novamente em instantes ou chame o Kevin no WhatsApp.',
+          timestamp: new Date().toISOString(),
+          isOfflineError: true,
+          whatsappSupportUrl: buildKevinWhatsAppUrl(),
+        },
+      ])
     } finally {
       setSending(false)
+    }
+  }
+
+  async function handleConfirmPending() {
+    if (!pendingAction || actionBusy) return
+    setActionBusy(true)
+    try {
+      const res = await confirmarAcaoThami(pendingAction.id)
+      if (res.usoDiario) setUsoDiario(res.usoDiario)
+      if (res.recentActions) setRecentActions(res.recentActions)
+      setPendingAction(null)
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `thami-act-${Date.now()}`,
+          role: 'assistant',
+          text: res.reply || (res.ok ? 'Ação confirmada!' : 'Não consegui concluir essa ação.'),
+          timestamp: new Date().toISOString(),
+          isOfflineError: !res.ok,
+        },
+      ])
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `thami-act-err-${Date.now()}`,
+          role: 'assistant',
+          text:
+            err instanceof Error
+              ? err.message
+              : 'Não consegui concluir essa ação agora. Nada foi alterado.',
+          timestamp: new Date().toISOString(),
+          isOfflineError: true,
+        },
+      ])
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  async function handleCancelPending() {
+    if (!pendingAction || actionBusy) return
+    setActionBusy(true)
+    try {
+      const res = await cancelarAcaoThami(pendingAction.id)
+      if (res.usoDiario) setUsoDiario(res.usoDiario)
+      if (res.recentActions) setRecentActions(res.recentActions)
+      setPendingAction(null)
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `thami-cancel-${Date.now()}`,
+          role: 'assistant',
+          text: res.reply || 'Cancelei essa ação e nada foi gravado.',
+          timestamp: new Date().toISOString(),
+        },
+      ])
+    } finally {
+      setActionBusy(false)
     }
   }
 
@@ -316,7 +416,7 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
   }
 
   function handleResetConversation() {
-    setError(null)
+    setShowLogPanel(false)
     const fresh = [createWelcomeMessage(firstName)]
     setMessages(fresh)
     try {
@@ -326,17 +426,18 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
     }
   }
 
+  const limitReached = Boolean(usoDiario && usoDiario.limite > 0 && usoDiario.usadas >= usoDiario.limite)
+
   return (
     <>
       <div className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-3 sm:bottom-4 sm:right-5 z-30 flex flex-col items-end">
-        {/* Janela do Chat da Thami */}
         {isOpen && (
           <section
             aria-label="Chat de suporte com a Thami"
-            className="mb-2.5 flex h-[min(540px,calc(100dvh-6rem))] w-[min(390px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-3xl border border-blue-200/80 bg-white shadow-2xl shadow-blue-950/20"
+            className="mb-2.5 flex h-[min(560px,calc(100dvh-6rem))] w-[min(400px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-3xl border border-blue-200/80 bg-white shadow-2xl shadow-blue-950/20"
           >
             {/* Cabeçalho */}
-            <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-blue-950 via-blue-800 to-blue-700 px-4 py-3.5 text-white">
+            <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-blue-950 via-blue-800 to-blue-700 px-4 py-3 text-white">
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
@@ -351,156 +452,293 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
                     title="Online"
                   />
                 </button>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <h2 className="font-display text-sm font-bold leading-tight">Thami</h2>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold text-blue-50">
-                    <Sparkles className="h-2.5 w-2.5" />
-                    Suporte IA
-                  </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="font-display text-sm font-bold leading-tight">Thami</h2>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold text-blue-50">
+                      <Sparkles className="h-2.5 w-2.5" />
+                      Suporte
+                    </span>
+                  </div>
+                  <p className="truncate text-[10.5px] text-blue-100/90">
+                    Manual v{manualVersion} • {manualDate}
+                  </p>
                 </div>
-                <p className="truncate text-[11px] text-blue-100/90">
-                  Guia do GimPsique • Sempre por aqui
-                </p>
               </div>
-            </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={handleResetConversation}
-                title="Iniciar nova conversa"
-                aria-label="Iniciar nova conversa"
-                className="rounded-xl p-1.5 text-blue-100 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
-              >
-                <RotateCcw className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsOpen(false)}
-                title="Minimizar chat"
-                aria-label="Minimizar chat"
-                className="rounded-xl p-1.5 text-blue-100 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
-              >
-                <X className="h-4.5 w-4.5" />
-              </button>
-            </div>
-          </div>
-
-          {/* Lembrete gentil se CRP não estiver preenchido */}
-          {psicologo && !psicologo.crp?.trim() && (
-            <div className="flex items-center justify-between gap-2 border-b border-blue-100 bg-blue-50/80 px-4 py-2 text-[11px] text-blue-900">
-              <span>
-                <strong>Lembrete da Thami:</strong> cadastre seu CRP para sair nos PDFs.
-              </span>
-              <Link
-                to="/configuracoes"
-                onClick={() => setIsOpen(false)}
-                className="shrink-0 font-semibold text-blue-700 underline hover:text-blue-900"
-              >
-                Configurar
-              </Link>
-            </div>
-          )}
-
-          {/* Lista de mensagens */}
-          <div className="flex-1 overflow-y-auto bg-slate-50/70 px-4 py-4 space-y-3.5">
-            {messages.map((msg) => {
-              const isUser = msg.role === 'user'
-              return (
-                <div
-                  key={msg.id}
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowLogPanel((prev) => !prev)}
+                  title="Ver registro de ações da Thami"
+                  aria-label="Ver registro de ações da Thami"
                   className={cn(
-                    'flex items-end gap-2',
-                    isUser ? 'justify-end' : 'justify-start',
+                    'rounded-xl p-1.5 transition-colors cursor-pointer',
+                    showLogPanel
+                      ? 'bg-white/25 text-white'
+                      : 'text-blue-100 hover:bg-white/15 hover:text-white',
                   )}
                 >
-                  {!isUser && <ThamiAvatar size="sm" className="mb-0.5 ring-blue-100" />}
-                  <div
-                    className={cn(
-                      'max-w-[82%] rounded-2xl px-3.5 py-2.5 text-xs shadow-2xs',
-                      isUser
-                        ? 'rounded-br-md bg-blue-700 text-white'
-                        : 'rounded-bl-md border border-slate-200/80 bg-white text-slate-700',
-                    )}
-                  >
-                    <FormattedMessageText text={msg.text} isUser={isUser} />
-                  </div>
-                </div>
-              )
-            })}
-
-            {sending && (
-              <div className="flex items-end gap-2">
-                <ThamiAvatar size="sm" className="mb-0.5 ring-blue-100" />
-                <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-md border border-slate-200/80 bg-white px-3.5 py-2.5 text-xs text-slate-500">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
-                  <span>Thami está escrevendo...</span>
-                </div>
+                  <History className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetConversation}
+                  title="Iniciar nova conversa"
+                  aria-label="Iniciar nova conversa"
+                  className="rounded-xl p-1.5 text-blue-100 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsOpen(false)}
+                  title="Minimizar chat"
+                  aria-label="Minimizar chat"
+                  className="rounded-xl p-1.5 text-blue-100 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
+                >
+                  <X className="h-4.5 w-4.5" />
+                </button>
               </div>
-            )}
-
-            {error && (
-              <div className="rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
-                {error}
-              </div>
-            )}
-
-            {/* Sugestões contextuais da tela atual */}
-            {!sending && messages.length <= 3 && (
-              <div className="pt-1 space-y-1.5">
-                <p className="text-[11px] font-semibold text-slate-400">
-                  Dúvidas rápidas sobre {pageTitle}:
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {suggestions.map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      type="button"
-                      onClick={() => void sendQuestion(suggestion)}
-                      className="rounded-full border border-blue-200/90 bg-white px-3 py-1.5 text-left text-[11px] font-medium text-blue-800 transition-colors hover:border-blue-400 hover:bg-blue-50 cursor-pointer"
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div ref={scrollEndRef} />
-          </div>
-
-          {/* Rodapé de entrada */}
-          <form onSubmit={handleSubmit} className="border-t border-slate-200/80 bg-white p-3">
-            <div className="flex items-end gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 px-3 py-2 focus-within:border-blue-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-100 transition-all">
-              <textarea
-                ref={inputRef}
-                rows={1}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                disabled={sending}
-                placeholder="Pergunte qualquer coisa para a Thami..."
-                className="max-h-24 flex-1 resize-none bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={sending || !input.trim()}
-                aria-label="Enviar mensagem para a Thami"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-700 text-white transition-all hover:bg-blue-800 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <SendHorizontal className="h-4 w-4" />
-              </button>
             </div>
-            <p className="mt-1.5 flex items-center gap-1 px-1 text-[10px] text-slate-400">
-              <ShieldCheck className="h-3 w-3 shrink-0 text-blue-500" />
-              <span>Não informe CPF, nome completo ou dados sensíveis de pacientes no suporte.</span>
-            </p>
-          </form>
-        </section>
-      )}
 
-        {/* Botão flutuante compacto no canto inferior direito — foto amplia ao tocar sem atrapalhar o chat */}
+            {/* Barra de uso diário + aviso gentil perto do limite */}
+            {usoDiario && (
+              <div
+                className={cn(
+                  'flex items-center justify-between gap-2 border-b px-4 py-1.5 text-[11px]',
+                  limitReached
+                    ? 'border-rose-200 bg-rose-50 text-rose-800'
+                    : usoDiario.avisoPertoDoLimite
+                      ? 'border-amber-200 bg-amber-50 text-amber-900'
+                      : 'border-slate-100 bg-slate-50/90 text-slate-600',
+                )}
+              >
+                <span>
+                  {limitReached
+                    ? `Limite de hoje atingido (${usoDiario.usadas}/${usoDiario.limite}). Zera amanhã!`
+                    : usoDiario.avisoPertoDoLimite
+                      ? `Perto do limite de hoje: restam ${usoDiario.restantes} de ${usoDiario.limite} mensagens.`
+                      : `Uso de hoje: ${usoDiario.usadas} de ${usoDiario.limite} mensagens`}
+                </span>
+                {usoDiario.restantes <= 3 && (
+                  <a
+                    href={buildKevinWhatsAppUrl()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="shrink-0 font-semibold text-emerald-700 hover:underline"
+                  >
+                    Suporte
+                  </a>
+                )}
+              </div>
+            )}
+
+            {showLogPanel ? (
+              <div className="flex-1 overflow-y-auto bg-slate-50/70 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="font-display text-xs font-bold text-slate-900">
+                    Registro de ações da Thami
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowLogPanel(false)}
+                    className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
+                  >
+                    Voltar ao chat
+                  </button>
+                </div>
+                {recentActions.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-4 text-center text-xs text-slate-500">
+                    Nenhuma gravação feita pela Thami ainda. Tudo que você confirmar aqui aparece
+                    com data e hora.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {recentActions.map((item) => (
+                      <div
+                        key={item.id}
+                        className="rounded-xl border border-slate-200 bg-white p-3 text-xs space-y-0.5"
+                      >
+                        <p className="text-slate-800 leading-snug">{item.resumo}</p>
+                        <p className="text-[10.5px] text-slate-500">
+                          {formatShortDatePtBr(item.createdAt)} às {formatTimePtBr(item.createdAt)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto bg-slate-50/70 px-4 py-4 space-y-3.5">
+                {messages.map((msg) => {
+                  const isUser = msg.role === 'user'
+                  return (
+                    <div
+                      key={msg.id}
+                      className={cn(
+                        'flex items-end gap-2',
+                        isUser ? 'justify-end' : 'justify-start',
+                      )}
+                    >
+                      {!isUser && <ThamiAvatar size="sm" className="mb-0.5 ring-blue-100" />}
+                      <div
+                        className={cn(
+                          'max-w-[84%] rounded-2xl px-3.5 py-2.5 text-xs shadow-2xs space-y-2',
+                          isUser
+                            ? 'rounded-br-md bg-blue-700 text-white'
+                            : msg.isOfflineError
+                              ? 'rounded-bl-md border border-amber-200 bg-amber-50 text-amber-950'
+                              : 'rounded-bl-md border border-slate-200/80 bg-white text-slate-700',
+                        )}
+                      >
+                        <FormattedMessageText text={msg.text} isUser={isUser} />
+
+                        {msg.links && msg.links.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {msg.links.map((lk: ThamiActionLink) =>
+                              lk.kind === 'whatsapp' ? (
+                                <a
+                                  key={lk.href}
+                                  href={lk.href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#1ebe5d] transition-colors"
+                                >
+                                  <WhatsAppLogo className="h-3.5 w-3.5 text-white" />
+                                  <span>{lk.label}</span>
+                                </a>
+                              ) : (
+                                <Link
+                                  key={lk.href}
+                                  to={lk.href}
+                                  onClick={() => setIsOpen(false)}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-100 transition-colors"
+                                >
+                                  {lk.label}
+                                </Link>
+                              ),
+                            )}
+                          </div>
+                        )}
+
+                        {msg.isOfflineError && msg.whatsappSupportUrl && (
+                          <a
+                            href={msg.whatsappSupportUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#1ebe5d] transition-colors"
+                          >
+                            <WhatsAppLogo className="h-3.5 w-3.5 text-white" />
+                            <span>Chamar Kevin no WhatsApp</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+
+                {/* Card de confirmação obrigatória antes de gravar qualquer ação */}
+                {pendingAction && (
+                  <div className="rounded-2xl border border-blue-300 bg-blue-50/90 p-3.5 space-y-2.5 text-xs">
+                    <p className="font-bold text-blue-950">Confirmar antes de gravar:</p>
+                    <p className="text-slate-700 leading-snug">{pendingAction.resumoConfirmacao}</p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={() => void handleConfirmPending()}
+                        className="inline-flex items-center gap-1 rounded-xl bg-blue-700 px-3 py-1.5 font-bold text-white hover:bg-blue-800 disabled:opacity-50 cursor-pointer"
+                      >
+                        {actionBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Check className="h-3.5 w-3.5" />
+                        )}
+                        Sim, confirmar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={() => void handleCancelPending()}
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {sending && (
+                  <div className="flex items-end gap-2">
+                    <ThamiAvatar size="sm" className="mb-0.5 ring-blue-100" />
+                    <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-md border border-slate-200/80 bg-white px-3.5 py-2.5 text-xs text-slate-500">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                      <span>Thami está verificando...</span>
+                    </div>
+                  </div>
+                )}
+
+                {!sending && messages.length <= 3 && !pendingAction && (
+                  <div className="pt-1 space-y-1.5">
+                    <p className="text-[11px] font-semibold text-slate-400">
+                      Atalhos rápidos em {pageTitle}:
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {suggestions.map((suggestion) => (
+                        <button
+                          key={suggestion}
+                          type="button"
+                          disabled={limitReached}
+                          onClick={() => void sendQuestion(suggestion)}
+                          className="rounded-full border border-blue-200/90 bg-white px-3 py-1.5 text-left text-[11px] font-medium text-blue-800 transition-colors hover:border-blue-400 hover:bg-blue-50 disabled:opacity-50 cursor-pointer"
+                        >
+                          {suggestion}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div ref={scrollEndRef} />
+              </div>
+            )}
+
+            {/* Rodapé de entrada */}
+            <form onSubmit={handleSubmit} className="border-t border-slate-200/80 bg-white p-3">
+              <div className="flex items-end gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 px-3 py-2 focus-within:border-blue-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-100 transition-all">
+                <textarea
+                  ref={inputRef}
+                  rows={1}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  disabled={sending || actionBusy || limitReached}
+                  placeholder={
+                    limitReached
+                      ? 'Limite diário atingido — volta amanhã!'
+                      : 'Pergunte ou peça um resumo para a Thami...'
+                  }
+                  className="max-h-24 flex-1 resize-none bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none disabled:opacity-60"
+                />
+                <button
+                  type="submit"
+                  disabled={sending || actionBusy || limitReached || !input.trim()}
+                  aria-label="Enviar mensagem para a Thami"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-700 text-white transition-all hover:bg-blue-800 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  <SendHorizontal className="h-4 w-4" />
+                </button>
+              </div>
+              <p className="mt-1.5 flex items-center gap-1 px-1 text-[10px] text-slate-400">
+                <ShieldCheck className="h-3 w-3 shrink-0 text-blue-500" />
+                <span>Nunca informe senha, cartão, código 2FA ou gov.br aqui.</span>
+              </p>
+            </form>
+          </section>
+        )}
+
+        {/* Botão flutuante compacto no canto inferior direito */}
         <div
           className={cn(
             'flex items-center gap-1.5 sm:gap-2 rounded-full border p-1 pr-3 sm:p-1.5 sm:pr-4 shadow-md transition-all duration-200',
@@ -541,7 +779,9 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
                 isOpen ? 'text-white' : 'text-blue-950',
               )}
             >
-              {isOpen ? 'Fechar Thami' : (
+              {isOpen ? (
+                'Fechar Thami'
+              ) : (
                 <>
                   <span className="sm:hidden">Thami</span>
                   <span className="hidden sm:inline">Falar com a Thami</span>
@@ -554,13 +794,13 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
                 isOpen ? 'text-blue-100' : 'text-slate-500',
               )}
             >
-              {isOpen ? 'Suporte GimPsique' : 'Dúvidas e dicas do sistema'}
+              {isOpen ? 'Suporte GimPsique' : 'Dúvidas, resumos e ações'}
             </p>
           </button>
         </div>
       </div>
 
-      {/* Lightbox da foto original da Thami em alta qualidade */}
+      {/* Lightbox da foto original da Thami */}
       {avatarZoomOpen && (
         <div
           role="dialog"

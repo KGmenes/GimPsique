@@ -330,6 +330,12 @@ export async function executarAdminAction(params: {
     // ------------------------------------------------------------------------
     if (acao === 'listar_painel') {
       const { ano: anoAtual, mes: mesAtual } = getCurrentSaoPauloYearMonth()
+      const hojeSpIso = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Sao_Paulo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date())
       const { rows: psicologosRaw } = await pool.query(
         `SELECT
            p.id,
@@ -356,6 +362,7 @@ export async function executarAdminAction(params: {
            p.desconto_proxima_fatura_percent,
            p.asaas_customer_id,
            p.ia_limite_mensal,
+           p.thami_limite_diario,
            p.termos_aceitos_em,
            p.termos_versao,
            p.termos_aceitos_ip,
@@ -365,6 +372,8 @@ export async function executarAdminAction(params: {
            p.email_confirmacao_envio_status,
            p.created_at,
            COALESCE(u_cur.geracoes_usadas, 0)::int AS ia_uso_mes_atual,
+           COALESCE(tm_cur.mensagens_usadas, 0)::int AS thami_uso_mes_atual,
+           COALESCE(td_cur.mensagens_usadas, 0)::int AS thami_uso_hoje,
            (SELECT COALESCE(SUM(u_all.geracoes_usadas), 0)::int FROM public.ia_uso_mensal u_all WHERE u_all.psicologo_id = p.id) AS ia_uso_total,
            (SELECT count(*)::int FROM public.pacientes pac WHERE pac.psicologo_id = p.id) AS total_pacientes,
            (SELECT count(*)::int FROM public.sessoes ses WHERE ses.psicologo_id = p.id) AS total_sessoes
@@ -373,11 +382,18 @@ export async function executarAdminAction(params: {
            ON u_cur.psicologo_id = p.id
           AND u_cur.ano = $1
           AND u_cur.mes = $2
+         LEFT JOIN public.thami_uso_mensal tm_cur
+           ON tm_cur.psicologo_id = p.id
+          AND tm_cur.ano = $1
+          AND tm_cur.mes = $2
+         LEFT JOIN public.thami_uso_diario td_cur
+           ON td_cur.psicologo_id = p.id
+          AND td_cur.data_ref = $3::date
          WHERE p.role = 'psicologo'
          ORDER BY
            CASE p.status_conta WHEN 'bloqueado' THEN 2 WHEN 'pendente' THEN 0 ELSE 1 END,
            p.created_at DESC`,
-        [anoAtual, mesAtual],
+        [anoAtual, mesAtual, hojeSpIso],
       )
 
       // Oculta dados financeiros/assinatura e consumo de IA para colaboradores (somente super_admin vê)
@@ -395,7 +411,10 @@ export async function executarAdminAction(params: {
             desconto_proxima_fatura_percent: null,
             asaas_customer_id: null,
             ia_limite_mensal: null,
+            thami_limite_diario: null,
             ia_uso_mes_atual: null,
+            thami_uso_mes_atual: null,
+            thami_uso_hoje: null,
             ia_uso_total: null,
             termos_aceitos_ip: null,
             termos_aceitos_navegador: null,
@@ -405,8 +424,10 @@ export async function executarAdminAction(params: {
       let colaboradores: unknown[] = []
       let auditLogs: unknown[] = []
       let cobrancasAssinatura: unknown[] = []
-      let iaLimitePadrao = 30
+      let iaLimitePadrao = 10
       let iaHistoricoMensal: unknown[] = []
+      let thamiLimiteDiarioPadrao = 20
+      let thamiHistoricoMensal: unknown[] = []
       let feedbacksUsuarios: unknown[] = []
       let seedMktInteresses: unknown[] = []
       let vitrineDigitalInteresses: unknown[] = []
@@ -452,15 +473,35 @@ export async function executarAdminAction(params: {
         )
         cobrancasAssinatura = cobrancasRes.rows
 
-        const iaCfgRes = await pool.query<{ valor_texto: string }>(
-          `SELECT valor_texto
+        const iaCfgRes = await pool.query<{ chave: string; valor_texto: string }>(
+          `SELECT chave, valor_texto
            FROM public.configuracoes_sistema
-           WHERE chave = 'ia_limite_mensal_padrao'
-           LIMIT 1`,
+           WHERE chave IN ('ia_limite_mensal_padrao', 'thami_limite_diario_padrao')`,
         )
-        if (iaCfgRes.rows[0]?.valor_texto && /^\d+$/.test(iaCfgRes.rows[0].valor_texto.trim())) {
-          iaLimitePadrao = Number(iaCfgRes.rows[0].valor_texto.trim())
+        for (const cfg of iaCfgRes.rows) {
+          const val = cfg.valor_texto?.trim()
+          if (!val || !/^\d+$/.test(val)) continue
+          if (cfg.chave === 'ia_limite_mensal_padrao') iaLimitePadrao = Number(val)
+          if (cfg.chave === 'thami_limite_diario_padrao') thamiLimiteDiarioPadrao = Number(val)
         }
+
+        const thamiHistRes = await pool.query(
+          `SELECT
+             t.id,
+             t.psicologo_id,
+             p.nome AS psicologo_nome,
+             p.email AS psicologo_email,
+             p.thami_limite_diario,
+             t.ano,
+             t.mes,
+             t.mensagens_usadas,
+             t.ultima_mensagem_em
+           FROM public.thami_uso_mensal t
+           JOIN public.psicologos p ON p.id = t.psicologo_id
+           ORDER BY t.ano DESC, t.mes DESC, t.mensagens_usadas DESC, p.nome ASC
+           LIMIT 500`,
+        )
+        thamiHistoricoMensal = thamiHistRes.rows
 
         const iaHistRes = await pool.query(
           `SELECT
@@ -604,6 +645,8 @@ export async function executarAdminAction(params: {
           auditLogs,
           iaLimitePadrao,
           iaHistoricoMensal,
+          thamiLimiteDiarioPadrao,
+          thamiHistoricoMensal,
           feedbacksUsuarios,
           seedMktInteresses,
           vitrineDigitalInteresses,
@@ -2240,7 +2283,7 @@ export async function executarAdminAction(params: {
         'atualizar_limite_ia_psicologo',
         { id: target.id, email: target.email },
         {
-          limite_anterior: target.ia_limite_mensal ?? 30,
+          limite_anterior: target.ia_limite_mensal ?? 10,
           limite_novo: limiteRaw,
         },
       )
@@ -2311,6 +2354,89 @@ export async function executarAdminAction(params: {
           ia_limite_padrao: limiteRaw,
           contas_atualizadas: contasAtualizadas,
         },
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 18B. ATUALIZAR LIMITE DIÁRIO DA THAMI (INDIVIDUAL E GLOBAL — SUPER ADMIN)
+    // ------------------------------------------------------------------------
+    if (acao === 'atualizar_limite_thami_psicologo') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Somente o administrador principal pode alterar o limite da Thami.' },
+        }
+      }
+      const targetId = typeof reqData.targetId === 'string' ? reqData.targetId.trim() : ''
+      const limiteRaw = Number(reqData.limite)
+      if (!targetId || !Number.isInteger(limiteRaw) || limiteRaw < 0 || limiteRaw > 500) {
+        return {
+          status: 400,
+          payload: { error: 'Informe um limite diário inteiro entre 0 e 500 mensagens.' },
+        }
+      }
+      const targetRes = await pool.query<{ id: string; email: string; thami_limite_diario: number | null }>(
+        `SELECT id, email, thami_limite_diario FROM public.psicologos WHERE id = $1 AND role = 'psicologo' LIMIT 1`,
+        [targetId],
+      )
+      const target = targetRes.rows[0]
+      if (!target) {
+        return { status: 404, payload: { error: 'Psicólogo não encontrado.' } }
+      }
+      await pool.query(
+        `UPDATE public.psicologos SET thami_limite_diario = $1, updated_at = NOW() WHERE id = $2`,
+        [limiteRaw, target.id],
+      )
+      await logAudit(
+        pool,
+        actor,
+        'atualizar_limite_thami_psicologo',
+        { id: target.id, email: target.email },
+        { limite_anterior: target.thami_limite_diario ?? 20, limite_novo: limiteRaw },
+      )
+      return { status: 200, payload: { ok: true, thami_limite_diario: limiteRaw } }
+    }
+
+    if (acao === 'atualizar_limite_thami_padrao') {
+      if (!actorIsSuperAdmin) {
+        return {
+          status: 403,
+          payload: { error: 'Somente o administrador principal pode alterar o limite padrão da Thami.' },
+        }
+      }
+      const limiteRaw = Number(reqData.limite)
+      const aplicarEmTodas = Boolean(reqData.aplicar_em_todas_contas)
+      if (!Number.isInteger(limiteRaw) || limiteRaw < 0 || limiteRaw > 500) {
+        return {
+          status: 400,
+          payload: { error: 'Informe um limite diário inteiro entre 0 e 500 mensagens.' },
+        }
+      }
+      await pool.query(
+        `INSERT INTO public.configuracoes_sistema (chave, valor_texto, updated_at)
+         VALUES ('thami_limite_diario_padrao', $1, NOW())
+         ON CONFLICT (chave)
+         DO UPDATE SET valor_texto = EXCLUDED.valor_texto, updated_at = NOW()`,
+        [String(limiteRaw)],
+      )
+      let contasAtualizadas = 0
+      if (aplicarEmTodas) {
+        const updRes = await pool.query(
+          `UPDATE public.psicologos SET thami_limite_diario = $1, updated_at = NOW() WHERE role = 'psicologo'`,
+          [limiteRaw],
+        )
+        contasAtualizadas = updRes.rowCount ?? 0
+      }
+      await logAudit(
+        pool,
+        actor,
+        'atualizar_limite_thami_padrao',
+        { id: null, email: null },
+        { limite_novo: limiteRaw, aplicar_em_todas_contas: aplicarEmTodas, contas_atualizadas: contasAtualizadas },
+      )
+      return {
+        status: 200,
+        payload: { ok: true, thami_limite_diario_padrao: limiteRaw, contas_atualizadas: contasAtualizadas },
       }
     }
 

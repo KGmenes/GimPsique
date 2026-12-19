@@ -52,7 +52,10 @@ export interface AdminPsicologoRow {
   desconto_proxima_fatura_percent: number | string | null
   asaas_customer_id: string | null
   ia_limite_mensal: number | null
+  thami_limite_diario: number | null
   ia_uso_mes_atual: number | null
+  thami_uso_mes_atual: number | null
+  thami_uso_hoje: number | null
   ia_uso_total: number | null
   termos_aceitos_em: string | null
   termos_versao: string | null
@@ -172,6 +175,18 @@ export interface AdminJogoPedidoRow {
   updated_at: string
 }
 
+export interface AdminThamiUsoMensalRow {
+  id: string
+  psicologo_id: string
+  psicologo_nome: string
+  psicologo_email: string
+  thami_limite_diario: number | null
+  ano: number
+  mes: number
+  mensagens_usadas: number
+  ultima_mensagem_em: string | null
+}
+
 export interface AdminPainelResponse {
   ok: true
   actor: AdminActorInfo
@@ -181,6 +196,8 @@ export interface AdminPainelResponse {
   auditLogs: AdminAuditLogRow[]
   iaLimitePadrao: number
   iaHistoricoMensal: AdminIaUsoMensalRow[]
+  thamiLimiteDiarioPadrao?: number
+  thamiHistoricoMensal?: AdminThamiUsoMensalRow[]
   feedbacksUsuarios: AdminFeedbackUsuarioRow[]
   seedMktInteresses: AdminSeedMktInteresseRow[]
   vitrineDigitalInteresses?: AdminVitrineDigitalInteresseRow[]
@@ -433,6 +450,27 @@ export function atualizarLimiteIaPadrao(params: {
 }) {
   return callAdminApi<{ ok: true; ia_limite_padrao: number; contas_atualizadas: number }>({
     acao: 'atualizar_limite_ia_padrao',
+    ...params,
+  })
+}
+
+export function atualizarLimiteThamiPsicologo(params: { targetId: string; limite: number }) {
+  return callAdminApi<{ ok: true; thami_limite_diario: number }>({
+    acao: 'atualizar_limite_thami_psicologo',
+    ...params,
+  })
+}
+
+export function atualizarLimiteThamiPadrao(params: {
+  limite: number
+  aplicar_em_todas_contas?: boolean
+}) {
+  return callAdminApi<{
+    ok: true
+    thami_limite_diario_padrao: number
+    contas_atualizadas: number
+  }>({
+    acao: 'atualizar_limite_thami_padrao',
     ...params,
   })
 }

@@ -38,7 +38,7 @@ interface VercelLikeResponse extends ServerResponse {
 
 const FLASH_MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'] as const
 const MAX_BODY_BYTES = 32 * 1024
-const DEFAULT_AI_MONTHLY_LIMIT = 30
+const DEFAULT_AI_MONTHLY_LIMIT = 10
 
 let cachedPool: Pool | null = null
 let cachedConnectionString = ''

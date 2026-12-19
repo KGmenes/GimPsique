@@ -143,7 +143,14 @@ function localApiPlugin(
           '/api/suporte-thami',
           neonDataApiUrl,
           'Faça login no GimPsique para conversar com a Thami.',
-          (body) => executarSuporteThami(body, geminiApiKey),
+          (body, authHeader) =>
+            executarSuporteThami(body, {
+              authHeader,
+              neonDataApiUrl,
+              databaseUrl,
+              apiKey: geminiApiKey,
+              requestOrigin: appUrl || 'http://localhost:5173',
+            }),
         ),
       )
 
