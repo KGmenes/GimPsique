@@ -66,7 +66,7 @@ export function GuiaPublicoPage({ slug }: GuiaPublicoPageProps) {
           '@type': 'Offer',
           price: String(SITE_CONFIG.planPriceBrl.toFixed(2)),
           priceCurrency: 'BRL',
-          description: `Plano único mensal com ${SITE_CONFIG.trialDays} dias grátis sem cartão.`,
+          description: `Plano único mensal de ${formattedPrice}/mês com ${SITE_CONFIG.trialDays} dias grátis sem cartão.`,
         },
       },
     },

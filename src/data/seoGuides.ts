@@ -35,7 +35,7 @@ export const SEO_GUIDES: Record<SeoGuideSlug, SeoGuideContent> = {
     shortTitle: 'Agenda do consultório sem planilha',
     metaTitle: 'Agenda para Psicólogos sem Planilha: Organização e Confirmação | GimPsique',
     metaDescription:
-      'Veja como organizar a agenda do consultório de psicologia sem planilha: sessões recorrentes, lembrete 24h, confirmação em 1 clique e agendamento online. 14 dias grátis.',
+      'Organize a agenda do consultório de psicologia sem planilha: sessões recorrentes, lembrete 24h, confirmação em 1 clique e agendamento online. R$ 49/mês com 14 dias grátis sem cartão.',
     eyebrow: 'Agenda Clínica & Organização',
     h1: 'Como organizar a agenda do consultório de psicologia sem planilha',
     directAnswer:
@@ -93,7 +93,7 @@ export const SEO_GUIDES: Record<SeoGuideSlug, SeoGuideContent> = {
     shortTitle: 'Receita Saúde sem digitar um por um',
     metaTitle: 'Receita Saúde para Psicólogos: Arquivo CSV em Lote sem Digitar | GimPsique',
     metaDescription:
-      'Gere o arquivo CSV em lote do Receita Saúde com os pagamentos recebidos no mês e importe no Carnê-Leão Web sem passar sua senha gov.br. R$ 49/mês com 14 dias grátis.',
+      'Gere o arquivo CSV em lote do Receita Saúde com os pagamentos recebidos no mês e importe no Carnê-Leão Web sem passar sua senha gov.br. R$ 49/mês com 14 dias grátis sem cartão.',
     eyebrow: 'Receita Saúde & Carnê-Leão Web',
     h1: 'Receita Saúde para psicólogos sem digitar paciente por paciente',
     directAnswer:
@@ -152,7 +152,7 @@ export const SEO_GUIDES: Record<SeoGuideSlug, SeoGuideContent> = {
     shortTitle: 'Prontuário psicológico com sigilo',
     metaTitle: 'Prontuário Psicológico Online com Segurança e Sigilo | GimPsique',
     metaDescription:
-      'Prontuário psicológico online com registro separado das anotações privadas, Modo Privacidade real, tranca por inatividade e backup sob seu controle. 14 dias grátis.',
+      'Prontuário psicológico online com registro separado das anotações privadas, Modo Privacidade real, tranca por inatividade e backup no seu ritmo. R$ 49/mês com 14 dias grátis sem cartão.',
     eyebrow: 'Prontuário CFP & Sigilo Profissional',
     h1: 'Prontuário psicológico online com segurança e sigilo no dia a dia',
     directAnswer:
@@ -210,7 +210,7 @@ export const SEO_GUIDES: Record<SeoGuideSlug, SeoGuideContent> = {
     shortTitle: 'Cobrar paciente sem constrangimento',
     metaTitle: 'Como Cobrar Pacientes na Psicologia sem Constrangimento | GimPsique',
     metaDescription:
-      'Organize pagamentos pendentes, envie cobrança gentil com sua Chave Pix pronta no WhatsApp ou por e-mail e evite constrangimento no consultório. Teste 14 dias grátis.',
+      'Organize pagamentos pendentes e envie cobrança gentil com sua Chave Pix pronta no WhatsApp ou por e-mail sem constrangimento. R$ 49/mês com 14 dias grátis sem cartão.',
     eyebrow: 'Financeiro & Cobrança Gentil',
     h1: 'Como cobrar pacientes na psicologia sem constrangimento',
     directAnswer:
