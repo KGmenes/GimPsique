@@ -360,7 +360,8 @@ export function SessoesPacienteSection({
                               Presença confirmada
                             </Badge>
                           )}
-                          {sessao.confirmacao_paciente_status === 'remarcacao_solicitada' && (
+                          {sessao.confirmacao_paciente_status === 'remarcacao_solicitada' &&
+                            sessao.status !== 'aguardando_confirmacao' && (
                             <Badge tone="rose">
                               <CalendarClock className="h-3 w-3" />
                               Paciente pediu remarcação
@@ -530,6 +531,7 @@ export function SessoesPacienteSection({
                               printDeclaracaoComparecimento({
                                 psicologo,
                                 paciente,
+                                sessao,
                                 dataSessaoIso: sessao.data_hora,
                                 horarioInicio: formatTimePtBr(sessao.data_hora),
                                 privacyMode,

@@ -1239,3 +1239,50 @@ ALTER TABLE public.sessoes
 CREATE INDEX IF NOT EXISTS idx_sessoes_consultorio_endereco
   ON public.sessoes (consultorio_endereco_id)
   WHERE consultorio_endereco_id IS NOT NULL;
+
+
+-- ============================================================================
+-- 21. VITRINE DIGITAL — INTERESSES (BUG17)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.vitrine_digital_interesses (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  psicologo_id UUID NOT NULL REFERENCES public.psicologos(id) ON DELETE CASCADE,
+  nome TEXT NOT NULL,
+  email TEXT NOT NULL,
+  tipo TEXT NOT NULL CHECK (tipo IN ('site_proprio', 'landing_page', 'sistema_sob_medida')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (psicologo_id, tipo)
+);
+
+CREATE INDEX IF NOT EXISTS idx_vitrine_digital_interesses_created_at
+  ON public.vitrine_digital_interesses (created_at DESC);
+
+ALTER TABLE public.vitrine_digital_interesses ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS vitrine_digital_interesses_insert_own ON public.vitrine_digital_interesses;
+CREATE POLICY vitrine_digital_interesses_insert_own
+  ON public.vitrine_digital_interesses
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = vitrine_digital_interesses.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+DROP POLICY IF EXISTS vitrine_digital_interesses_select_own ON public.vitrine_digital_interesses;
+CREATE POLICY vitrine_digital_interesses_select_own
+  ON public.vitrine_digital_interesses
+  FOR SELECT
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.psicologos p
+      WHERE p.id = vitrine_digital_interesses.psicologo_id
+        AND p.auth_user_id = auth.user_id()
+    )
+  );
+
+GRANT SELECT, INSERT ON public.vitrine_digital_interesses TO authenticated;

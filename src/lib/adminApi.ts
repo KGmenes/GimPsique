@@ -148,6 +148,17 @@ export interface AdminSeedMktInteresseRow {
   created_at: string
 }
 
+export interface AdminVitrineDigitalInteresseRow {
+  id: string
+  psicologo_id: string
+  nome: string
+  email: string
+  tipo: 'site_proprio' | 'landing_page' | 'sistema_sob_medida'
+  psicologo_crp: string | null
+  psicologo_telefone: string | null
+  created_at: string
+}
+
 export interface AdminJogoPedidoRow {
   id: string
   psicologo_id: string
@@ -172,6 +183,7 @@ export interface AdminPainelResponse {
   iaHistoricoMensal: AdminIaUsoMensalRow[]
   feedbacksUsuarios: AdminFeedbackUsuarioRow[]
   seedMktInteresses: AdminSeedMktInteresseRow[]
+  vitrineDigitalInteresses?: AdminVitrineDigitalInteresseRow[]
   jogosPersonalizadosPedidos?: AdminJogoPedidoRow[]
   versoesNovidades?: SistemaVersaoNovidade[]
   emailServiceConfigured?: boolean

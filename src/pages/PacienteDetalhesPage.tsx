@@ -145,6 +145,7 @@ export function PacienteDetalhesPage() {
     printDeclaracaoComparecimento({
       psicologo,
       paciente,
+      sessao: chosen,
       dataSessaoIso: chosen.data_hora,
       horarioInicio: formatTimePtBr(start.toISOString()),
       horarioFim: formatTimePtBr(end.toISOString()),
@@ -685,10 +686,10 @@ export function PacienteDetalhesPage() {
             <div className="p-6 space-y-4">
               {realizedSessions.length === 0 ? (
                 <>
-                  <Alert tone="warning" title="Nenhuma sessão realizada encontrada">
-                    A Declaração de Comparecimento só pode ser emitida para sessões efetivamente{' '}
-                    <strong>realizadas</strong>. Este paciente ainda não possui nenhuma sessão com
-                    status Realizada.
+                  <Alert tone="warning" title="Nenhuma sessão realizada disponível">
+                    A Declaração de Comparecimento só pode ser emitida para sessões que já
+                    aconteceram e estão marcadas como <strong>Realizada</strong>. Sessões futuras,
+                    canceladas ou com falta ficam bloqueadas automaticamente.
                   </Alert>
                   <div className="flex justify-end">
                     <Button

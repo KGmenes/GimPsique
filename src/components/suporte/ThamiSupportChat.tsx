@@ -187,6 +187,7 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
   }, [psicologo?.nome, user?.name])
 
   const [isOpen, setIsOpen] = useState(false)
+  const [avatarZoomOpen, setAvatarZoomOpen] = useState(false)
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -226,6 +227,15 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
       // ignore storage errors
     }
   }, [messages])
+
+  useEffect(() => {
+    if (!avatarZoomOpen) return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') setAvatarZoomOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [avatarZoomOpen])
 
   useEffect(() => {
     if (!isOpen) return
@@ -317,23 +327,30 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
   }
 
   return (
-    <div className="fixed bottom-3 right-3 sm:bottom-6 sm:right-6 z-40 flex flex-col items-end">
-      {/* Janela do Chat da Thami */}
-      {isOpen && (
-        <section
-          aria-label="Chat de suporte com a Thami"
-          className="mb-2.5 flex h-[min(560px,calc(100dvh-5.5rem))] w-[min(390px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-3xl border border-blue-200/80 bg-white shadow-2xl shadow-blue-950/20"
-        >
-          {/* Cabeçalho */}
-          <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-blue-950 via-blue-800 to-blue-700 px-4 py-3.5 text-white">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="relative">
-                <ThamiAvatar size="lg" className="ring-2 ring-white/80" />
-                <span
-                  className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-blue-900 bg-emerald-400"
-                  title="Online"
-                />
-              </div>
+    <>
+      <div className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-3 sm:bottom-4 sm:right-5 z-30 flex flex-col items-end">
+        {/* Janela do Chat da Thami */}
+        {isOpen && (
+          <section
+            aria-label="Chat de suporte com a Thami"
+            className="mb-2.5 flex h-[min(540px,calc(100dvh-6rem))] w-[min(390px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-3xl border border-blue-200/80 bg-white shadow-2xl shadow-blue-950/20"
+          >
+            {/* Cabeçalho */}
+            <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-blue-950 via-blue-800 to-blue-700 px-4 py-3.5 text-white">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setAvatarZoomOpen(true)}
+                  title="Ver foto da Thami ampliada"
+                  aria-label="Ver foto da Thami ampliada"
+                  className="relative rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-zoom-in shrink-0"
+                >
+                  <ThamiAvatar size="lg" className="ring-2 ring-white/80" />
+                  <span
+                    className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-blue-900 bg-emerald-400"
+                    title="Online"
+                  />
+                </button>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <h2 className="font-display text-sm font-bold leading-tight">Thami</h2>
@@ -483,46 +500,99 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
         </section>
       )}
 
-      {/* Botão flutuante estratégico no canto inferior direito */}
-      <button
-        type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        aria-expanded={isOpen}
-        aria-label={isOpen ? 'Fechar suporte com a Thami' : 'Abrir suporte com a Thami'}
-        className={cn(
-          'group flex items-center gap-2.5 sm:gap-3 rounded-full border p-1 sm:p-1.5 sm:pr-5 shadow-lg transition-all duration-200 cursor-pointer',
-          isOpen
-            ? 'border-blue-300 bg-blue-900 text-white shadow-blue-900/25'
-            : 'border-blue-200/90 bg-white text-slate-800 shadow-blue-900/15 hover:border-blue-400 hover:shadow-xl hover:-translate-y-0.5',
-        )}
-      >
-        <div className="relative">
-          <ThamiAvatar
-            size="lg"
-            className={cn(
-              'h-11 w-11 sm:h-14 sm:w-14',
-              isOpen ? 'ring-white/90' : 'ring-blue-100',
-            )}
-          />
-          <span className="absolute bottom-0 right-0 flex h-3 w-3 sm:h-3.5 sm:w-3.5">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-            <span className="relative inline-flex h-3 w-3 sm:h-3.5 sm:w-3.5 rounded-full border-2 border-white bg-emerald-500" />
-          </span>
-        </div>
-        <div className="hidden sm:block text-left pr-0.5">
-          <p
-            className={cn(
-              'font-display text-xs font-bold leading-tight',
-              isOpen ? 'text-white' : 'text-blue-950',
-            )}
+        {/* Botão flutuante compacto no canto inferior direito — foto amplia ao tocar sem atrapalhar o chat */}
+        <div
+          className={cn(
+            'flex items-center gap-1.5 sm:gap-2 rounded-full border p-1 pr-3 sm:p-1.5 sm:pr-4 shadow-md transition-all duration-200',
+            isOpen
+              ? 'border-blue-300 bg-blue-900 text-white shadow-blue-900/25'
+              : 'border-blue-200/90 bg-white/95 backdrop-blur-xs text-slate-800 shadow-blue-900/12 hover:border-blue-400 hover:shadow-lg',
+          )}
+        >
+          <button
+            type="button"
+            onClick={() => setAvatarZoomOpen(true)}
+            title="Ampliar foto da Thami"
+            aria-label="Ampliar foto da Thami"
+            className="relative shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-zoom-in"
           >
-            {isOpen ? 'Fechar Thami' : 'Falar com a Thami'}
-          </p>
-          <p className={cn('text-[11px] leading-tight', isOpen ? 'text-blue-100' : 'text-slate-500')}>
-            {isOpen ? 'Suporte GimPsique' : 'Dúvidas e dicas do sistema'}
-          </p>
+            <ThamiAvatar
+              size="md"
+              className={cn(
+                'h-9 w-9 sm:h-11 sm:w-11 transition-transform hover:scale-105',
+                isOpen ? 'ring-white/90' : 'ring-blue-100',
+              )}
+            />
+            <span className="absolute bottom-0 right-0 flex h-2.5 w-2.5 sm:h-3 sm:w-3">
+              <span className="relative inline-flex h-2.5 w-2.5 sm:h-3 sm:w-3 rounded-full border-2 border-white bg-emerald-500" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsOpen((prev) => !prev)}
+            aria-expanded={isOpen}
+            aria-label={isOpen ? 'Fechar suporte com a Thami' : 'Falar com a Thami'}
+            className="text-left cursor-pointer focus-visible:outline-none focus-visible:underline py-0.5"
+          >
+            <p
+              className={cn(
+                'font-display text-xs font-bold leading-tight whitespace-nowrap',
+                isOpen ? 'text-white' : 'text-blue-950',
+              )}
+            >
+              {isOpen ? 'Fechar Thami' : (
+                <>
+                  <span className="sm:hidden">Thami</span>
+                  <span className="hidden sm:inline">Falar com a Thami</span>
+                </>
+              )}
+            </p>
+            <p
+              className={cn(
+                'hidden sm:block text-[10px] leading-tight mt-0.5',
+                isOpen ? 'text-blue-100' : 'text-slate-500',
+              )}
+            >
+              {isOpen ? 'Suporte GimPsique' : 'Dúvidas e dicas do sistema'}
+            </p>
+          </button>
         </div>
-      </button>
-    </div>
+      </div>
+
+      {/* Lightbox da foto original da Thami em alta qualidade */}
+      {avatarZoomOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Foto ampliada da Thami"
+          onClick={() => setAvatarZoomOpen(false)}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex max-w-md flex-col items-center gap-3 rounded-3xl bg-white p-4 sm:p-5 shadow-2xl"
+          >
+            <button
+              type="button"
+              onClick={() => setAvatarZoomOpen(false)}
+              aria-label="Fechar foto ampliada"
+              className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-slate-900/75 text-white hover:bg-slate-900 transition-colors cursor-pointer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <img
+              src={THAMI_AVATAR_URL}
+              alt="Thami — Assistente de Suporte do GimPsique"
+              className="max-h-[70dvh] w-full max-w-[380px] rounded-2xl object-contain bg-sky-50"
+            />
+            <div className="text-center">
+              <p className="font-display text-sm font-bold text-slate-900">Thami</p>
+              <p className="text-xs text-slate-500">Assistente de suporte do GimPsique</p>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }

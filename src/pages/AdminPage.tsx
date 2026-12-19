@@ -10,6 +10,7 @@ import {
   Crown,
   Edit3,
   FileCheck2,
+  Globe,
   History,
   KeyRound,
   Loader2,
@@ -70,6 +71,7 @@ import {
   type AdminJogoPedidoRow,
   type AdminPsicologoRow,
   type AdminSeedMktInteresseRow,
+  type AdminVitrineDigitalInteresseRow,
 } from '@/lib/adminApi'
 import { evaluateSubscriptionAccess } from '@/lib/subscriptionAccess'
 import { cn, formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
@@ -91,6 +93,7 @@ type AdminTab =
   | 'jogos_pedidos'
   | 'novidades'
   | 'seedmkt'
+  | 'vitrine_digital'
   | 'colaboradores'
   | 'auditoria'
 type AccessFilter = 'todos' | 'trial' | 'pago' | 'vencendo' | 'bloqueado'
@@ -180,6 +183,9 @@ export function AdminPage() {
   const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<'todas' | StatusFeedbackUsuario>('todas')
   const [feedbackTipoFilter, setFeedbackTipoFilter] = useState<'todos' | TipoFeedbackUsuario>('todos')
   const [seedMktInteresses, setSeedMktInteresses] = useState<AdminSeedMktInteresseRow[]>([])
+  const [vitrineDigitalInteresses, setVitrineDigitalInteresses] = useState<
+    AdminVitrineDigitalInteresseRow[]
+  >([])
   const [jogosPedidos, setJogosPedidos] = useState<AdminJogoPedidoRow[]>([])
   const [versoesNovidades, setVersoesNovidades] = useState<SistemaVersaoNovidade[]>([])
   const [novVersao, setNovVersao] = useState('1.2')
@@ -278,6 +284,7 @@ export function AdminPage() {
       setIaHistoricoMensal(data.iaHistoricoMensal ?? [])
       setFeedbacksUsuarios(data.feedbacksUsuarios ?? [])
       setSeedMktInteresses(data.seedMktInteresses ?? [])
+      setVitrineDigitalInteresses(data.vitrineDigitalInteresses ?? [])
       setJogosPedidos(data.jogosPersonalizadosPedidos ?? [])
       const releases = data.versoesNovidades ?? []
       setVersoesNovidades(releases)
@@ -1061,6 +1068,20 @@ export function AdminPage() {
             >
               <Sprout className="h-4 w-4" />
               SeedMKT ({seedMktInteresses.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('vitrine_digital')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+                activeTab === 'vitrine_digital'
+                  ? 'bg-blue-700 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-800',
+              )}
+            >
+              <Globe className="h-4 w-4" />
+              Vitrine Digital ({vitrineDigitalInteresses.length})
             </button>
 
             <button
@@ -2431,6 +2452,73 @@ export function AdminPage() {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ABA: INTERESSADOS VITRINE DIGITAL (EXCLUSIVO DO DONO) */}
+      {activeTab === 'vitrine_digital' && isSuperAdmin && (
+        <Card>
+          <CardHeader className="border-b border-slate-100 pb-4">
+            <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+              <Globe className="h-5 w-5 text-blue-700" />
+              Interessados na Vitrine Digital ({vitrineDigitalInteresses.length})
+            </CardTitle>
+            <CardDescription>
+              Psicólogos que clicaram em &ldquo;Quero saber mais&rdquo; na página interna Vitrine
+              Digital. Visível somente para o administrador principal.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-5">
+            {vitrineDigitalInteresses.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 py-10 px-4 text-center space-y-1.5">
+                <Globe className="mx-auto h-8 w-8 text-blue-300" />
+                <p className="text-sm font-semibold text-slate-700">
+                  Nenhum interesse registrado na Vitrine Digital ainda
+                </p>
+                <p className="text-xs text-slate-500">
+                  Quando algum profissional clicar em &ldquo;Quero saber mais&rdquo;, nome, opção
+                  escolhida e data aparecerão aqui.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {vitrineDigitalInteresses.map((item) => {
+                  const tipoLabel =
+                    item.tipo === 'site_proprio'
+                      ? 'Site próprio'
+                      : item.tipo === 'landing_page'
+                        ? 'Landing page'
+                        : 'Aplicativo / sistema sob medida'
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-col gap-2 rounded-2xl border border-blue-200/70 bg-blue-50/25 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-sm font-bold text-slate-900">
+                            {item.nome}
+                          </span>
+                          <Badge tone="blue">{tipoLabel}</Badge>
+                          {item.psicologo_crp && (
+                            <Badge tone="slate">CRP {item.psicologo_crp}</Badge>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-600">
+                          {item.email}
+                          {item.psicologo_telefone ? ` • ${item.psicologo_telefone}` : ''}
+                        </p>
+                      </div>
+                      <div className="text-xs font-medium text-blue-800 shrink-0">
+                        Registrado em {formatShortDatePtBr(item.created_at)} às{' '}
+                        {formatTimePtBr(item.created_at)}
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
             )}
           </CardContent>

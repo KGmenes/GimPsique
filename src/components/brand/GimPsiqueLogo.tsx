@@ -20,9 +20,9 @@ const lockupConfig: Record<
 > = {
   sm: {
     gap: 'gap-2 sm:gap-2.5',
-    mark: 'h-7 sm:h-9',
-    wordmark: 'h-[16px] sm:h-[20px]',
-    slogan: 'text-[7.5px] sm:text-[9px] tracking-[0.06em] sm:tracking-[0.08em]',
+    mark: 'h-8 sm:h-9.5',
+    wordmark: 'h-[17px] sm:h-[21px]',
+    slogan: 'text-[8px] sm:text-[9.5px] tracking-[0.06em] sm:tracking-[0.08em]',
   },
   md: {
     gap: 'gap-3',

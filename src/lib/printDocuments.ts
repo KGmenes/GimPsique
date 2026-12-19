@@ -47,13 +47,17 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
   const palette = getAccentPalette(psicologo?.cor_principal)
   const logoFormato = normalizeLogoFormato(psicologo?.logo_formato)
   const hasCustomLogo = Boolean(psicologo?.logo_url?.trim())
-  const clinicTitle = escapeHtml(
-    psicologo?.clinica_nome?.trim() ||
-      psicologo?.nome?.trim() ||
-      'GimPsique — Consultório de Psicologia',
-  )
-  const profName = escapeHtml(psicologo?.nome || 'Psicólogo(a) Responsável')
-  const crpText = psicologo?.crp ? `CRP ${escapeHtml(psicologo.crp)}` : 'Psicólogo(a)'
+  const rawClinicName = psicologo?.clinica_nome?.trim() || ''
+  const rawProfName = psicologo?.nome?.trim() || ''
+  const hasDistinctClinicName =
+    Boolean(rawClinicName) &&
+    rawClinicName.toLowerCase() !== rawProfName.toLowerCase()
+
+  const clinicTitle = escapeHtml(rawClinicName || rawProfName || 'GimPsique')
+  const profName = escapeHtml(rawProfName || 'Profissional responsável')
+  const profTitleLine = psicologo?.crp?.trim()
+    ? `Psicologia Clínica • CRP ${escapeHtml(psicologo.crp.trim())}`
+    : 'Psicologia Clínica'
   const abordagemText = psicologo?.abordagem ? ` • ${escapeHtml(psicologo.abordagem)}` : ''
   const cidadeUf = escapeHtml(psicologo?.cidade_uf || 'Brasil')
   const telefone = psicologo?.telefone ? ` • ${escapeHtml(psicologo.telefone)}` : ''
@@ -64,11 +68,44 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
     ? `<img src="${escapeHtml(psicologo.assinatura_url.trim())}" alt="Assinatura" class="sig-image" />`
     : ''
 
+  const origin = window.location.origin
   const logoIconUrl = hasCustomLogo
     ? escapeHtml(psicologo!.logo_url!.trim())
-    : `${window.location.origin}/brand/logo-icon.png`
+    : `${origin}/brand/logo-mark.png`
+  const logoWordmarkUrl = `${origin}/brand/logo-wordmark.png`
   const logoRadius = logoFormato === 'redondo' ? '999px' : '12px'
   const logoObjectFit = hasCustomLogo ? 'cover' : 'contain'
+
+  const headerMetaParts: string[] = []
+  if (hasDistinctClinicName && rawProfName) {
+    headerMetaParts.push(profName)
+  }
+  headerMetaParts.push(profTitleLine)
+  const headerMetaHtml = `${headerMetaParts.join(' • ')}${abordagemText}${telefone}`
+
+  const headerBrandHtml = hasCustomLogo
+    ? `
+      <div class="brand">
+        <div class="brand-mark"><img src="${logoIconUrl}" alt="${clinicTitle}" /></div>
+        <div>
+          <p class="clinic-name">${clinicTitle}</p>
+          <p class="prof-meta">${headerMetaHtml}</p>
+        </div>
+      </div>`
+    : `
+      <div class="brand-stack">
+        <div class="gp-lockup">
+          <img src="${logoIconUrl}" alt="" class="gp-mark" />
+          <div class="gp-wordwrap">
+            <img src="${logoWordmarkUrl}" alt="GimPsique" class="gp-wordmark" />
+            <span class="gp-slogan">SISTEMA PARA PSICÓLOGOS</span>
+          </div>
+        </div>
+        <div class="gp-prof-block">
+          <p class="clinic-name">${clinicTitle}</p>
+          <p class="prof-meta">${headerMetaHtml}</p>
+        </div>
+      </div>`
 
   const todayFormatted = new Intl.DateTimeFormat('pt-BR', {
     day: 'numeric',
@@ -115,6 +152,45 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
       display: flex;
       align-items: center;
       gap: 12px;
+    }
+    .brand-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .gp-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .gp-mark {
+      height: 36px;
+      width: auto;
+      object-fit: contain;
+      display: block;
+    }
+    .gp-wordwrap {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .gp-wordmark {
+      height: 20px;
+      width: auto;
+      object-fit: contain;
+      display: block;
+    }
+    .gp-slogan {
+      margin-top: 3px;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      color: #1e3a5f;
+      text-transform: uppercase;
+      line-height: 1;
+    }
+    .gp-prof-block {
+      padding-top: 2px;
     }
     .brand-mark {
       width: 48px;
@@ -327,13 +403,7 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
   <div class="sheet">
     <div class="top-bar"></div>
     <div class="header">
-      <div class="brand">
-        <div class="brand-mark"><img src="${logoIconUrl}" alt="GimPsique" /></div>
-        <div>
-          <p class="clinic-name">${clinicTitle}</p>
-          <p class="prof-meta">${profName} • ${crpText}${abordagemText}${telefone}</p>
-        </div>
-      </div>
+      ${headerBrandHtml}
       <span class="doc-tag">${escapeHtml(title)}</span>
     </div>
     <div class="content">
@@ -343,12 +413,12 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
         ${signatureImgHtml}
         <div class="sig-line"></div>
         <p class="sig-name">${profName}</p>
-        <p class="sig-crp">Psicólogo(a) • ${crpText}</p>
+        <p class="sig-crp">${profTitleLine}</p>
         ${bioAssinatura}
       </div>
     </div>
     <div class="footer-note">
-      <span>Gerado pelo GimPsique</span>
+      <span>Gerado pelo GimPsique — Sistema para Psicólogos</span>
       <span>Sigilo profissional — Resolução CFP</span>
     </div>
   </div>
@@ -363,15 +433,45 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
 export function printDeclaracaoComparecimento(params: {
   psicologo: Psicologo | null
   paciente: Paciente
+  sessao?: Pick<Sessao, 'status' | 'data_hora'> | null
   dataSessaoIso?: string
   horarioInicio?: string
   horarioFim?: string
   finalidade?: string
   privacyMode?: boolean
-}) {
-  const { psicologo, paciente, dataSessaoIso, horarioInicio, horarioFim, finalidade, privacyMode } =
+}): boolean {
+  const { psicologo, paciente, sessao, dataSessaoIso, horarioInicio, horarioFim, finalidade, privacyMode } =
     params
-  if (!confirmPrivacyDocumentExport(privacyMode)) return
+
+  if (sessao) {
+    if (sessao.status === 'cancelada') {
+      window.alert('Não é possível emitir declaração para uma sessão cancelada.')
+      return false
+    }
+    if (sessao.status === 'falta' || sessao.status === 'falta_justificada') {
+      window.alert('Não é possível emitir declaração para uma sessão com falta.')
+      return false
+    }
+    const sessMs = new Date(sessao.data_hora).getTime()
+    if (Number.isFinite(sessMs) && sessMs > Date.now()) {
+      window.alert('Não é possível emitir declaração para uma sessão que ainda não aconteceu.')
+      return false
+    }
+    if (sessao.status !== 'realizada') {
+      window.alert(
+        'A Declaração de Comparecimento só pode ser emitida para sessões já realizadas.',
+      )
+      return false
+    }
+  } else if (dataSessaoIso) {
+    const dtMs = new Date(dataSessaoIso).getTime()
+    if (Number.isFinite(dtMs) && dtMs > Date.now()) {
+      window.alert('Não é possível emitir declaração para uma sessão que ainda não aconteceu.')
+      return false
+    }
+  }
+
+  if (!confirmPrivacyDocumentExport(privacyMode)) return false
   const dataLabel = dataSessaoIso
     ? formatShortDatePtBr(dataSessaoIso)
     : formatShortDatePtBr(new Date().toISOString())
@@ -383,10 +483,10 @@ export function printDeclaracaoComparecimento(params: {
         ? `às <strong>${escapeHtml(horarioInicio)}</strong>`
         : 'em sessão psicológica agendada'
 
-  const cpfFragment = paciente.cpf ? `, inscrito(a) no CPF sob nº <strong>${escapeHtml(paciente.cpf)}</strong>` : ''
+  const cpfFragment = paciente.cpf ? `, CPF nº <strong>${escapeHtml(paciente.cpf)}</strong>` : ''
   const finalidadeText = finalidade?.trim()
-    ? `<p>Esta declaração é emitida a pedido do(a) interessado(a) para fins de ${escapeHtml(finalidade.trim())}.</p>`
-    : '<p>Esta declaração é emitida a pedido do(a) interessado(a) para os devidos fins de comprovação de comparecimento.</p>'
+    ? `<p>Esta declaração é emitida a pedido para fins de ${escapeHtml(finalidade.trim())}.</p>`
+    : '<p>Esta declaração é emitida a pedido para fins de comprovação de comparecimento.</p>'
 
   const body = `
     <h1>DECLARAÇÃO DE COMPARECIMENTO</h1>
@@ -399,6 +499,7 @@ export function printDeclaracaoComparecimento(params: {
   `
 
   openPrintDocument('Declaração de Comparecimento', body, psicologo)
+  return true
 }
 
 export function printReciboSessao(params: {

@@ -213,9 +213,9 @@ export function LandingPage() {
         {/* =================================================================== */}
         {/* 1. ABERTURA — AZUL PROFUNDO COM SINAPSES (SÓ NESTA FAIXA DE CIMA)    */}
         {/* =================================================================== */}
-        <section id="inicio" className="relative overflow-hidden bg-[#040A1C]">
-          {/* Rede de neurônios com sinapses (pausa fora da tela e respeita reduced-motion) */}
-          <div className="pointer-events-none absolute inset-0 z-0">
+        <section id="inicio" className="relative bg-[#040A1C]">
+          {/* Rede orgânica de sinapses (pausa fora da tela e respeita reduced-motion) */}
+          <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
             <SynapseNetworkCanvas />
           </div>
 
@@ -596,7 +596,7 @@ export function LandingPage() {
       {/* =================================================================== */}
       {/* 5. RODAPÉ COMPLETO (LOGO, CONTATO@GIMPSIQUE.COM.BR, WHATSAPP, LEGAL)*/}
       {/* =================================================================== */}
-      <footer className="bg-[#FAF8F4] pt-14 pb-28 sm:pb-24">
+      <footer className="bg-[#FAF8F4] pt-14 pb-32 sm:pb-24">
         <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
             <div className="md:col-span-5 space-y-3">
@@ -685,7 +685,7 @@ export function LandingPage() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-2 border-t border-[#E6E0D6] pt-6 text-xs text-stone-500 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-2 border-t border-[#E6E0D6] pt-6 pr-12 sm:pr-0 text-xs text-stone-500 sm:flex-row sm:items-center sm:justify-between">
             <p>
               © {currentYear} {SITE_CONFIG.brandName} •{' '}
               <a
@@ -714,13 +714,13 @@ export function LandingPage() {
           rel="noopener noreferrer"
           aria-label="Falar com o suporte do GimPsique no WhatsApp"
           className={cn(
-            'fixed bottom-2.5 right-2.5 sm:bottom-5 sm:right-5 z-20 inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] text-white shadow-md shadow-[#25D366]/25 ring-2 ring-white transition-all duration-200 hover:bg-[#1ebe5d] hover:opacity-100 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300',
+            'fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-2 sm:bottom-5 sm:right-5 z-20 inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] text-white shadow-md shadow-[#25D366]/20 ring-2 ring-white/95 transition-all duration-200 hover:bg-[#1ebe5d] hover:opacity-100 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300',
             compactFab
-              ? 'h-9 w-9 p-0 opacity-85 sm:h-11 sm:w-11 sm:opacity-95'
-              : 'h-9 w-9 p-0 sm:h-11 sm:w-auto sm:px-4',
+              ? 'h-8 w-8 p-0 opacity-75 sm:h-11 sm:w-11 sm:opacity-95'
+              : 'h-9 w-9 p-0 opacity-90 sm:h-11 sm:w-auto sm:px-4 sm:opacity-100',
           )}
         >
-          <WhatsAppLogo className="h-4.5 w-4.5 sm:h-5 sm:w-5 text-white" />
+          <WhatsAppLogo className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
           <span
             className={cn(
               'text-xs sm:text-sm font-bold',

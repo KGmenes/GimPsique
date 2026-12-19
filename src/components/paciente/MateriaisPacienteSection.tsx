@@ -902,7 +902,6 @@ export function MateriaisPacienteSection({
                     <button
                       key={opt.id}
                       type="button"
-                      disabled={generating}
                       onClick={() => setFaixaEtaria(opt.id)}
                       className={cn(
                         'rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer',
@@ -924,7 +923,6 @@ export function MateriaisPacienteSection({
                   placeholder="Ex.: Medo de falar em público, ansiedade antes de provas, lidar com frustração..."
                   value={temaInput}
                   onChange={(e) => setTemaInput(e.target.value)}
-                  disabled={generating}
                 />
               </div>
             </div>
@@ -938,7 +936,6 @@ export function MateriaisPacienteSection({
                 placeholder="Ex.: Usar exemplos de escola, incluir respiração guiada curta..."
                 value={instrucaoExtra}
                 onChange={(e) => setInstrucaoExtra(e.target.value)}
-                disabled={generating}
               />
             </div>
 
@@ -971,7 +968,7 @@ export function MateriaisPacienteSection({
                 {generating ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Montando rascunho...
+                    Gerando...
                   </>
                 ) : (
                   <>

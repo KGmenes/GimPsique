@@ -535,6 +535,17 @@ export interface ConsultorioEndereco {
   updated_at: string
 }
 
+export type TipoVitrineDigital = 'site_proprio' | 'landing_page' | 'sistema_sob_medida'
+
+export interface VitrineDigitalInteresse {
+  id: string
+  psicologo_id: string
+  nome: string
+  email: string
+  tipo: TipoVitrineDigital
+  created_at: string
+}
+
 export const EMOCOES_OPTIONS = [
   'Calmo',
   'Ansioso',

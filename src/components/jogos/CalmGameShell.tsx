@@ -50,6 +50,7 @@ export function CalmGameShell({
 
   return (
     <div
+      data-game-root="true"
       style={{ colorScheme: 'light only' }}
       className="min-h-screen w-full bg-[#EFF6FF] text-[#132E53] flex flex-col justify-between px-3 py-4 sm:px-6 sm:py-6"
     >

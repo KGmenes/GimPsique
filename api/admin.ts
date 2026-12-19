@@ -347,6 +347,7 @@ export async function executarAdminAction(params: {
       let iaHistoricoMensal: unknown[] = []
       let feedbacksUsuarios: unknown[] = []
       let seedMktInteresses: unknown[] = []
+      let vitrineDigitalInteresses: unknown[] = []
       let jogosPersonalizadosPedidos: unknown[] = []
       let versoesNovidades: unknown[] = []
 
@@ -463,6 +464,23 @@ export async function executarAdminAction(params: {
         )
         seedMktInteresses = seedRes.rows
 
+        const vitrineRes = await pool.query(
+          `SELECT
+             v.id,
+             v.psicologo_id,
+             v.nome,
+             v.email,
+             v.tipo,
+             v.created_at,
+             p.crp AS psicologo_crp,
+             p.telefone AS psicologo_telefone
+           FROM public.vitrine_digital_interesses v
+           JOIN public.psicologos p ON p.id = v.psicologo_id
+           ORDER BY v.created_at DESC
+           LIMIT 300`,
+        )
+        vitrineDigitalInteresses = vitrineRes.rows
+
         const jogosPedRes = await pool.query(
           `SELECT
              j.id,
@@ -517,6 +535,7 @@ export async function executarAdminAction(params: {
           iaHistoricoMensal,
           feedbacksUsuarios,
           seedMktInteresses,
+          vitrineDigitalInteresses,
           jogosPersonalizadosPedidos,
           versoesNovidades,
           emailServiceConfigured: actorIsSuperAdmin ? Boolean(process.env.RESEND_API_KEY?.trim()) : undefined,

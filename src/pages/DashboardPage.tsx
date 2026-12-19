@@ -304,9 +304,7 @@ export function DashboardPage() {
       .filter(
         (s) =>
           s.confirmacao_paciente_status === 'remarcacao_solicitada' &&
-          (s.status === 'agendada' ||
-            s.status === 'confirmada' ||
-            s.status === 'aguardando_confirmacao'),
+          (s.status === 'agendada' || s.status === 'confirmada'),
       )
       .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
 
@@ -579,11 +577,18 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 sm:gap-4">
+            <GimPsiqueLogo
+              variant="light"
+              size="sm"
+              showSubtitle
+              className="md:hidden opacity-95"
+            />
             <GimPsiqueLogo
               variant="light"
               size="md"
-              className="hidden md:inline-block opacity-95"
+              showSubtitle
+              className="hidden md:inline-flex opacity-95"
             />
             <Button
               variant="outline"
@@ -1153,7 +1158,8 @@ export function DashboardPage() {
                                 Presença confirmada
                               </Badge>
                             )}
-                            {sessao.confirmacao_paciente_status === 'remarcacao_solicitada' && (
+                            {sessao.confirmacao_paciente_status === 'remarcacao_solicitada' &&
+                              sessao.status !== 'aguardando_confirmacao' && (
                               <Badge tone="rose">
                                 <CalendarClock className="h-3 w-3" />
                                 Paciente pediu remarcação

@@ -28,6 +28,7 @@ import {
   Video,
   Wallet,
 } from 'lucide-react'
+import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { ACCENT_PALETTE_LIST, getAccentPalette } from '@/lib/personalizacao'
 import { cn } from '@/lib/utils'
@@ -77,16 +78,16 @@ export function BrowserStageFrame({
             : 'border-[#DDD7CC] bg-white shadow-[0_20px_56px_-28px_rgba(19,46,83,0.18)]',
         )}
       >
-        {/* Barra superior de navegador limpa — endereço curto sem cortar */}
+        {/* Barra superior de navegador limpa — quebra em 2 linhas em telas estreitas sem cortar botões */}
         <div
           className={cn(
-            'flex items-center justify-between gap-2 border-b px-3.5 py-2.5 sm:px-5 sm:py-3',
+            'flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2.5 sm:px-5 sm:py-3',
             isDark
               ? 'border-white/[0.08] bg-[#070f20]'
               : 'border-slate-200/80 bg-slate-50/95',
           )}
         >
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="hidden sm:flex items-center gap-1.5 shrink-0">
             <span className={cn('h-2.5 w-2.5 rounded-full', isDark ? 'bg-white/20' : 'bg-rose-400/80')} />
             <span className={cn('h-2.5 w-2.5 rounded-full', isDark ? 'bg-white/15' : 'bg-amber-400/80')} />
             <span className={cn('h-2.5 w-2.5 rounded-full', isDark ? 'bg-white/15' : 'bg-emerald-400/80')} />
@@ -94,17 +95,17 @@ export function BrowserStageFrame({
 
           <div
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium whitespace-nowrap',
+              'inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap',
               isDark
                 ? 'border-white/10 bg-white/[0.05] text-slate-200'
                 : 'border-slate-200 bg-white text-slate-600 shadow-2xs',
             )}
           >
             <Lock className="h-3 w-3 shrink-0 text-emerald-500" />
-            <span className="font-mono">www.gimpsique.com.br</span>
+            <span className="font-mono truncate">www.gimpsique.com.br</span>
           </div>
 
-          <div className="shrink-0">{badge ?? <span className="inline-block w-6" />}</div>
+          <div className="max-w-full shrink-0">{badge ?? <span className="hidden sm:inline-block w-6" />}</div>
         </div>
 
         {/* Corpo fiel do GimPsique: sidebar real (md+) + área de conteúdo */}
@@ -142,26 +143,11 @@ export function BrowserStageFrame({
                       </div>
                     </>
                   ) : (
-                    <>
-                      <img
-                        src="/brand/logo-icon.png"
-                        alt="GimPsique"
-                        className="h-7 w-7 shrink-0 rounded-lg object-contain"
-                      />
-                      <div>
-                        <p
-                          className={cn(
-                            'font-display text-xs font-extrabold leading-tight',
-                            isDark ? 'text-white' : 'text-blue-950',
-                          )}
-                        >
-                          GimPsique
-                        </p>
-                        <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
-                          Psicologia
-                        </p>
-                      </div>
-                    </>
+                    <GimPsiqueLogo
+                      variant={isDark ? 'light' : 'default'}
+                      size="sm"
+                      showSubtitle
+                    />
                   )}
                 </div>
 
@@ -211,7 +197,7 @@ export function BrowserStageFrame({
                 />
                 <span>
                   <strong className={isDark ? 'text-slate-300' : 'text-slate-600'}>GimPsique</strong>{' '}
-                  • Gestão Clínica
+                  • Sistema para Psicólogos
                 </span>
               </div>
             </aside>
@@ -220,7 +206,7 @@ export function BrowserStageFrame({
           {/* Conteúdo principal */}
           <div
             className={cn(
-              'flex-1 p-4 sm:p-5 lg:p-6',
+              'flex-1 min-w-0 p-3 sm:p-5 lg:p-6',
               isDark ? 'bg-[#0b152a]' : 'bg-slate-50/70',
             )}
           >
@@ -1037,7 +1023,7 @@ export function FinanceiroReceitaSceneFrame() {
             Movimentações e Fluxo — Dezembro/2026
           </p>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-3">
             <div className="rounded-xl border border-emerald-200 bg-white p-3 shadow-2xs">
               <p className="text-[10px] font-semibold text-slate-500">Recebido</p>
               <p className="mt-1 font-display text-sm sm:text-base font-extrabold text-emerald-700">

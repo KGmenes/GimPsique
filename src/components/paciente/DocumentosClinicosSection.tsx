@@ -481,7 +481,6 @@ export function DocumentosClinicosSection({
                   id="ai-foco-adicional"
                   value={focoAdicional}
                   onChange={(e) => setFocoAdicional(e.target.value)}
-                  disabled={Boolean(generatingAction)}
                   placeholder="Ex.: Foco em higiene do sono, manejo de crises de ansiedade no trabalho..."
                   className="border-white/20 bg-white/10 text-white placeholder:text-blue-200/70 focus-visible:border-white/60"
                 />
@@ -560,35 +559,44 @@ export function DocumentosClinicosSection({
               <div className="flex flex-wrap items-center gap-2.5">
                 <Button
                   variant="secondary"
-                  disabled={Boolean(generatingAction) || isAiLimitReached}
+                  disabled={generatingAction === 'plano_terapeutico' || isAiLimitReached}
                   onClick={() => void handleGenerateWithAI('plano_terapeutico')}
                   className="bg-white text-blue-950 hover:bg-blue-50 font-semibold"
                 >
                   {generatingAction === 'plano_terapeutico' ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Gerando...
+                    </>
                   ) : (
-                    <Sparkles className="h-4 w-4 text-blue-700" />
+                    <>
+                      <Sparkles className="h-4 w-4 text-blue-700" />
+                      Gerar Plano Terapêutico com IA
+                    </>
                   )}
-                  Gerar Plano Terapêutico com IA
                 </Button>
 
                 <Button
                   variant="secondary"
-                  disabled={Boolean(generatingAction) || isAiLimitReached}
+                  disabled={generatingAction === 'atividade_terapeutica' || isAiLimitReached}
                   onClick={() => void handleGenerateWithAI('atividade_terapeutica')}
                   className="bg-blue-600/80 text-white border border-white/20 hover:bg-blue-600 font-semibold"
                 >
                   {generatingAction === 'atividade_terapeutica' ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Gerando...
+                    </>
                   ) : (
-                    <ClipboardList className="h-4 w-4" />
+                    <>
+                      <ClipboardList className="h-4 w-4" />
+                      Gerar Atividade para o Paciente
+                    </>
                   )}
-                  Gerar Atividade para o Paciente
                 </Button>
 
                 <Button
                   variant="ghost"
-                  disabled={Boolean(generatingAction)}
                   onClick={handleOpenManualEditor}
                   className="text-blue-100 hover:bg-white/15 hover:text-white"
                 >
@@ -699,14 +707,14 @@ export function DocumentosClinicosSection({
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={Boolean(generatingAction)}
+                  disabled={generatingAction === lastFailedAction}
                   onClick={() => void handleGenerateWithAI(lastFailedAction)}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Tentar novamente
                 </Button>
               )}
-              <Button size="sm" disabled={Boolean(generatingAction)} onClick={handleOpenManualEditor}>
+              <Button size="sm" onClick={handleOpenManualEditor}>
                 <FilePenLine className="h-3.5 w-3.5" />
                 Criar Manualmente
               </Button>

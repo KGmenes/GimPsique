@@ -1029,6 +1029,22 @@ export function SessaoModal({
         ]
       }
 
+      // Se havia pedido de remarcação e uma nova data/horário foi sugerida, limpa o aviso vermelho
+      // e deixa a sessão em "Aguardando confirmação" até o paciente confirmar (ou pedir nova remarcação).
+      const hadRescheduleRequest =
+        isEditing && sessaoInicial?.confirmacao_paciente_status === 'remarcacao_solicitada'
+      const dateTimeChanged =
+        isEditing &&
+        sessaoInicial &&
+        Math.abs(baseDate.getTime() - new Date(sessaoInicial.data_hora).getTime()) > 60_000
+      const shouldClearRescheduleFlag =
+        hadRescheduleRequest && (dateTimeChanged || status === 'aguardando_confirmacao')
+      const finalStatusForSave: SessaoStatus =
+        shouldClearRescheduleFlag &&
+        (status === 'remarcada' || status === 'agendada' || status === 'confirmada')
+          ? 'aguardando_confirmacao'
+          : status
+
       const baseRecord = {
         ...(psicologo?.id ? { psicologo_id: psicologo.id } : {}),
         paciente_id: targetPacienteId,
@@ -1043,7 +1059,10 @@ export function SessaoModal({
               null
             : null,
         link_teleconsulta: modalidade === 'online' ? linkTeleconsulta.trim() || null : null,
-        status,
+        status: finalStatusForSave,
+        ...(shouldClearRescheduleFlag
+          ? { confirmacao_paciente_status: null, confirmacao_paciente_em: null }
+          : {}),
         cobrar_falta: effectiveCobrarFalta,
         tratamento_cancelamento: finalTratamentoCancelamento,
         humor_escala: humorEscala,

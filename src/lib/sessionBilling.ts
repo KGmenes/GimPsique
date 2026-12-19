@@ -198,8 +198,35 @@ export function getReciboMotivoSessao(
 
 /**
  * Declaração de comparecimento só pode ser emitida para sessões efetivamente REALIZADAS
- * (nunca para falta, agendada futura, remarcada ou cancelada).
+ * e cuja data/hora já aconteceu (nunca para sessão futura, falta, remarcada ou cancelada).
  */
-export function canEmitirDeclaracaoSessao(sessao: Pick<Sessao, 'status'>): boolean {
-  return sessao.status === 'realizada'
+export function canEmitirDeclaracaoSessao(
+  sessao: Pick<Sessao, 'status' | 'data_hora'>,
+  nowMs = Date.now(),
+): boolean {
+  if (sessao.status !== 'realizada') return false
+  if (isFutureSession(sessao, nowMs)) return false
+  return true
+}
+
+/**
+ * Motivo simples em português quando uma sessão não pode gerar Declaração de Comparecimento.
+ */
+export function getDeclaracaoBloqueioMotivo(
+  sessao: Pick<Sessao, 'status' | 'data_hora'>,
+  nowMs = Date.now(),
+): string | null {
+  if (sessao.status === 'cancelada') {
+    return 'Não é possível emitir declaração para uma sessão cancelada.'
+  }
+  if (isAbsenceStatus(sessao.status)) {
+    return 'Não é possível emitir declaração para uma sessão com falta.'
+  }
+  if (isFutureSession(sessao, nowMs)) {
+    return 'Não é possível emitir declaração para uma sessão que ainda não aconteceu.'
+  }
+  if (sessao.status !== 'realizada') {
+    return 'A Declaração de Comparecimento só pode ser emitida depois que a sessão for marcada como Realizada.'
+  }
+  return null
 }

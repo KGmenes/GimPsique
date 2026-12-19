@@ -7,6 +7,7 @@ import {
   Crown,
   Eye,
   EyeOff,
+  Globe,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -105,6 +106,12 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
     return {
       title: 'SeedMKT — Anúncios',
       subtitle: 'Gestão de anúncios no Google e Instagram para psicólogos',
+    }
+  }
+  if (pathname.startsWith('/vitrine-digital')) {
+    return {
+      title: 'Vitrine Digital',
+      subtitle: 'Site próprio, landing page e aplicativo sob medida',
     }
   }
   if (pathname.startsWith('/admin')) {
@@ -530,6 +537,55 @@ export function AppShell() {
             </NavLink>
           </div>
 
+          {/* Item clicável Vitrine Digital (mesmo estilo dos outros itens, selo Em breve) */}
+          <div className="pt-1">
+            <NavLink
+              to="/vitrine-digital"
+              title={isCollapsedDesktop ? 'Vitrine Digital (Em breve)' : undefined}
+              onClick={() => setMobileMenuOpen(false)}
+              className={({ isActive }) =>
+                cn(
+                  'group flex rounded-xl text-sm font-medium transition-all duration-150',
+                  isCollapsedDesktop
+                    ? 'items-center justify-center p-2.5'
+                    : 'items-start gap-2.5 px-3.5 py-2.5',
+                  isActive
+                    ? 'bg-blue-700 text-white shadow-sm shadow-blue-700/20'
+                    : 'text-slate-600 hover:bg-blue-50/80 hover:text-blue-800',
+                )
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <Globe
+                    className={cn(
+                      'h-4.5 w-4.5 shrink-0 transition-colors',
+                      !isCollapsedDesktop && 'mt-0.5',
+                      isActive ? 'text-blue-100' : 'text-blue-600 group-hover:text-blue-700',
+                    )}
+                  />
+                  {!isCollapsedDesktop && (
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <span className="block leading-snug whitespace-normal">
+                        Vitrine Digital
+                      </span>
+                      <span
+                        className={cn(
+                          'inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none',
+                          isActive
+                            ? 'bg-white/20 text-white'
+                            : 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/80',
+                        )}
+                      >
+                        Em breve
+                      </span>
+                    </div>
+                  )}
+                </>
+              )}
+            </NavLink>
+          </div>
+
           {canAccessAdmin && (
             <div className="pt-4 mt-3 border-t border-slate-100">
               {!isCollapsedDesktop && (
@@ -575,19 +631,6 @@ export function AppShell() {
             </div>
           )}
         </nav>
-
-        {/* Aviso discreto no menu interno: novidades que virão (fora da página pública) */}
-        {!isCollapsedDesktop && (
-          <div className="px-3 pb-2">
-            <div className="flex items-start gap-2 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2.5 text-[11px] leading-relaxed text-slate-600">
-              <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600" />
-              <p>
-                <strong className="font-semibold text-slate-800">Em breve:</strong> site próprio e
-                sistema sob medida, feitos pra você, aqui mesmo.
-              </p>
-            </div>
-          </div>
-        )}
 
         {/* Privacy hint card */}
         <div className={cn('pb-3', isCollapsedDesktop ? 'px-2' : 'px-3')}>
@@ -711,10 +754,6 @@ export function AppShell() {
                 <MessageSquarePlus className="h-3.5 w-3.5 text-blue-600" />
                 Sugestões e reclamações
               </button>
-
-              <div className="flex justify-center pt-1 select-none opacity-80">
-                <GimPsiqueLogo size="sm" showSubtitle />
-              </div>
             </>
           )}
         </div>
@@ -915,7 +954,7 @@ export function AppShell() {
           </div>
         )}
 
-        <main className="flex-1 px-4 py-6 pb-28 sm:px-7 sm:py-8 sm:pb-24 lg:px-10 lg:py-9">
+        <main className="flex-1 px-4 py-6 pb-32 sm:px-7 sm:py-8 sm:pb-28 lg:px-10 lg:py-9 lg:pb-28">
           <div className="mx-auto max-w-7xl">
             <Outlet />
           </div>

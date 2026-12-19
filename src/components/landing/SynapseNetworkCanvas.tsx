@@ -1,51 +1,83 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 
 /* ============================================================================
-   Rede de neurônios com sinapses piscando (só na abertura da página de vendas)
-   - Impulsos de luz correm pelas conexões como pequenos relâmpagos e acendem os neurônios.
-   - Ao tocar com o dedo ou passar o mouse, as sinapses ficam mais fortes por poucos segundos
-     naquele ponto e depois voltam sozinhas ao ritmo calmo.
-   - A rede vai se rarefazendo (menos neurônios e conexões) conforme desce, até apagar no claro.
-   - Leve: poucos neurônios no celular, pausa fora da tela/aba oculta, respeita reduced-motion.
+   Abertura de sinapses orgânicas (cérebro + relâmpago + bobina de Tesla)
+   - Filamentos tortos e ramificados que afinam até a ponta (nada de linha reta
+     nem constelação).
+   - Flashes curtos e brilhantes percorrem os ramos e se intensificam por alguns
+     segundos perto de onde o dedo ou o mouse encosta.
+   - Leve no celular: menos ramos, FPS controlado, pausa fora da tela e respeita
+     prefers-reduced-motion.
    ============================================================================ */
 
-interface Neuron {
-  baseX: number
-  baseY: number
-  size: number
-  /** 0..1 — define quais neurônios somem primeiro na rarefação */
-  rank: number
-  phase: number
-  flash: number
-  visible: boolean
-  fade: number
-}
-
-interface Connection {
-  a: number
-  b: number
-}
-
-interface Impulse {
-  link: number
-  t: number
-  dir: 1 | -1
-  speed: number
+interface BranchSegment {
+  /** Pontos quebrados/orgânicos ao longo do ramo */
+  pts: { x: number; y: number }[]
+  /** Espessura inicial e final (afina até a ponta) */
+  widthStart: number
+  widthEnd: number
+  /** Profundidade da ramificação (0 = tronco, 1 = ramo, 2 = ponta fina) */
   depth: number
+  /** Índices dos filhos que nascem da ponta deste ramo */
+  children: number[]
+  /** Ponto médio para detectar proximidade do toque/mouse */
+  midX: number
+  midY: number
+  /** Brilho residual do flash (0..1.2) */
+  energy: number
+}
+
+interface ElectricFlash {
+  branchIdx: number
+  /** Progresso 0..1 ao longo do ramo */
+  progress: number
+  speed: number
   strength: number
-  seed: number
 }
 
-const BOOST_DURATION_MS = 2800
-const BOOST_RADIUS_PX = 170
-
-function hash01(n: number): number {
-  const s = Math.sin(n * 12.9898) * 43758.5453
-  return s - Math.floor(s)
-}
+const BOOST_DURATION_MS = 2600
+const BOOST_RADIUS_PX = 185
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v
+}
+
+function makeRng(seedStart: number) {
+  let s = seedStart % 2147483647
+  if (s <= 0) s += 2147483646
+  return () => {
+    s = (s * 16807) % 2147483647
+    return (s - 1) / 2147483646
+  }
+}
+
+/**
+ * Gera uma polilinha torta e orgânica (estilo dendrito / descarga de bobina de Tesla)
+ * usando deslocamento perpendicular aleatório sem nunca parecer linha reta.
+ */
+function buildCrookedPolyline(
+  x0: number,
+  y0: number,
+  angle: number,
+  length: number,
+  steps: number,
+  jitterAmp: number,
+  rng: () => number,
+): { x: number; y: number }[] {
+  const pts: { x: number; y: number }[] = [{ x: x0, y: y0 }]
+  let cx = x0
+  let cy = y0
+  let curAngle = angle
+  const segLen = length / steps
+
+  for (let i = 1; i <= steps; i += 1) {
+    // Desvio angular orgânico + pequena quebra de relâmpago
+    curAngle += (rng() - 0.5) * jitterAmp
+    cx += Math.cos(curAngle) * segLen
+    cy += Math.sin(curAngle) * segLen
+    pts.push({ x: cx, y: cy })
+  }
+  return pts
 }
 
 export function SynapseNetworkCanvas({ className = '' }: { className?: string }) {
@@ -63,12 +95,9 @@ export function SynapseNetworkCanvas({ className = '' }: { className?: string })
     let width = 0
     let height = 0
     let isMobile = false
-    let neurons: Neuron[] = []
-    let links: Connection[] = []
-    let adjacency: number[][] = []
-    let posX = new Float32Array(0)
-    let posY = new Float32Array(0)
-    let impulses: Impulse[] = []
+    let branches: BranchSegment[] = []
+    let rootIndices: number[] = []
+    let flashes: ElectricFlash[] = []
 
     let rafId = 0
     let isVisible = true
@@ -76,279 +105,283 @@ export function SynapseNetworkCanvas({ className = '' }: { className?: string })
     let lastFrameAt = 0
     let nextAmbientAt = 0
     let nextBoostAt = 0
-    let seedCounter = 1
 
     let pointerX = 0
     let pointerY = 0
     let lastTouchAt = -100000
 
-    function buildNetwork() {
+    function buildOrganicTrees() {
       isMobile = width < 640
-      const area = width * height
-      const target = Math.round(Math.min(isMobile ? 34 : 72, Math.max(20, area / (isMobile ? 9500 : 15500))))
-      const cols = Math.max(3, Math.round(Math.sqrt((target * width) / Math.max(height, 1))))
-      const rows = Math.max(3, Math.ceil(target / cols))
-      const cellW = width / cols
-      const cellH = height / rows
+      branches = []
+      rootIndices = []
+      flashes = []
 
-      neurons = []
-      let seed = 11
-      const rnd = () => {
-        seed = (seed * 16807) % 2147483647
-        return seed / 2147483647
+      const rng = makeRng(37 + Math.round(width * 0.1))
+
+      // Origens distribuídas ao redor da faixa escura, envolvendo a frase central de forma sutil
+      const origins: { x: number; y: number; baseAngle: number }[] = isMobile
+        ? [
+            { x: width * 0.04, y: height * 0.16, baseAngle: 0.25 },
+            { x: width * 0.96, y: height * 0.2, baseAngle: Math.PI - 0.3 },
+            { x: width * 0.08, y: height * 0.54, baseAngle: -0.15 },
+            { x: width * 0.92, y: height * 0.58, baseAngle: Math.PI + 0.18 },
+            { x: width * 0.28, y: height * 0.06, baseAngle: Math.PI * 0.52 },
+            { x: width * 0.74, y: height * 0.07, baseAngle: Math.PI * 0.48 },
+            { x: width * 0.18, y: height * 0.88, baseAngle: -Math.PI * 0.35 },
+            { x: width * 0.82, y: height * 0.9, baseAngle: -Math.PI * 0.65 },
+          ]
+        : [
+            { x: width * 0.02, y: height * 0.18, baseAngle: 0.22 },
+            { x: width * 0.04, y: height * 0.52, baseAngle: -0.08 },
+            { x: width * 0.08, y: height * 0.84, baseAngle: -0.32 },
+            { x: width * 0.98, y: height * 0.2, baseAngle: Math.PI - 0.22 },
+            { x: width * 0.96, y: height * 0.54, baseAngle: Math.PI + 0.1 },
+            { x: width * 0.92, y: height * 0.84, baseAngle: Math.PI + 0.34 },
+            { x: width * 0.24, y: height * 0.04, baseAngle: Math.PI * 0.48 },
+            { x: width * 0.5, y: height * 0.03, baseAngle: Math.PI * 0.5 },
+            { x: width * 0.76, y: height * 0.05, baseAngle: Math.PI * 0.52 },
+            { x: width * 0.32, y: height * 0.95, baseAngle: -Math.PI * 0.45 },
+            { x: width * 0.68, y: height * 0.95, baseAngle: -Math.PI * 0.55 },
+          ]
+
+      const baseLen = isMobile ? Math.min(width, height) * 0.27 : Math.min(width * 0.17, 210)
+
+      function growBranch(
+        x: number,
+        y: number,
+        angle: number,
+        length: number,
+        depth: number,
+        maxDepth: number,
+      ): number {
+        const steps = depth === 0 ? 7 : depth === 1 ? 6 : 5
+        const jitter = depth === 0 ? 0.58 : depth === 1 ? 0.72 : 0.88
+        const pts = buildCrookedPolyline(x, y, angle, length, steps, jitter, rng)
+        const mid = pts[Math.floor(pts.length / 2)]
+        const widthStart = depth === 0 ? 1.55 : depth === 1 ? 0.95 : 0.55
+        const widthEnd = depth === 0 ? 0.9 : depth === 1 ? 0.5 : 0.22
+
+        const idx = branches.length
+        branches.push({
+          pts,
+          widthStart,
+          widthEnd,
+          depth,
+          children: [],
+          midX: mid.x,
+          midY: mid.y,
+          energy: 0,
+        })
+
+        if (depth < maxDepth) {
+          const endPt = pts[pts.length - 1]
+          const prevPt = pts[pts.length - 2]
+          const tipAngle = Math.atan2(endPt.y - prevPt.y, endPt.x - prevPt.x)
+          const childCount = depth === 0 ? (isMobile ? 2 : 3) : 2
+
+          for (let c = 0; c < childCount; c += 1) {
+            const spread =
+              childCount === 3
+                ? (c - 1) * 0.55 + (rng() - 0.5) * 0.25
+                : (c === 0 ? -1 : 1) * (0.34 + rng() * 0.38)
+            const childLen = length * (0.58 + rng() * 0.2)
+            // Um ramo nasce às vezes no meio do caminho para parecer dendrito/relâmpago real
+            const spawnPt =
+              depth === 0 && c === 2 && pts.length > 4
+                ? pts[Math.floor(pts.length * 0.6)]
+                : endPt
+            const childIdx = growBranch(
+              spawnPt.x,
+              spawnPt.y,
+              tipAngle + spread,
+              childLen,
+              depth + 1,
+              maxDepth,
+            )
+            branches[idx].children.push(childIdx)
+          }
+        }
+
+        return idx
       }
-      for (let r = 0; r < rows; r += 1) {
-        for (let c = 0; c < cols; c += 1) {
-          neurons.push({
-            baseX: (c + 0.15 + rnd() * 0.7) * cellW,
-            baseY: (r + 0.15 + rnd() * 0.7) * cellH,
-            size: 1.4 + rnd() * 1.5,
-            rank: rnd(),
-            phase: rnd() * Math.PI * 2,
-            flash: 0,
-            visible: true,
-            fade: 0,
-          })
+
+      const maxDepth = isMobile ? 2 : 2
+      for (const orig of origins) {
+        const trunkCount = isMobile ? 1 : 2
+        for (let t = 0; t < trunkCount; t += 1) {
+          const angOffset = trunkCount === 2 ? (t === 0 ? -0.35 : 0.35) + (rng() - 0.5) * 0.2 : 0
+          const rootIdx = growBranch(
+            orig.x,
+            orig.y,
+            orig.baseAngle + angOffset,
+            baseLen * (0.85 + rng() * 0.35),
+            0,
+            maxDepth,
+          )
+          rootIndices.push(rootIdx)
         }
       }
-
-      // Rarefação: perto do fim da faixa escura sobram poucos neurônios e a rede se apaga
-      const fadeStart = height * 0.5
-      const fadeEnd = height * 0.97
-      for (const n of neurons) {
-        const f = clamp01((n.baseY - fadeStart) / Math.max(1, fadeEnd - fadeStart))
-        n.fade = f
-        n.visible = n.rank >= f * 0.96
-      }
-
-      posX = new Float32Array(neurons.length)
-      posY = new Float32Array(neurons.length)
-
-      // Conexões: cada neurônio liga aos vizinhos mais próximos
-      const maxDist = Math.max(cellW, cellH) * 1.75
-      const seen = new Set<string>()
-      links = []
-      adjacency = neurons.map(() => [])
-      for (let i = 0; i < neurons.length; i += 1) {
-        const near: { j: number; d: number }[] = []
-        for (let j = 0; j < neurons.length; j += 1) {
-          if (i === j) continue
-          const dx = neurons[i].baseX - neurons[j].baseX
-          const dy = neurons[i].baseY - neurons[j].baseY
-          const d = Math.hypot(dx, dy)
-          if (d <= maxDist) near.push({ j, d })
-        }
-        near.sort((p, q) => p.d - q.d)
-        for (const { j } of near.slice(0, 3)) {
-          const key = i < j ? `${i}-${j}` : `${j}-${i}`
-          if (seen.has(key)) continue
-          seen.add(key)
-          const idx = links.length
-          links.push({ a: i, b: j })
-          adjacency[i].push(idx)
-          adjacency[j].push(idx)
-        }
-      }
-      impulses = []
     }
 
-    function updatePositions(now: number) {
-      const amp = isMobile ? 2 : 3.5
-      for (let i = 0; i < neurons.length; i += 1) {
-        const n = neurons[i]
-        posX[i] = n.baseX + Math.sin(now * 0.00035 + n.phase) * amp
-        posY[i] = n.baseY + Math.cos(now * 0.0003 + n.phase * 1.3) * amp
-      }
-    }
-
-    function linkVisible(l: Connection): boolean {
-      return neurons[l.a].visible && neurons[l.b].visible
-    }
-
-    function spawnImpulse(
-      linkIdx: number,
-      dir: 1 | -1,
-      strength: number,
-      speedMul: number,
-      depth: number,
-    ) {
-      const maxImpulses = isMobile ? 22 : 42
-      if (impulses.length >= maxImpulses) return
-      const l = links[linkIdx]
-      const len = Math.hypot(posX[l.a] - posX[l.b], posY[l.a] - posY[l.b]) || 1
-      const pxPerMs = (isMobile ? 0.26 : 0.34) * speedMul
-      seedCounter += 1
-      impulses.push({
-        link: linkIdx,
-        t: dir === 1 ? 0 : 1,
-        dir,
-        speed: pxPerMs / len,
-        depth,
+    function spawnFlash(branchIdx: number, strength: number, speedMul = 1) {
+      const maxFlashes = isMobile ? 16 : 32
+      if (flashes.length >= maxFlashes) return
+      flashes.push({
+        branchIdx,
+        progress: 0,
+        speed: (0.0022 + Math.random() * 0.0014) * speedMul,
         strength,
-        seed: seedCounter * 3.17,
       })
     }
 
-    function pickVisibleLink(): number {
-      if (links.length === 0) return -1
-      for (let attempt = 0; attempt < 8; attempt += 1) {
-        const idx = Math.floor(Math.random() * links.length)
-        if (linkVisible(links[idx])) return idx
+    function pickNearestBranch(px: number, py: number): number {
+      const near: number[] = []
+      for (let i = 0; i < branches.length; i += 1) {
+        const b = branches[i]
+        if (Math.hypot(b.midX - px, b.midY - py) <= BOOST_RADIUS_PX) {
+          near.push(i)
+        }
       }
-      return -1
+      if (near.length === 0) return -1
+      return near[Math.floor(Math.random() * near.length)]
     }
 
-    function pickLinkNearPointer(): number {
-      const candidates: number[] = []
-      for (let i = 0; i < links.length; i += 1) {
-        const l = links[i]
-        if (!linkVisible(l)) continue
-        const mx = (posX[l.a] + posX[l.b]) / 2
-        const my = (posY[l.a] + posY[l.b]) / 2
-        if (Math.hypot(mx - pointerX, my - pointerY) <= BOOST_RADIUS_PX) candidates.push(i)
+    function drawTaperedBranch(
+      c: CanvasRenderingContext2D,
+      b: BranchSegment,
+      color: string,
+      widthMul = 1,
+      maxProgress = 1,
+    ) {
+      const pts = b.pts
+      const totalSegs = pts.length - 1
+      if (totalSegs <= 0) return
+      const limitSeg = Math.max(1, Math.ceil(totalSegs * clamp01(maxProgress)))
+
+      c.strokeStyle = color
+      c.lineCap = 'round'
+      c.lineJoin = 'round'
+
+      for (let s = 0; s < limitSeg; s += 1) {
+        const u = s / totalSegs
+        const w = (b.widthStart + (b.widthEnd - b.widthStart) * u) * widthMul
+        c.lineWidth = Math.max(0.25, w)
+        c.beginPath()
+        c.moveTo(pts[s].x, pts[s].y)
+        c.lineTo(pts[s + 1].x, pts[s + 1].y)
+        c.stroke()
       }
-      if (candidates.length === 0) return -1
-      return candidates[Math.floor(Math.random() * candidates.length)]
     }
 
-    function drawStaticOrFrame(now: number, dt: number, animate: boolean) {
+    function drawFrame(now: number, dt: number, animate: boolean) {
       if (!ctx || width <= 0 || height <= 0) return
       ctx.clearRect(0, 0, width, height)
-      updatePositions(now)
 
       const boost = animate ? clamp01(1 - (now - lastTouchAt) / BOOST_DURATION_MS) : 0
 
       if (animate) {
-        if (now >= nextAmbientAt) {
-          const idx = pickVisibleLink()
-          if (idx >= 0) spawnImpulse(idx, Math.random() < 0.5 ? 1 : -1, 0.9, 1, 0)
-          nextAmbientAt = now + (isMobile ? 650 : 420) + Math.random() * (isMobile ? 950 : 700)
+        // Flashes ambientais curtos percorrendo troncos até as pontas
+        if (now >= nextAmbientAt && rootIndices.length > 0) {
+          const rootIdx = rootIndices[Math.floor(Math.random() * rootIndices.length)]
+          spawnFlash(rootIdx, 0.92, 1)
+          nextAmbientAt = now + (isMobile ? 540 : 340) + Math.random() * (isMobile ? 760 : 520)
         }
+
+        // Resposta ao toque/mouse: dispara descargas mais fortes nos ramos próximos
         if (boost > 0 && now >= nextBoostAt) {
-          const idx = pickLinkNearPointer()
+          const idx = pickNearestBranch(pointerX, pointerY)
           if (idx >= 0) {
-            const l = links[idx]
-            const da = Math.hypot(posX[l.a] - pointerX, posY[l.a] - pointerY)
-            const db = Math.hypot(posX[l.b] - pointerX, posY[l.b] - pointerY)
-            spawnImpulse(idx, da < db ? 1 : -1, 1.25, 1.7, 0)
+            spawnFlash(idx, 1.25, 1.5)
           }
-          nextBoostAt = now + 60 + (1 - boost) * 240
+          nextBoostAt = now + 55 + (1 - boost) * 190
         }
-      }
 
-      // Conexões base (finas)
-      ctx.lineWidth = 1
-      ctx.strokeStyle = 'rgba(120, 170, 255, 0.14)'
-      ctx.beginPath()
-      for (const l of links) {
-        if (!linkVisible(l)) continue
-        ctx.moveTo(posX[l.a], posY[l.a])
-        ctx.lineTo(posX[l.b], posY[l.b])
-      }
-      ctx.stroke()
+        // Atualiza flashes e propaga para os ramos filhos
+        const nextFlashes: ElectricFlash[] = []
+        for (const fl of flashes) {
+          fl.progress += fl.speed * dt
+          const b = branches[fl.branchIdx]
+          b.energy = Math.max(b.energy, fl.strength * (1 - fl.progress * 0.25))
 
-      // Conexões mais fortes perto de onde a pessoa tocou
-      if (boost > 0) {
-        for (const l of links) {
-          if (!linkVisible(l)) continue
-          const mx = (posX[l.a] + posX[l.b]) / 2
-          const my = (posY[l.a] + posY[l.b]) / 2
-          const d = Math.hypot(mx - pointerX, my - pointerY)
-          if (d > BOOST_RADIUS_PX) continue
-          const falloff = 1 - d / BOOST_RADIUS_PX
-          ctx.strokeStyle = `rgba(150, 200, 255, ${(0.42 * boost * falloff).toFixed(3)})`
-          ctx.lineWidth = 1.2
-          ctx.beginPath()
-          ctx.moveTo(posX[l.a], posY[l.a])
-          ctx.lineTo(posX[l.b], posY[l.b])
-          ctx.stroke()
-        }
-      }
-
-      // Impulsos (relâmpagos de luz pelas conexões)
-      if (animate) {
-        const next: Impulse[] = []
-        const frameBucket = Math.floor(now / 70)
-        for (const imp of impulses) {
-          const l = links[imp.link]
-          imp.t += imp.dir * imp.speed * dt
-          const finished = imp.dir === 1 ? imp.t >= 1 : imp.t <= 0
-          const ax = posX[l.a]
-          const ay = posY[l.a]
-          const bx = posX[l.b]
-          const by = posY[l.b]
-          const dx = bx - ax
-          const dy = by - ay
-          const len = Math.hypot(dx, dy) || 1
-          const nx = -dy / len
-          const ny = dx / len
-          const headT = clamp01(imp.t)
-          const tailT = clamp01(imp.t - imp.dir * 0.24)
-          const fadeMul = 1 - Math.max(neurons[l.a].fade, neurons[l.b].fade) * 0.7
-
-          const pts = 6
-          ctx.beginPath()
-          for (let i = 0; i <= pts; i += 1) {
-            const u = tailT + ((headT - tailT) * i) / pts
-            const jitter =
-              i === 0 || i === pts ? 0 : (hash01(imp.seed + i * 7.3 + frameBucket) - 0.5) * 9
-            const px = ax + dx * u + nx * jitter
-            const py = ay + dy * u + ny * jitter
-            if (i === 0) ctx.moveTo(px, py)
-            else ctx.lineTo(px, py)
-          }
-          ctx.lineCap = 'round'
-          ctx.lineJoin = 'round'
-          ctx.strokeStyle = `rgba(110, 175, 255, ${(0.2 * imp.strength * fadeMul).toFixed(3)})`
-          ctx.lineWidth = 4
-          ctx.stroke()
-          ctx.strokeStyle = `rgba(214, 235, 255, ${Math.min(1, 0.92 * imp.strength * fadeMul).toFixed(3)})`
-          ctx.lineWidth = 1.3
-          ctx.stroke()
-
-          if (finished) {
-            const target = imp.dir === 1 ? l.b : l.a
-            neurons[target].flash = Math.min(1.2, 0.8 + imp.strength * 0.3)
-            if (imp.depth < 3 && Math.random() < 0.62) {
-              const options = adjacency[target].filter((idx) => idx !== imp.link && linkVisible(links[idx]))
-              if (options.length > 0) {
-                const nextIdx = options[Math.floor(Math.random() * options.length)]
-                const nl = links[nextIdx]
-                spawnImpulse(nextIdx, nl.a === target ? 1 : -1, imp.strength * 0.88, 1, imp.depth + 1)
+          if (fl.progress >= 1) {
+            for (const childIdx of b.children) {
+              if (Math.random() < 0.78) {
+                spawnFlash(childIdx, fl.strength * 0.88, 1.08)
               }
             }
           } else {
-            next.push(imp)
+            nextFlashes.push(fl)
           }
         }
-        impulses = next
+        flashes = nextFlashes
       }
 
-      // Neurônios
-      for (let i = 0; i < neurons.length; i += 1) {
-        const n = neurons[i]
-        if (!n.visible) continue
-        if (animate) n.flash = Math.max(0, n.flash - dt * 0.0018)
-        const fadeMul = 1 - n.fade * 0.65
-        let near = 0
-        if (boost > 0) {
-          const d = Math.hypot(posX[i] - pointerX, posY[i] - pointerY)
-          if (d < BOOST_RADIUS_PX) near = (1 - d / BOOST_RADIUS_PX) * boost
+      // 1. Filamentos base (sutis, orgânicos, afinando até a ponta)
+      for (let i = 0; i < branches.length; i += 1) {
+        const b = branches[i]
+        if (animate) {
+          b.energy = Math.max(0, b.energy - dt * 0.0024)
         }
-        const glow = Math.min(1, n.flash + near * 0.7)
-        if (glow > 0.04) {
-          ctx.fillStyle = `rgba(120, 180, 255, ${(0.16 * glow * fadeMul).toFixed(3)})`
+
+        let nearBoost = 0
+        if (boost > 0) {
+          const d = Math.hypot(b.midX - pointerX, b.midY - pointerY)
+          if (d < BOOST_RADIUS_PX) {
+            nearBoost = (1 - d / BOOST_RADIUS_PX) * boost
+          }
+        }
+
+        // Diminui levemente a opacidade bem no centro onde fica a frase grande para leitura limpa
+        const centerDistX = Math.abs(b.midX - width * 0.5) / (width * 0.5)
+        const centerDistY = Math.abs(b.midY - height * 0.42) / (height * 0.5)
+        const centerClear = clamp01((centerDistX * 0.8 + centerDistY * 0.65 - 0.18) / 0.55)
+        const baseAlpha = (0.09 + centerClear * 0.13) * (b.depth === 0 ? 1 : b.depth === 1 ? 0.85 : 0.68)
+
+        drawTaperedBranch(
+          ctx,
+          b,
+          `rgba(120, 175, 255, ${(baseAlpha + nearBoost * 0.24).toFixed(3)})`,
+          1,
+        )
+
+        // Brilho de flash curto (halo azul elétrico + núcleo branco-azulado)
+        const activeEnergy = Math.min(1.2, b.energy + nearBoost * 0.55)
+        if (activeEnergy > 0.05) {
+          drawTaperedBranch(
+            ctx,
+            b,
+            `rgba(96, 165, 250, ${(0.28 * activeEnergy).toFixed(3)})`,
+            2.9,
+          )
+          drawTaperedBranch(
+            ctx,
+            b,
+            `rgba(224, 242, 254, ${Math.min(0.95, 0.78 * activeEnergy).toFixed(3)})`,
+            1.15,
+          )
+        }
+      }
+
+      // 2. Cabeça brilhante dos flashes correndo pelos ramos
+      if (animate) {
+        for (const fl of flashes) {
+          const b = branches[fl.branchIdx]
+          const segFloat = clamp01(fl.progress) * (b.pts.length - 1)
+          const idx0 = Math.min(b.pts.length - 2, Math.floor(segFloat))
+          const frac = segFloat - idx0
+          const hx = b.pts[idx0].x + (b.pts[idx0 + 1].x - b.pts[idx0].x) * frac
+          const hy = b.pts[idx0].y + (b.pts[idx0 + 1].y - b.pts[idx0].y) * frac
+
+          ctx.fillStyle = `rgba(147, 197, 253, ${(0.26 * fl.strength).toFixed(3)})`
           ctx.beginPath()
-          ctx.arc(posX[i], posY[i], n.size + 7 * glow, 0, Math.PI * 2)
+          ctx.arc(hx, hy, b.depth === 0 ? 6.5 : 4.2, 0, Math.PI * 2)
+          ctx.fill()
+
+          ctx.fillStyle = `rgba(240, 249, 255, ${Math.min(1, 0.92 * fl.strength).toFixed(3)})`
+          ctx.beginPath()
+          ctx.arc(hx, hy, b.depth === 0 ? 2.1 : 1.35, 0, Math.PI * 2)
           ctx.fill()
         }
-        ctx.fillStyle = `rgba(${170 + Math.round(60 * glow)}, ${205 + Math.round(40 * glow)}, 255, ${(
-          (0.5 + 0.5 * glow) *
-          fadeMul
-        ).toFixed(3)})`
-        ctx.beginPath()
-        ctx.arc(posX[i], posY[i], n.size + glow * 1.1, 0, Math.PI * 2)
-        ctx.fill()
       }
     }
 
@@ -364,19 +397,19 @@ export function SynapseNetworkCanvas({ className = '' }: { className?: string })
       if (nextW !== width || nextH !== height) {
         width = nextW
         height = nextH
-        buildNetwork()
+        buildOrganicTrees()
       }
-      drawStaticOrFrame(performance.now(), 16, false)
+      drawFrame(performance.now(), 16, false)
     }
 
     function tick(now: number) {
       rafId = 0
       if (!isVisible || !isTabVisible) return
-      const minGap = isMobile ? 28 : 16
+      const minGap = isMobile ? 30 : 16
       if (now - lastFrameAt >= minGap) {
         const dt = Math.min(50, lastFrameAt ? now - lastFrameAt : 16)
         lastFrameAt = now
-        drawStaticOrFrame(now, dt, true)
+        drawFrame(now, dt, true)
       }
       rafId = window.requestAnimationFrame(tick)
     }
@@ -425,7 +458,6 @@ export function SynapseNetworkCanvas({ className = '' }: { className?: string })
     document.addEventListener('visibilitychange', onVisibility)
 
     if (!reducedMotion) {
-      // Só escuta (sem bloquear): a rolagem da página continua normal no celular
       host.addEventListener('pointermove', onPointer, { passive: true })
       host.addEventListener('pointerdown', onPointer, { passive: true })
     }
@@ -453,58 +485,108 @@ export function SynapseNetworkCanvas({ className = '' }: { className?: string })
 }
 
 /* ============================================================================
-   Borda viva entre o azul profundo e a parte clara — corte recortado (sem degradê),
-   com um pulso fino de luz correndo pela borda.
+   Divisão limpa e reta entre a abertura escura (#040A1C) e a parte clara (#FFFFFF),
+   sem serrilhado e sem degradê — apenas filamentos finos e tortos atravessando
+   suavemente para o fundo claro.
    ============================================================================ */
-const EDGE_Y = [20, 13, 24, 16, 27, 12, 21, 26, 15, 23, 11, 19, 25, 14, 22, 17, 28, 13, 20, 24, 15, 26, 12, 21, 18]
-
 export function SynapseEdge({ className = '' }: { className?: string }) {
-  const [reduced, setReduced] = useState(false)
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    setReduced(window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  }, [])
-
-  const step = 1200 / (EDGE_Y.length - 1)
-  const edgePoints = EDGE_Y.map((y, i) => `${(i * step).toFixed(1)},${y}`).join(' ')
-
   return (
-    <div aria-hidden="true" className={`pointer-events-none relative h-6 w-full sm:h-8 ${className}`}>
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none relative z-20 h-0 w-full select-none ${className}`}
+    >
+      {/* Linha reta limpa separando os dois mundos */}
+      <div className="h-[1px] w-full bg-[#2563EB]/45" />
+
+      {/* Filamentos finos e ramificados que nascem na borda reta e atravessam para o claro */}
       <svg
-        viewBox="0 0 1200 32"
+        viewBox="0 0 1200 54"
         preserveAspectRatio="none"
-        className="absolute inset-x-0 bottom-0 block h-full w-full"
+        className="absolute inset-x-0 -top-2 h-11 sm:h-13 w-full overflow-visible"
       >
-        <polygon fill="#FFFFFF" points={`${edgePoints} 1200,32 0,32`} />
-        <polyline
-          fill="none"
-          stroke="#4F8EF7"
-          strokeOpacity="0.85"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-          points={edgePoints}
-        />
-        {!reduced && (
-          <polyline
-            fill="none"
-            stroke="#D6EBFF"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            pathLength={1000}
-            strokeDasharray="60 940"
-            points={edgePoints}
-          >
-            <animate
-              attributeName="stroke-dashoffset"
-              from="0"
-              to="-1000"
-              dur="9s"
-              repeatCount="indefinite"
-            />
-          </polyline>
-        )}
+        <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+          {/* Filamento esquerdo */}
+          <path
+            d="M 118 0 L 122 10 L 114 21 L 120 33 L 112 45"
+            stroke="#2563EB"
+            strokeOpacity="0.42"
+            strokeWidth="1.25"
+          />
+          <path
+            d="M 114 21 L 103 29 L 97 38"
+            stroke="#3B82F6"
+            strokeOpacity="0.32"
+            strokeWidth="0.75"
+          />
+          <path
+            d="M 120 33 L 129 41 L 134 48"
+            stroke="#3B82F6"
+            strokeOpacity="0.25"
+            strokeWidth="0.6"
+          />
+
+          {/* Filamento centro-esquerda */}
+          <path
+            d="M 356 0 L 352 12 L 361 23 L 355 36 L 362 47"
+            stroke="#1D4ED8"
+            strokeOpacity="0.38"
+            strokeWidth="1.15"
+          />
+          <path
+            d="M 361 23 L 374 31 L 382 39"
+            stroke="#2563EB"
+            strokeOpacity="0.26"
+            strokeWidth="0.7"
+          />
+
+          {/* Filamento central delicado */}
+          <path
+            d="M 608 0 L 613 11 L 605 22 L 611 32 L 606 42"
+            stroke="#2563EB"
+            strokeOpacity="0.34"
+            strokeWidth="1.05"
+          />
+          <path
+            d="M 605 22 L 594 31 L 589 39"
+            stroke="#60A5FA"
+            strokeOpacity="0.3"
+            strokeWidth="0.65"
+          />
+
+          {/* Filamento centro-direita */}
+          <path
+            d="M 852 0 L 847 13 L 857 25 L 851 39 L 858 50"
+            stroke="#1D4ED8"
+            strokeOpacity="0.4"
+            strokeWidth="1.2"
+          />
+          <path
+            d="M 857 25 L 870 33 L 877 42"
+            stroke="#3B82F6"
+            strokeOpacity="0.28"
+            strokeWidth="0.7"
+          />
+          <path
+            d="M 847 13 L 836 22 L 831 30"
+            stroke="#60A5FA"
+            strokeOpacity="0.25"
+            strokeWidth="0.6"
+          />
+
+          {/* Filamento direito */}
+          <path
+            d="M 1086 0 L 1091 11 L 1082 23 L 1089 35 L 1083 46"
+            stroke="#2563EB"
+            strokeOpacity="0.42"
+            strokeWidth="1.2"
+          />
+          <path
+            d="M 1082 23 L 1070 32 L 1064 41"
+            stroke="#3B82F6"
+            strokeOpacity="0.28"
+            strokeWidth="0.7"
+          />
+        </g>
       </svg>
     </div>
   )

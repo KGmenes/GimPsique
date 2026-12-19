@@ -410,9 +410,7 @@ export function AgendaPage() {
     .filter(
       (s) =>
         s.confirmacao_paciente_status === 'remarcacao_solicitada' &&
-        (s.status === 'agendada' ||
-          s.status === 'confirmada' ||
-          s.status === 'aguardando_confirmacao'),
+        (s.status === 'agendada' || s.status === 'confirmada'),
     )
     .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
 
@@ -935,7 +933,8 @@ export function AgendaPage() {
                                   Presença confirmada
                                 </span>
                               )}
-                              {sessao.confirmacao_paciente_status === 'remarcacao_solicitada' && (
+                              {sessao.confirmacao_paciente_status === 'remarcacao_solicitada' &&
+                                sessao.status !== 'aguardando_confirmacao' && (
                                 <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
                                   <CalendarClock className="h-3 w-3 shrink-0" />
                                   Paciente pediu remarcação
