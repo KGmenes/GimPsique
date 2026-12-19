@@ -115,7 +115,7 @@ export function SegurancaContaSection() {
     try {
       const res = await iniciarAtivacao2FA({ forcarNovo })
       const dataUrl = await QRCode.toDataURL(res.otpauthUrl, {
-        width: 260,
+        scale: 8,
         margin: 4,
         errorCorrectionLevel: 'M',
         color: { dark: '#000000', light: '#ffffff' },
@@ -570,13 +570,19 @@ export function SegurancaContaSection() {
               ) : (
                 <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 sm:p-5 space-y-4">
                   <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-                    <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 sm:w-64 shrink-0 self-center sm:self-start">
+                    <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:w-80 w-full shrink-0 self-center sm:self-start">
                       {qrDataUrl && (
-                        <img
-                          src={qrDataUrl}
-                          alt="QR Code para aplicativo autenticador"
-                          className="h-52 w-52 bg-white rounded-lg"
-                        />
+                        <div
+                          className="inline-flex items-center justify-center rounded-xl border border-slate-200 p-3 shadow-2xs max-w-full"
+                          style={{ backgroundColor: '#ffffff' }}
+                        >
+                          <img
+                            src={qrDataUrl}
+                            alt="QR Code para aplicativo autenticador"
+                            className="block h-56 w-56 sm:h-64 sm:w-64 max-w-full aspect-square"
+                            style={{ imageRendering: 'pixelated', backgroundColor: '#ffffff' }}
+                          />
+                        </div>
                       )}
                       {manualSecret && (
                         <div className="w-full space-y-1.5 border-t border-slate-100 pt-2.5">

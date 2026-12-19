@@ -182,7 +182,7 @@ function decryptTotpSecret(payload: string, databaseUrl: string): string | null 
   }
 }
 
-function encodeBase32(bytes: Buffer): string {
+export function encodeBase32(bytes: Buffer): string {
   let bits = 0
   let value = 0
   let output = ''
@@ -218,7 +218,7 @@ function decodeBase32(input: string): Buffer {
   return Buffer.from(out)
 }
 
-function computeTotpAtCounter(secretBase32: string, counter: number): string {
+export function computeTotpAtCounter(secretBase32: string, counter: number): string {
   const key = decodeBase32(secretBase32)
   const buf = Buffer.alloc(8)
   const high = Math.floor(counter / 0x100000000)
@@ -235,15 +235,23 @@ function computeTotpAtCounter(secretBase32: string, counter: number): string {
   return String(binCode % 1_000_000).padStart(6, '0')
 }
 
-function isValidBase32Secret(value: string | null | undefined): value is string {
-  return typeof value === 'string' && /^[A-Z2-7]{16,64}$/.test(value)
+export function isValidBase32Secret(value: string | null | undefined): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[A-Z2-7]{16,64}$/.test(value) &&
+    value.length % 8 === 0
+  )
 }
 
-function buildOtpAuthUri(params: {
+export function buildOtpAuthUri(params: {
   secretBase32: string
   email: string
   isOwner: boolean
 }): string {
+  const cleanSecret = params.secretBase32.trim().toUpperCase().replace(/=+$/g, '')
+  if (!isValidBase32Secret(cleanSecret)) {
+    throw new Error('INVALID_BASE32_SECRET')
+  }
   const issuer = 'GimPsique'
   const cleanEmail = params.email
     .trim()
@@ -253,10 +261,18 @@ function buildOtpAuthUri(params: {
   const safeAccount = params.isOwner
     ? `admin-${cleanEmail || 'gimpsique'}`
     : cleanEmail || 'conta'
-  return `otpauth://totp/${issuer}:${safeAccount}?secret=${params.secretBase32}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`
+  // Padrão oficial Google Authenticator Key URI Format:
+  // - otpauth://totp/ (TOTP: 6 dígitos, SHA1, 30 segundos por padrão)
+  // - emissor e conta separados por ":" literal, com conta URL-encoded (@ -> %40)
+  // - segredo Base32 puro (A-Z e 2-7, múltiplo de 8, sem espaços nem "=")
+  // - emissor GimPsique idêntico no prefixo do label e no parâmetro issuer
+  // - sem parâmetros repetidos, inventados ou redundantes (QR mais limpo e menos denso)
+  const encodedIssuer = encodeURIComponent(issuer)
+  const encodedAccount = encodeURIComponent(safeAccount)
+  return `otpauth://totp/${encodedIssuer}:${encodedAccount}?secret=${cleanSecret}&issuer=${encodedIssuer}`
 }
 
-function verifyTotpCode(secretBase32: string, rawCode: string, nowMs = Date.now()): boolean {
+export function verifyTotpCode(secretBase32: string, rawCode: string, nowMs = Date.now()): boolean {
   const digits = rawCode.replace(/\D/g, '')
   if (digits.length !== 6) return false
   const step = Math.floor(nowMs / 30_000)

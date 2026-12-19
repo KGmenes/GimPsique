@@ -61,7 +61,7 @@ export function TwoFactorGate({
       const res = await iniciarAtivacao2FA({ forcarNovo })
       setManualSecret(res.manualSecret)
       const dataUrl = await QRCode.toDataURL(res.otpauthUrl, {
-        width: 260,
+        scale: 8,
         margin: 4,
         errorCorrectionLevel: 'M',
         color: { dark: '#000000', light: '#ffffff' },
@@ -89,7 +89,7 @@ export function TwoFactorGate({
         if (!active) return
         setManualSecret(res.manualSecret)
         const dataUrl = await QRCode.toDataURL(res.otpauthUrl, {
-          width: 260,
+          scale: 8,
           margin: 4,
           errorCorrectionLevel: 'M',
           color: { dark: '#000000', light: '#ffffff' },
@@ -290,11 +290,17 @@ export function TwoFactorGate({
                       1. Escaneie o QR Code no aplicativo autenticador:
                     </p>
                     {qrDataUrl && (
-                      <img
-                        src={qrDataUrl}
-                        alt="QR Code para aplicativo autenticador"
-                        className="h-52 w-52 rounded-xl border border-slate-200 bg-white shadow-2xs"
-                      />
+                      <div
+                        className="inline-flex items-center justify-center rounded-xl border border-slate-200 p-3 shadow-2xs max-w-full"
+                        style={{ backgroundColor: '#ffffff' }}
+                      >
+                        <img
+                          src={qrDataUrl}
+                          alt="QR Code para aplicativo autenticador"
+                          className="block h-56 w-56 sm:h-64 sm:w-64 max-w-full aspect-square"
+                          style={{ imageRendering: 'pixelated', backgroundColor: '#ffffff' }}
+                        />
+                      </div>
                     )}
                     {manualSecret && (
                       <div className="w-full space-y-1.5 text-center">

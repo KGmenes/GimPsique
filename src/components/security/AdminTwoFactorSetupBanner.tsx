@@ -53,7 +53,7 @@ export function AdminTwoFactorSetupBanner({
     try {
       const res = await iniciarAtivacao2FA({ forcarNovo })
       const dataUrl = await QRCode.toDataURL(res.otpauthUrl, {
-        width: 260,
+        scale: 8,
         margin: 4,
         errorCorrectionLevel: 'M',
         color: { dark: '#000000', light: '#ffffff' },
@@ -271,16 +271,22 @@ export function AdminTwoFactorSetupBanner({
         ) : (
           <div className="flex flex-col gap-5 md:flex-row md:items-start">
             {/* Coluna do QR Code + chave manual logo abaixo */}
-            <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:w-72 shrink-0">
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:w-80 shrink-0 w-full">
               <p className="text-xs font-semibold text-slate-800 text-center">
                 1. Escaneie no Google Authenticator
               </p>
               {qrDataUrl && (
-                <img
-                  src={qrDataUrl}
-                  alt="QR Code para Google Authenticator"
-                  className="h-52 w-52 rounded-lg bg-white"
-                />
+                <div
+                  className="inline-flex items-center justify-center rounded-xl border border-slate-200 p-3 shadow-2xs max-w-full"
+                  style={{ backgroundColor: '#ffffff' }}
+                >
+                  <img
+                    src={qrDataUrl}
+                    alt="QR Code para Google Authenticator"
+                    className="block h-56 w-56 sm:h-64 sm:w-64 max-w-full aspect-square"
+                    style={{ imageRendering: 'pixelated', backgroundColor: '#ffffff' }}
+                  />
+                </div>
               )}
 
               {manualSecret && (
