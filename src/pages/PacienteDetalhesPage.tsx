@@ -813,6 +813,7 @@ export function PacienteDetalhesPage() {
         pacienteFixo={paciente}
         sessaoInicial={editingSessao}
         allowRecurrence
+        context="prontuario"
       />
     </div>
   )

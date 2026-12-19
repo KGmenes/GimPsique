@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Activity,
   AlertTriangle,
@@ -96,6 +97,15 @@ interface SessaoModalProps {
   defaultDateIso?: string
   /** Habilita opção de recorrência semanal (para novos agendamentos) */
   allowRecurrence?: boolean
+  /** Contexto onde o modal foi aberto: na Agenda só mostra agendamento; no Prontuário libera registro a partir do dia */
+  context?: 'agenda' | 'prontuario'
+}
+
+function normalizeScaleValue(raw: number | null | undefined): number | null {
+  if (raw === null || raw === undefined) return null
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 1 || n > 10) return null
+  return Math.round(n)
 }
 
 function addDays(date: Date, days: number): Date {
@@ -183,10 +193,13 @@ export function SessaoModal({
   sessaoInicial,
   defaultDateIso,
   allowRecurrence = false,
+  context,
 }: SessaoModalProps) {
   const { psicologo } = useAuth()
   const { privacyMode, setPrivacyMode } = usePrivacy()
   const isEditing = Boolean(sessaoInicial)
+  const resolvedContext = context ?? (pacienteFixo ? 'prontuario' : 'agenda')
+  const isProntuarioContext = resolvedContext === 'prontuario'
 
   const [pacienteId, setPacienteId] = useState('')
   const [dataText, setDataText] = useState('')
@@ -365,9 +378,12 @@ export function SessaoModal({
       setLinkTeleconsulta(sessaoInicial.link_teleconsulta ?? '')
       setStatus(sessaoInicial.status)
       setRecorrente(false)
-      setHumorEscala(sessaoInicial.humor_escala)
-      setAnsiedadeEscala(sessaoInicial.ansiedade_escala)
-      setEmocoes(sessaoInicial.emocoes ?? [])
+      const initHumor = normalizeScaleValue(sessaoInicial.humor_escala)
+      const initAnsiedade = normalizeScaleValue(sessaoInicial.ansiedade_escala)
+      const initEmocoes = Array.isArray(sessaoInicial.emocoes) ? sessaoInicial.emocoes : []
+      setHumorEscala(initHumor)
+      setAnsiedadeEscala(initAnsiedade)
+      setEmocoes(initEmocoes)
       setTemasAbordados(sessaoInicial.temas_abordados ?? '')
       setEvolucaoProntuario(sessaoInicial.evolucao_prontuario ?? '')
       setAnotacoesPrivadas(sessaoInicial.anotacoes_privadas ?? '')
@@ -387,6 +403,9 @@ export function SessaoModal({
         duracaoMinutos: String(sessaoInicial.duracao_minutos ?? 50),
         modalidade: sessaoInicial.modalidade,
         status: sessaoInicial.status,
+        humorEscala: initHumor,
+        ansiedadeEscala: initAnsiedade,
+        emocoes: initEmocoes,
         temasAbordados: sessaoInicial.temas_abordados ?? '',
         evolucaoProntuario: sessaoInicial.evolucao_prontuario ?? '',
         anotacoesPrivadas: sessaoInicial.anotacoes_privadas ?? '',
@@ -457,6 +476,9 @@ export function SessaoModal({
       duracaoMinutos: initDur,
       modalidade: initMod,
       status: 'agendada',
+      humorEscala: null,
+      ansiedadeEscala: null,
+      emocoes: [],
       temasAbordados: '',
       evolucaoProntuario: '',
       anotacoesPrivadas: '',
@@ -494,6 +516,9 @@ export function SessaoModal({
       duracaoMinutos,
       modalidade,
       status,
+      humorEscala,
+      ansiedadeEscala,
+      emocoes,
       temasAbordados,
       evolucaoProntuario,
       anotacoesPrivadas,
@@ -510,6 +535,9 @@ export function SessaoModal({
     duracaoMinutos,
     modalidade,
     status,
+    humorEscala,
+    ansiedadeEscala,
+    emocoes,
     temasAbordados,
     evolucaoProntuario,
     anotacoesPrivadas,
@@ -517,6 +545,27 @@ export function SessaoModal({
     valor,
     statusPagamento,
   ])
+
+  // Separar agendar de atender:
+  // - Nova sessão e editar sessão futura pedem só os dados do agendamento.
+  // - Indicadores emocionais e registro clínico aparecem apenas no prontuário a partir do dia da consulta,
+  //   e nunca em sessões canceladas ou com falta.
+  const todaySpYmd = getTodaySaoPauloIso()
+  const sessionSpYmd = parseDateBrToIso(dataText)
+  const isFutureDaySession = Boolean(sessionSpYmd && sessionSpYmd > todaySpYmd)
+  const hasConsultationDayArrived = Boolean(sessionSpYmd && sessionSpYmd <= todaySpYmd)
+  const isCanceledOrAbsence = status === 'cancelada' || isAbsenceStatus(status)
+  const showClinicalRecordSection =
+    isEditing && isProntuarioContext && hasConsultationDayArrived && !isCanceledOrAbsence
+  const hasSavedClinicalData = Boolean(
+    normalizeScaleValue(humorEscala) !== null ||
+      normalizeScaleValue(ansiedadeEscala) !== null ||
+      emocoes.length > 0 ||
+      temasAbordados.trim() ||
+      evolucaoProntuario.trim() ||
+      anotacoesPrivadas.trim() ||
+      planoAcaoCasa.trim(),
+  )
 
   useEffect(() => {
     if (!open || !isDirty || submitting) return
@@ -840,12 +889,8 @@ export function SessaoModal({
       }
     }
 
-    // 3b. Sessão Realizada com evolução vazia exige preenchimento ou confirmação explícita
-    if (!allowEmptyEvolution && status === 'realizada' && !evolucaoProntuario.trim()) {
-      setEmptyEvolutionWarning(true)
-      bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
-      return
-    }
+    // 3b. Permite salvar o registro da sessão aos poucos, sem travar por campo clínico ou indicador vazio
+    void allowEmptyEvolution
 
     // 3c. Cancelar ou marcar como falta (não cobrada) uma sessão que JÁ FOI PAGA exige escolha explícita
     const originalReceived = sessaoInicial ? getSessionReceivedAmount(sessaoInicial) : 0
@@ -1065,16 +1110,16 @@ export function SessaoModal({
           : {}),
         cobrar_falta: effectiveCobrarFalta,
         tratamento_cancelamento: finalTratamentoCancelamento,
-        humor_escala: humorEscala,
-        ansiedade_escala: ansiedadeEscala,
-        emocoes,
-        temas_abordados: temasAbordados.trim() || null,
-        evolucao_prontuario: trimmedEvolucao,
-        evolucao_editada_em: evolucaoEditadaEm,
-        evolucao_historico: evolucaoHistorico,
-        anotacoes_privadas: anotacoesPrivadas.trim() || null,
-        plano_acao_casa: planoAcaoCasa.trim() || null,
-        proxima_sessao: parsedProximaIso,
+        humor_escala: isEditing ? normalizeScaleValue(humorEscala) : null,
+        ansiedade_escala: isEditing ? normalizeScaleValue(ansiedadeEscala) : null,
+        emocoes: isEditing ? emocoes : [],
+        temas_abordados: isEditing ? temasAbordados.trim() || null : null,
+        evolucao_prontuario: isEditing ? trimmedEvolucao : null,
+        evolucao_editada_em: isEditing ? evolucaoEditadaEm : null,
+        evolucao_historico: isEditing ? evolucaoHistorico : [],
+        anotacoes_privadas: isEditing ? anotacoesPrivadas.trim() || null : null,
+        plano_acao_casa: isEditing ? planoAcaoCasa.trim() || null : null,
+        proxima_sessao: isEditing ? parsedProximaIso : null,
         valor: parsedValor !== null && Number.isFinite(parsedValor) ? parsedValor : null,
         valor_recebido: finalValorRecebido,
         status_pagamento: finalStatusPagamento,
@@ -1243,12 +1288,16 @@ export function SessaoModal({
             </div>
             <div>
               <h2 className="font-display text-lg font-bold leading-tight">
-                {isEditing ? 'Editar Sessão e Prontuário' : 'Nova Sessão'}
+                {!isEditing
+                  ? 'Nova Sessão'
+                  : showClinicalRecordSection
+                    ? 'Registro da Sessão e Prontuário'
+                    : 'Editar Agendamento'}
               </h2>
               <p className="text-xs text-blue-100">
                 {pacienteFixo
                   ? `Paciente: ${maskPatientName(privacyMode, pacienteFixo.nome)}`
-                  : 'Agendamento, registro clínico CFP e controle financeiro'}
+                  : 'Agendamento, modalidade, lembrete e pagamento'}
               </p>
             </div>
           </div>
@@ -1292,7 +1341,7 @@ export function SessaoModal({
           </div>
         )}
 
-        {privacyMode && isEditing ? (
+        {privacyMode && isEditing && showClinicalRecordSection ? (
           <div className="flex flex-1 flex-col items-center justify-center p-8 text-center space-y-4">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
               <EyeOff className="h-7 w-7" />
@@ -2272,6 +2321,35 @@ export function SessaoModal({
               </div>
             )}
 
+            {/* Atalho discreto na Agenda para abrir o prontuário a partir do dia da consulta */}
+            {isEditing && !isProntuarioContext && hasConsultationDayArrived && !isCanceledOrAbsence && pacienteId && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200/80 bg-blue-50/50 px-4 py-3 text-xs text-blue-950">
+                <span>
+                  O registro da consulta (indicadores emocionais e evolução CFP) fica dentro do
+                  prontuário do paciente.
+                </span>
+                <Link
+                  to={`/pacientes/${pacienteId}?tab=sessoes`}
+                  onClick={onClose}
+                  className="shrink-0 font-semibold text-blue-700 underline hover:text-blue-900"
+                >
+                  Abrir prontuário
+                </Link>
+              </div>
+            )}
+
+            {/* Aviso calmo quando uma sessão com registro salvo foi remarcada para data futura ou cancelada/falta */}
+            {isEditing && isProntuarioContext && !showClinicalRecordSection && hasSavedClinicalData && (
+              <div className="rounded-2xl border border-blue-200/80 bg-blue-50/50 px-4 py-3 text-xs text-blue-950 leading-relaxed">
+                {isFutureDaySession
+                  ? 'Esta sessão está agendada para uma data futura. Os indicadores emocionais e o registro da consulta já preenchidos continuam salvos e voltam a aparecer automaticamente a partir do dia do atendimento.'
+                  : 'Sessões canceladas ou com falta não pedem indicadores emocionais. Caso o status volte ao normal no dia do atendimento, os dados já preenchidos permanecem guardados.'}
+              </div>
+            )}
+
+            {/* Indicadores Emocionais e Registro da Consulta — apenas no prontuário a partir do dia da consulta */}
+            {showClinicalRecordSection && (
+            <>
             {/* Indicadores Emocionais */}
             <div className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between">
@@ -2619,6 +2697,8 @@ export function SessaoModal({
                 </div>
               </div>
             </div>
+            )}
+            </>
             )}
 
             {/* Financeiro da Sessão */}

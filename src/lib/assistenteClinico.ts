@@ -54,13 +54,20 @@ export function buildContextoClinicoAnonimizado(params: {
 }): ContextoClinicoAnonimizado {
   const { paciente, psicologo, sessoes, focoAdicional } = params
 
-  const recentSessions = sessoes.slice(0, 6)
+  const recentSessions = sessoes
+    .filter(
+      (s) =>
+        s.status !== 'cancelada' &&
+        s.status !== 'falta' &&
+        s.status !== 'falta_justificada',
+    )
+    .slice(0, 6)
   const humorValues = recentSessions
     .map((s) => s.humor_escala)
-    .filter((v): v is number => typeof v === 'number')
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 10)
   const ansiedadeValues = recentSessions
     .map((s) => s.ansiedade_escala)
-    .filter((v): v is number => typeof v === 'number')
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 10)
 
   const emocoesCount = new Map<string, number>()
   for (const sessao of recentSessions) {

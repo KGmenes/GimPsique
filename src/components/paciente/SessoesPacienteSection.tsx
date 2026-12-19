@@ -67,8 +67,29 @@ import {
   isSessaoCobravel,
   shouldCountSessionAsPending,
 } from '@/lib/sessionBilling'
-import { buildWhatsAppUrl, cn, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
+import {
+  buildWhatsAppUrl,
+  cn,
+  formatShortDatePtBr,
+  formatTimePtBr,
+  getSaoPauloDateParts,
+  getTodaySaoPauloIso,
+} from '@/lib/utils'
 import type { ConsultorioEndereco, Paciente, Sessao, SessaoStatus } from '@/types/database'
+
+function parseValidScale(raw: number | null | undefined): number | null {
+  if (raw === null || raw === undefined) return null
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 1 || n > 10) return null
+  return n
+}
+
+function isFutureSessionDay(dataHoraIso: string): boolean {
+  const sp = getSaoPauloDateParts(new Date(dataHoraIso))
+  if (!sp) return false
+  const sessionYmd = `${sp.year}-${String(sp.month + 1).padStart(2, '0')}-${String(sp.day).padStart(2, '0')}`
+  return sessionYmd > getTodaySaoPauloIso()
+}
 
 interface SessoesPacienteSectionProps {
   paciente: Paciente
@@ -126,11 +147,11 @@ export function SessoesPacienteSection({
 
   const chartData = useMemo(() => {
     const filtered = [...sessoes]
-      .filter(
-        (s) =>
-          s.status !== 'cancelada' &&
-          (s.humor_escala !== null || s.ansiedade_escala !== null),
-      )
+      .filter((s) => {
+        if (s.status === 'cancelada' || isAbsenceStatus(s.status)) return false
+        if (isFutureSessionDay(s.data_hora)) return false
+        return parseValidScale(s.humor_escala) !== null || parseValidScale(s.ansiedade_escala) !== null
+      })
       .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
 
     const dayCounts = new Map<string, number>()
@@ -148,8 +169,8 @@ export function SessoesPacienteSection({
         pointKey: `${s.id}-${idx}`,
         xLabel: hasSameDaySiblings ? `${shortDate} ${timeStr}` : shortDate,
         dataCompleta: `${fullDate} às ${timeStr}`,
-        humor: s.humor_escala !== null ? Number(s.humor_escala) : null,
-        ansiedade: s.ansiedade_escala !== null ? Number(s.ansiedade_escala) : null,
+        humor: parseValidScale(s.humor_escala),
+        ansiedade: parseValidScale(s.ansiedade_escala),
       }
     })
   }, [sessoes])
@@ -397,25 +418,41 @@ export function SessoesPacienteSection({
                           )}
                         </div>
 
-                        {/* Escalas e emoções */}
-                        {!privacyMode && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {sessao.humor_escala !== null && (
-                              <Badge tone="blue">Humor: {sessao.humor_escala}/10</Badge>
-                            )}
-                            {sessao.ansiedade_escala !== null && (
-                              <Badge tone="amber">Ansiedade: {sessao.ansiedade_escala}/10</Badge>
-                            )}
-                            {sessao.emocoes?.map((emo) => (
-                              <span
-                                key={emo}
-                                className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600"
-                              >
-                                {emo}
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                        {/* Escalas e emoções — nunca mostradas antes do dia da consulta nem em falta/cancelada */}
+                        {(() => {
+                          if (
+                            privacyMode ||
+                            isFutureSessionDay(sessao.data_hora) ||
+                            sessao.status === 'cancelada' ||
+                            isAbsenceStatus(sessao.status)
+                          ) {
+                            return null
+                          }
+                          const humorVal = parseValidScale(sessao.humor_escala)
+                          const ansiedadeVal = parseValidScale(sessao.ansiedade_escala)
+                          const hasEmocoes = Boolean(sessao.emocoes && sessao.emocoes.length > 0)
+                          if (humorVal === null && ansiedadeVal === null && !hasEmocoes) {
+                            return null
+                          }
+                          return (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {humorVal !== null && (
+                                <Badge tone="blue">Humor: {humorVal}/10</Badge>
+                              )}
+                              {ansiedadeVal !== null && (
+                                <Badge tone="amber">Ansiedade: {ansiedadeVal}/10</Badge>
+                              )}
+                              {sessao.emocoes?.map((emo) => (
+                                <span
+                                  key={emo}
+                                  className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600"
+                                >
+                                  {emo}
+                                </span>
+                              ))}
+                            </div>
+                          )
+                        })()}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
@@ -565,7 +602,11 @@ export function SessoesPacienteSection({
 
                         <Button size="sm" variant="secondary" onClick={() => onEditarSessao(sessao)}>
                           <Edit3 className="h-3.5 w-3.5" />
-                          Editar
+                          {!isFutureSessionDay(sessao.data_hora) &&
+                          sessao.status !== 'cancelada' &&
+                          !isAbsenceStatus(sessao.status)
+                            ? 'Registro / Editar'
+                            : 'Editar'}
                         </Button>
                       </div>
                     </div>

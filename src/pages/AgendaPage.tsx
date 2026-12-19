@@ -1213,6 +1213,7 @@ export function AgendaPage() {
         sessaoInicial={editingSessao}
         defaultDateIso={defaultModalDate}
         allowRecurrence
+        context="agenda"
       />
     </div>
   )
