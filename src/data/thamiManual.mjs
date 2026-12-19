@@ -18,19 +18,19 @@ export const DOCS_IA_DEFAULT_MONTHLY_LIMIT = 10
 export const THAMI_SUPPORT_WHATSAPP_NUMBER = '5511917115620'
 export const THAMI_SUPPORT_WHATSAPP_DISPLAY = '(11) 91711-5620'
 
-export function buildKevinWhatsAppUrl(message?: string): string {
+export function buildKevinWhatsAppUrl(message) {
   const msg =
     message ??
     'Olá, Kevin! Vim pela Thami no GimPsique e gostaria de tirar uma dúvida sobre o sistema.'
   return `https://wa.me/${THAMI_SUPPORT_WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`
 }
 
-export function getThamiWelcomeMessage(firstName: string | null): string {
+export function getThamiWelcomeMessage(firstName) {
   const saudacao = firstName ? `Olá, ${firstName}!` : 'Olá!'
   return `${saudacao} Eu sou a **Thami**, suporte do **GimPsique**.\n\nPosso tirar dúvidas passo a passo, mostrar **resumo da sua agenda ou do financeiro**, consultar **horários livres e lista de espera** e até ajudar a **marcar, remarcar, cancelar sessão ou registrar pagamento** — sempre pedindo seu "sim" antes de gravar.\n\nComo posso ajudar agora?`
 }
 
-export function getThamiContextualSuggestions(pathname: string): string[] {
+export function getThamiContextualSuggestions(pathname) {
   if (pathname.startsWith('/agenda')) {
     return [
       'Resumo da minha agenda de hoje',

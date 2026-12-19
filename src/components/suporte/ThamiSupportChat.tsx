@@ -19,7 +19,7 @@ import {
   getThamiWelcomeMessage,
   THAMI_MANUAL_DATE,
   THAMI_MANUAL_VERSION,
-} from '@/data/thamiManual'
+} from '@/data/thamiManual.mjs'
 import {
   cancelarAcaoThami,
   confirmarAcaoThami,

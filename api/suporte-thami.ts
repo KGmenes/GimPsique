@@ -9,7 +9,7 @@ import {
   THAMI_MANUAL_VERSION,
   THAMI_SUPPORT_WHATSAPP_DISPLAY,
   THAMI_SYSTEM_MANUAL_TEXT,
-} from '../src/data/thamiManual'
+} from '../src/data/thamiManual.mjs'
 
 interface VercelLikeRequest extends IncomingMessage {
   body?: unknown
@@ -89,7 +89,7 @@ interface AuthenticatedPsicologo {
   thami_limite_diario: number | null
 }
 
-const FLASH_MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'] as const
+const FLASH_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'] as const
 const MAX_BODY_BYTES = 32 * 1024
 const MAX_HISTORY_ITEMS = 12
 const TIME_ZONE = 'America/Sao_Paulo'
@@ -1492,7 +1492,7 @@ async function handlePlanRemarcarSessao(
      FROM public.sessoes
      WHERE psicologo_id = $1 AND paciente_id = $2
        AND status IN ('agendada', 'confirmada', 'aguardando_confirmacao')
-     ORDER BY data_hora ASC
+     ORDER BY CASE WHEN data_hora >= NOW() - INTERVAL '2 hours' THEN 0 ELSE 1 END, data_hora ASC
      LIMIT 1`,
     [psi.id, pac.id],
   )
@@ -1561,21 +1561,47 @@ async function handlePlanCancelarSessao(
   }
   const pac = matches[0]
 
+  const requestedDate = extractDateIsoFromMessage(message)
+  const requestedTime = extractTimeFromMessage(message)
+
   const sesRes = await pool.query<{ id: string; data_hora: string; status_pagamento: string | null }>(
     `SELECT id, data_hora, status_pagamento
      FROM public.sessoes
      WHERE psicologo_id = $1 AND paciente_id = $2
        AND status IN ('agendada', 'confirmada', 'aguardando_confirmacao')
-     ORDER BY data_hora ASC
-     LIMIT 1`,
+     ORDER BY CASE WHEN data_hora >= NOW() - INTERVAL '2 hours' THEN 0 ELSE 1 END, data_hora ASC
+     LIMIT 20`,
     [psi.id, pac.id],
   )
-  const ses = sesRes.rows[0]
-  if (!ses) {
+  let candidates = sesRes.rows
+  if (requestedDate) {
+    candidates = candidates.filter((r) => toSpDateIso(r.data_hora) === requestedDate)
+  }
+  if (requestedTime) {
+    candidates = candidates.filter((r) => {
+      const p = getSaoPauloNowParts(new Date(r.data_hora))
+      const hhmm = `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
+      return hhmm === requestedTime.hhmm
+    })
+  }
+  if (candidates.length === 0) {
+    const detalheData = requestedDate
+      ? ` em **${formatDateBrFromIso(requestedDate)}${requestedTime ? ` às ${requestedTime.hhmm}` : ''}**`
+      : ''
     return {
-      reply: `Não encontrei sessão futura agendada para **${pac.nome}**.`,
+      reply: `Não encontrei sessão agendada para **${pac.nome}**${detalheData}.`,
     }
   }
+  if (candidates.length > 1) {
+    const listLines = candidates.slice(0, 5).map((c) => {
+      const pagaTag = c.status_pagamento === 'pago' ? ' (já paga)' : ''
+      return `- **${formatDateTimeBrFromSp(c.data_hora)}**${pagaTag}`
+    })
+    return {
+      reply: `Encontrei **${candidates.length} sessões ativas** para **${pac.nome}**. Para não cancelar a errada, qual data e horário você quer cancelar?\n${listLines.join('\n')}${candidates.length > 5 ? `\n- ... e mais ${candidates.length - 5} sessão(ões) na **Agenda**.` : ''}`,
+    }
+  }
+  const ses = candidates[0]
 
   const eraPaga = ses.status_pagamento === 'pago'
   const resumo = `Cancelar sessão de ${pac.nome} de ${formatDateTimeBrFromSp(ses.data_hora)}.`
@@ -2030,14 +2056,31 @@ export async function executarSuporteThami(
 
     for (const model of FLASH_MODELS) {
       try {
-        const response = await ai.models.generateContent({
-          model,
-          contents,
-          config: {
-            systemInstruction: `${THAMI_SYSTEM_MANUAL_TEXT}\n\n## CONTEXTO DA TELA ATUAL\n${contextualNotes}`,
-            temperature: 0.45,
-            maxOutputTokens: 1200,
-          },
+        const modelConfig: Record<string, unknown> = {
+          systemInstruction: `${THAMI_SYSTEM_MANUAL_TEXT}\n\n## CONTEXTO DA TELA ATUAL\n${contextualNotes}`,
+          temperature: 0.45,
+          maxOutputTokens: 1200,
+        }
+        // thinkingBudget=0 evita latência excessiva no gemini-3.5-flash em respostas diretas de suporte
+        if (model === 'gemini-3.5-flash') {
+          modelConfig.thinkingConfig = { thinkingBudget: 0 }
+        }
+
+        let timeoutHandle: ReturnType<typeof setTimeout> | undefined
+        const response = await Promise.race([
+          ai.models.generateContent({
+            model,
+            contents,
+            config: modelConfig,
+          }),
+          new Promise<never>((_, reject) => {
+            timeoutHandle = setTimeout(
+              () => reject(new Error(`Tempo limite excedido ao aguardar o modelo ${model}.`)),
+              15_000,
+            )
+          }),
+        ]).finally(() => {
+          if (timeoutHandle) clearTimeout(timeoutHandle)
         })
         const reply = response.text?.trim()
         if (!reply) {
