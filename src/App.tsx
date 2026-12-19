@@ -1,4 +1,5 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { useEffect } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import {
   AdminRoute,
   PrivateRoute,
@@ -21,6 +22,7 @@ import { ConfirmarPresencaPage } from '@/pages/ConfirmarPresencaPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { EsqueciSenhaPage } from '@/pages/EsqueciSenhaPage'
 import { FinanceiroPage } from '@/pages/FinanceiroPage'
+import { GuiaPublicoPage } from '@/pages/GuiaPublicoPage'
 import { JogoInternoPage } from '@/pages/JogoInternoPage'
 import { JogoPublicoPage } from '@/pages/JogoPublicoPage'
 import { LandingPage } from '@/pages/LandingPage'
@@ -32,9 +34,41 @@ import { RedefinirSenhaPage } from '@/pages/RedefinirSenhaPage'
 import { SeedMktPage } from '@/pages/SeedMktPage'
 import { VitrineDigitalPage } from '@/pages/VitrineDigitalPage'
 
+const PUBLIC_INDEXABLE_PATHS = new Set([
+  '/',
+  '/agenda-para-psicologos',
+  '/receita-saude-psicologos',
+  '/prontuario-psicologico-online',
+  '/cobranca-pacientes-psicologia',
+])
+
+/**
+ * Garante noindex/nofollow em todas as rotas de login, cadastro, agendamento de paciente,
+ * confirmação de presença, jogos públicos e áreas privadas (nunca indexáveis pelo Google).
+ * Nas 5 páginas públicas indexáveis, cada página gerencia seu próprio título, descrição e JSON-LD.
+ */
+function NonIndexableRouteSeoGuard() {
+  const { pathname } = useLocation()
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    if (PUBLIC_INDEXABLE_PATHS.has(pathname)) return
+    let meta = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]')
+    if (!meta) {
+      meta = document.createElement('meta')
+      meta.setAttribute('name', 'robots')
+      document.head.appendChild(meta)
+    }
+    meta.setAttribute('content', 'noindex, nofollow')
+  }, [pathname])
+
+  return null
+}
+
 export function App() {
   return (
     <BrowserRouter>
+      <NonIndexableRouteSeoGuard />
       <AuthProvider>
         <ThemeProvider>
           <PrivacyProvider>
@@ -46,6 +80,24 @@ export function App() {
                 <Route path="/" element={<DashboardPage />} />
               </Route>
             </Route>
+
+            {/* 4 páginas públicas de conteúdo para busca orgânica no Google */}
+            <Route
+              path="/agenda-para-psicologos"
+              element={<GuiaPublicoPage slug="agenda-para-psicologos" />}
+            />
+            <Route
+              path="/receita-saude-psicologos"
+              element={<GuiaPublicoPage slug="receita-saude-psicologos" />}
+            />
+            <Route
+              path="/prontuario-psicologico-online"
+              element={<GuiaPublicoPage slug="prontuario-psicologico-online" />}
+            />
+            <Route
+              path="/cobranca-pacientes-psicologia"
+              element={<GuiaPublicoPage slug="cobranca-pacientes-psicologia" />}
+            />
 
             {/* Página pública de agendamento online por psicólogo */}
             <Route path="/agendar/:slug" element={<AgendamentoPublicoPage />} />

@@ -35,6 +35,7 @@ import {
   formatPlanPriceBrl,
   getSupportWhatsAppUrl,
 } from '@/config/siteConfig'
+import { usePageSeo } from '@/lib/seo'
 import { cn } from '@/lib/utils'
 
 const PLAN_ITEMS = [
@@ -128,6 +129,15 @@ export function LandingPage() {
   const [openFaq, setOpenFaq] = useState<number | null>(0)
   const [legalModal, setLegalModal] = useState<LegalDocKind | null>(null)
   const [compactFab, setCompactFab] = useState(false)
+
+  usePageSeo({
+    title: 'Sistema para Psicólogos: Agenda, Prontuário e Receita Saúde | GimPsique',
+    description:
+      'Sistema para psicólogos organizarem agenda clínica, prontuário com sigilo, cobrança gentil e Receita Saúde em lote. R$ 49/mês com 14 dias grátis sem cartão.',
+    canonicalPath: '/',
+    robots: 'index, follow',
+    ogType: 'website',
+  })
 
   const whatsAppUrl = getSupportWhatsAppUrl()
   const formattedPrice = formatPlanPriceBrl(SITE_CONFIG.planPriceBrl)
@@ -301,7 +311,7 @@ export function LandingPage() {
                   Agenda & Agendamento Online
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-[#132E53] leading-[1.1]">
-                  Sua semana clara, com confirmação sem ficar cobrando na mão.
+                  Agenda para psicólogos com agendamento online e confirmação em 1 clique.
                 </h2>
                 <p className="text-base text-stone-600 leading-relaxed">
                   Agende sessões avulsas ou recorrentes com aviso de conflito e de fora do seu
@@ -323,11 +333,25 @@ export function LandingPage() {
                     </li>
                   ))}
                 </ul>
+
+                <div className="pt-1">
+                  <Link
+                    to="/agenda-para-psicologos"
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2563EB] hover:text-[#1D4ED8] transition-colors"
+                  >
+                    <span>Como organizar a agenda do consultório sem planilha</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
               </div>
 
-              <div className="lg:col-span-7">
+              <figure className="lg:col-span-7">
                 <AgendaSceneFrame />
-              </div>
+                <figcaption className="sr-only">
+                  Tela da agenda clínica do GimPsique com sessões da semana, confirmação de presença
+                  em 1 clique, agendamento online e lembretes para pacientes.
+                </figcaption>
+              </figure>
             </div>
           </div>
         </section>
@@ -364,11 +388,25 @@ export function LandingPage() {
                 Prontuário, Privacidade & Documentos com IA
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-[#132E53] leading-[1.1]">
-                Sigilo de verdade em cada detalhe da sua rotina clínica.
+                Prontuário psicológico online com sigilo e Modo Privacidade real.
               </h2>
+              <Link
+                to="/prontuario-psicologico-online"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2563EB] hover:text-[#1D4ED8] transition-colors"
+              >
+                <span>Saiba como funciona o prontuário psicológico online com sigilo</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             </div>
 
-            <ScrollLinkedClinicalShowcase />
+            <figure>
+              <ScrollLinkedClinicalShowcase />
+              <figcaption className="sr-only">
+                Tela do prontuário psicológico do GimPsique mostrando registro de sessão CFP
+                separado das anotações privadas, Modo Privacidade real e revisão de documentos com
+                apoio de IA.
+              </figcaption>
+            </figure>
           </div>
         </section>
 
@@ -386,18 +424,40 @@ export function LandingPage() {
                   Financeiro, Receita Saúde & Importação
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-[#132E53] leading-[1.1]">
-                  Dinheiro organizado, cobrança gentil e Receita Saúde sem digitar um por um.
+                  Controle financeiro do consultório, cobrança gentil e Receita Saúde em lote.
                 </h2>
               </div>
-              <div className="lg:col-span-5">
+              <div className="lg:col-span-5 space-y-2.5">
                 <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
                   Veja separado o que já entrou, o que está pendente de sessões realizadas e a
                   previsão do mês — sem misturar faltas não cobradas nem sessões futuras.
                 </p>
+                <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs sm:text-sm font-semibold">
+                  <Link
+                    to="/receita-saude-psicologos"
+                    className="inline-flex items-center gap-1 text-[#2563EB] hover:text-[#1D4ED8] transition-colors"
+                  >
+                    <span>Guia Receita Saúde CSV</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                  <Link
+                    to="/cobranca-pacientes-psicologia"
+                    className="inline-flex items-center gap-1 text-[#2563EB] hover:text-[#1D4ED8] transition-colors"
+                  >
+                    <span>Cobrança gentil sem constrangimento</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
               </div>
             </div>
 
-            <FinanceiroReceitaSceneFrame />
+            <figure>
+              <FinanceiroReceitaSceneFrame />
+              <figcaption className="sr-only">
+                Tela do financeiro e Receita Saúde do GimPsique com recebido no mês, pendente de
+                sessões realizadas, previsão futura e exportação em lote CSV para o Carnê-Leão Web.
+              </figcaption>
+            </figure>
 
             {/* Faixa horizontal limpa de recursos complementares */}
             <div className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-[#DDD7CC] bg-[#DDD7CC] md:grid-cols-3">
@@ -439,7 +499,7 @@ export function LandingPage() {
                 Personalização ao vivo
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-[#132E53] leading-[1.1]">
-                Teste as cores aqui agora — o consultório com a sua cara.
+                Consultório digital com a sua cara — teste as cores agora.
               </h2>
               <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
                 Troque a cor principal, alterne entre tema claro e escuro dentro do sistema, adicione
@@ -447,7 +507,13 @@ export function LandingPage() {
               </p>
             </div>
 
-            <PersonalizacaoSceneFrame />
+            <figure>
+              <PersonalizacaoSceneFrame />
+              <figcaption className="sr-only">
+                Demonstração interativa de personalização do GimPsique com troca de cor principal,
+                nome da clínica, logo do profissional e prévia de comprovante em PDF.
+              </figcaption>
+            </figure>
           </div>
         </section>
 
@@ -461,7 +527,7 @@ export function LandingPage() {
                 Antes e depois
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-[#132E53] leading-[1.1]">
-                Menos trabalho repetitivo fora da sessão.
+                Da planilha solta ao consultório organizado, sem trabalho repetitivo.
               </h2>
             </div>
 
@@ -479,7 +545,7 @@ export function LandingPage() {
                 Perguntas frequentes
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-[#132E53]">
-                Respostas diretas antes de começar.
+                Dúvidas frequentes sobre o sistema para psicólogos.
               </h2>
             </div>
 
@@ -599,7 +665,7 @@ export function LandingPage() {
       <footer className="bg-[#FAF8F4] pt-14 pb-32 sm:pb-24">
         <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
-            <div className="md:col-span-5 space-y-3">
+            <div className="md:col-span-4 space-y-3">
               <GimPsiqueLogo size="md" showSubtitle />
               <p className="max-w-sm text-xs sm:text-sm text-stone-600 leading-relaxed">
                 Gestão clínica pensada para psicólogos e psicólogas atenderem com organização,
@@ -635,6 +701,38 @@ export function LandingPage() {
             </div>
 
             <div className="md:col-span-3 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#132E53]">
+                Guias práticos
+              </p>
+              <div className="flex flex-col gap-2 text-sm text-stone-600">
+                <Link
+                  to="/agenda-para-psicologos"
+                  className="hover:text-[#2563EB] transition-colors"
+                >
+                  Agenda sem planilha
+                </Link>
+                <Link
+                  to="/receita-saude-psicologos"
+                  className="hover:text-[#2563EB] transition-colors"
+                >
+                  Receita Saúde em lote
+                </Link>
+                <Link
+                  to="/prontuario-psicologico-online"
+                  className="hover:text-[#2563EB] transition-colors"
+                >
+                  Prontuário com sigilo
+                </Link>
+                <Link
+                  to="/cobranca-pacientes-psicologia"
+                  className="hover:text-[#2563EB] transition-colors"
+                >
+                  Cobrança sem constrangimento
+                </Link>
+              </div>
+            </div>
+
+            <div className="md:col-span-2 space-y-3">
               <p className="text-xs font-bold uppercase tracking-wider text-[#132E53]">Acesso</p>
               <div className="flex flex-col gap-2 text-sm text-stone-600">
                 <Link to="/login" className="hover:text-[#2563EB] transition-colors">
@@ -660,7 +758,7 @@ export function LandingPage() {
               </div>
             </div>
 
-            <div className="md:col-span-4 space-y-3">
+            <div className="md:col-span-3 space-y-3">
               <p className="text-xs font-bold uppercase tracking-wider text-[#132E53]">
                 Contato e suporte humano
               </p>

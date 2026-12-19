@@ -1,6 +1,28 @@
 User-agent: *
 Allow: /
+Allow: /agenda-para-psicologos
+Allow: /receita-saude-psicologos
+Allow: /prontuario-psicologico-online
+Allow: /cobranca-pacientes-psicologia
+Allow: /brand/
+
+# Áreas logadas, administrativas, dados de pacientes e fluxos privados nunca são indexados
 Disallow: /admin
 Disallow: /api/
+Disallow: /agenda
+Disallow: /pacientes
+Disallow: /financeiro
+Disallow: /configuracoes
+Disallow: /cantinho-ludico
+Disallow: /seedmkt
+Disallow: /vitrine-digital
+Disallow: /login
+Disallow: /cadastro
+Disallow: /esqueci-senha
+Disallow: /redefinir-senha
+Disallow: /confirmar-email
+Disallow: /agendar/
+Disallow: /confirmar/
+Disallow: /jogos/
 
 Sitemap: https://www.gimpsique.com.br/sitemap.xml

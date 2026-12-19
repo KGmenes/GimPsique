@@ -42,6 +42,7 @@ import {
   hasCustomWorkspaceBrand,
   normalizeLogoFormato,
 } from '@/lib/personalizacao'
+import { usePageSeo } from '@/lib/seo'
 import {
   criarCheckoutAssinaturaAsaas,
   evaluateSubscriptionAccess,
@@ -171,6 +172,14 @@ export function AppShell() {
   const customLogoUrl = psicologo?.logo_url || null
   const customFotoUrl = psicologo?.foto_url || null
   const pageMeta = getPageMeta(location.pathname)
+
+  // Área logada, admin, prontuário e dados de pacientes nunca são indexados por buscadores
+  usePageSeo({
+    title: `${pageMeta.title} | GimPsique`,
+    description: 'Área restrita de gestão clínica do GimPsique.',
+    canonicalPath: location.pathname || '/',
+    robots: 'noindex, nofollow',
+  })
   const normalizedEmail = (psicologo?.email || user?.email || '').trim().toLowerCase()
   const isSuperAdmin =
     psicologo?.role === 'super_admin' || normalizedEmail === 'gimeneskevin@gmail.com'
