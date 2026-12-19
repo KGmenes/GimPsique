@@ -37,6 +37,7 @@ import {
   X,
 } from 'lucide-react'
 import { FinanceiroSaasSection } from '@/components/admin/FinanceiroSaasSection'
+import { AdminTwoFactorSetupBanner } from '@/components/security/AdminTwoFactorSetupBanner'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -180,7 +181,7 @@ const eventoTipoMeta: Record<string, { label: string; tone: 'blue' | 'emerald' |
 }
 
 export function AdminPage() {
-  const { twoFactorStatus } = useAuth()
+  const { twoFactorStatus, refreshTwoFactorStatus, refreshProfile } = useAuth()
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -826,10 +827,17 @@ export function AdminPage() {
               </Badge>
               {isSuperAdmin && (
                 <>
-                  <Badge className="bg-emerald-400/20 text-emerald-100 ring-emerald-300/35">
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    2FA verificado
-                  </Badge>
+                  {twoFactorStatus?.twoFactorAtivo ? (
+                    <Badge className="bg-emerald-400/20 text-emerald-100 ring-emerald-300/35">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      2FA verificado
+                    </Badge>
+                  ) : (
+                    <Badge className="bg-amber-400/25 text-amber-100 ring-amber-300/40">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      2FA pendente
+                    </Badge>
+                  )}
                   <Badge className="bg-white/15 text-blue-100 ring-white/25">
                     <Lock className="h-3.5 w-3.5" />
                     Tranca em 5 min
@@ -881,6 +889,17 @@ export function AdminPage() {
           {error}
         </Alert>
       )}
+      {isSuperAdmin && (
+        <AdminTwoFactorSetupBanner
+          email={actor?.email || 'gimeneskevin@gmail.com'}
+          status={twoFactorStatus}
+          onActivated={async () => {
+            await Promise.all([refreshTwoFactorStatus(), refreshProfile()])
+            await loadPainel()
+          }}
+        />
+      )}
+
       {isSuperAdmin && twoFactorStatus?.senhaFracaOuAntiga && (
         <Alert tone="warning" title="Recomendado reforçar a senha do administrador">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

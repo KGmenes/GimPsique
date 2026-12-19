@@ -235,12 +235,33 @@ function computeTotpAtCounter(secretBase32: string, counter: number): string {
   return String(binCode % 1_000_000).padStart(6, '0')
 }
 
+function isValidBase32Secret(value: string | null | undefined): value is string {
+  return typeof value === 'string' && /^[A-Z2-7]{16,64}$/.test(value)
+}
+
+function buildOtpAuthUri(params: {
+  secretBase32: string
+  email: string
+  isOwner: boolean
+}): string {
+  const issuer = 'GimPsique'
+  const cleanEmail = params.email
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/[^a-z0-9@._+-]/g, '')
+  const safeAccount = params.isOwner
+    ? `admin-${cleanEmail || 'gimpsique'}`
+    : cleanEmail || 'conta'
+  return `otpauth://totp/${issuer}:${safeAccount}?secret=${params.secretBase32}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`
+}
+
 function verifyTotpCode(secretBase32: string, rawCode: string, nowMs = Date.now()): boolean {
   const digits = rawCode.replace(/\D/g, '')
   if (digits.length !== 6) return false
   const step = Math.floor(nowMs / 30_000)
   const inputBuf = Buffer.from(digits, 'utf8')
-  for (const delta of [-1, 0, 1]) {
+  for (const delta of [-2, -1, 0, 1, 2]) {
     const expected = computeTotpAtCounter(secretBase32, step + delta)
     if (timingSafeEqual(inputBuf, Buffer.from(expected, 'utf8'))) {
       return true
@@ -1856,8 +1877,10 @@ export async function executarAuthSecurityAction(params: {
         return { status: 401, payload: { error: 'Sessão não autenticada.' } }
       }
 
-      const existing = await pool.query<{ ativo: boolean }>(
-        `SELECT ativo FROM public.usuario_2fa WHERE psicologo_id = $1 LIMIT 1`,
+      const forcarNovo = reqData.forcarNovo === true
+
+      const existing = await pool.query<{ ativo: boolean; secret_encrypted: string }>(
+        `SELECT ativo, secret_encrypted FROM public.usuario_2fa WHERE psicologo_id = $1 LIMIT 1`,
         [profile.id],
       )
       if (existing.rows[0]?.ativo) {
@@ -1870,18 +1893,48 @@ export async function executarAuthSecurityAction(params: {
         }
       }
 
-      const secretBase32 = encodeBase32(randomBytes(20))
-      const encrypted = encryptTotpSecret(secretBase32, databaseUrl.trim())
-      await pool.query(
-        `INSERT INTO public.usuario_2fa (psicologo_id, secret_encrypted, ativo, updated_at)
-         VALUES ($1, $2, false, NOW())
-         ON CONFLICT (psicologo_id)
-         DO UPDATE SET secret_encrypted = EXCLUDED.secret_encrypted, ativo = false, updated_at = NOW()`,
-        [profile.id, encrypted],
+      const { rows: psiRoleRows } = await pool.query<{ role: string; email: string }>(
+        `SELECT role, email FROM public.psicologos WHERE id = $1 LIMIT 1`,
+        [profile.id],
       )
+      const isOwner =
+        psiRoleRows[0]?.role === 'super_admin' ||
+        psiRoleRows[0]?.email?.trim().toLowerCase() === SUPER_ADMIN_EMAIL ||
+        profile.email === SUPER_ADMIN_EMAIL
 
-      const label = encodeURIComponent(`GimPsique:${profile.email}`)
-      const otpauthUrl = `otpauth://totp/${label}?secret=${secretBase32}&issuer=GimPsique&algorithm=SHA1&digits=6&period=30`
+      // Reaproveita o segredo pendente se já existir (evita trocar a chave ao recarregar/trocar de app no celular),
+      // gerando um novo somente na primeira vez ou quando o usuário clicar em "Gerar novo QR Code".
+      let secretBase32: string | null = null
+      if (!forcarNovo && existing.rows[0]?.secret_encrypted) {
+        const decrypted = decryptTotpSecret(existing.rows[0].secret_encrypted, databaseUrl.trim())
+        if (isValidBase32Secret(decrypted)) {
+          secretBase32 = decrypted
+        }
+      }
+
+      if (!secretBase32) {
+        secretBase32 = encodeBase32(randomBytes(20))
+        if (!isValidBase32Secret(secretBase32)) {
+          return {
+            status: 500,
+            payload: { error: 'Não foi possível gerar uma chave válida. Tente novamente.' },
+          }
+        }
+        const encrypted = encryptTotpSecret(secretBase32, databaseUrl.trim())
+        await pool.query(
+          `INSERT INTO public.usuario_2fa (psicologo_id, secret_encrypted, ativo, updated_at)
+           VALUES ($1, $2, false, NOW())
+           ON CONFLICT (psicologo_id)
+           DO UPDATE SET secret_encrypted = EXCLUDED.secret_encrypted, ativo = false, updated_at = NOW()`,
+          [profile.id, encrypted],
+        )
+      }
+
+      const otpauthUrl = buildOtpAuthUri({
+        secretBase32,
+        email: profile.email,
+        isOwner,
+      })
 
       return {
         status: 200,
@@ -1927,7 +1980,7 @@ export async function executarAuthSecurityAction(params: {
           status: 400,
           payload: {
             error:
-              'Código inválido. Confira os 6 dígitos atuais no aplicativo autenticador e tente novamente.',
+              'Código incorreto. Confira os 6 números atuais no aplicativo autenticador (eles mudam a cada 30 segundos) e tente novamente.',
           },
         }
       }

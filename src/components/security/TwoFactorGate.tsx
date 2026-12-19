@@ -8,6 +8,7 @@ import {
   KeyRound,
   Loader2,
   LogOut,
+  RefreshCw,
   ShieldCheck,
   Smartphone,
 } from 'lucide-react'
@@ -18,6 +19,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input, Label } from '@/components/ui/input'
 import {
   confirmarAtivacao2FA,
+  formatManualSecretDisplay,
   iniciarAtivacao2FA,
   verificarCodigo2FA,
   type TwoFactorSecurityStatus,
@@ -52,6 +54,30 @@ export function TwoFactorGate({
   const [savedRecoveryAck, setSavedRecoveryAck] = useState(false)
   const [copiedCodes, setCopiedCodes] = useState(false)
 
+  async function loadSetupQr(forcarNovo: boolean) {
+    setLoadingSetup(true)
+    setError(null)
+    try {
+      const res = await iniciarAtivacao2FA({ forcarNovo })
+      setManualSecret(res.manualSecret)
+      const dataUrl = await QRCode.toDataURL(res.otpauthUrl, {
+        width: 260,
+        margin: 4,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#000000', light: '#ffffff' },
+      })
+      setQrDataUrl(dataUrl)
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível preparar a configuração de duas etapas agora.',
+      )
+    } finally {
+      setLoadingSetup(false)
+    }
+  }
+
   useEffect(() => {
     if (!needsSetup) return
     let active = true
@@ -59,13 +85,14 @@ export function TwoFactorGate({
       setLoadingSetup(true)
       setError(null)
       try {
-        const res = await iniciarAtivacao2FA()
+        const res = await iniciarAtivacao2FA({ forcarNovo: false })
         if (!active) return
         setManualSecret(res.manualSecret)
         const dataUrl = await QRCode.toDataURL(res.otpauthUrl, {
-          width: 220,
-          margin: 1,
-          color: { dark: '#0f172a', light: '#ffffff' },
+          width: 260,
+          margin: 4,
+          errorCorrectionLevel: 'M',
+          color: { dark: '#000000', light: '#ffffff' },
         })
         if (active) setQrDataUrl(dataUrl)
       } catch (err) {
@@ -266,17 +293,17 @@ export function TwoFactorGate({
                       <img
                         src={qrDataUrl}
                         alt="QR Code para aplicativo autenticador"
-                        className="h-44 w-44 rounded-xl border border-slate-200 bg-white p-2 shadow-2xs"
+                        className="h-52 w-52 rounded-xl border border-slate-200 bg-white shadow-2xs"
                       />
                     )}
                     {manualSecret && (
-                      <div className="w-full space-y-1 text-center">
+                      <div className="w-full space-y-1.5 text-center">
                         <p className="text-[11px] text-slate-500">
-                          Ou digite a chave manualmente no aplicativo:
+                          Ou adicione na mão usando a chave manual abaixo:
                         </p>
-                        <div className="flex items-center justify-center gap-2">
-                          <code className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs font-bold text-slate-800 break-all">
-                            {manualSecret}
+                        <div className="flex flex-col sm:flex-row items-center justify-center gap-2">
+                          <code className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs font-bold text-slate-800 break-all select-all">
+                            {formatManualSecretDisplay(manualSecret)}
                           </code>
                           <button
                             type="button"
@@ -286,17 +313,32 @@ export function TwoFactorGate({
                               window.setTimeout(() => setCopiedSecret(false), 2000)
                             }}
                             aria-label="Copiar chave manual"
-                            className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 cursor-pointer shrink-0"
                           >
                             {copiedSecret ? (
-                              <Check className="h-4 w-4 text-emerald-600" />
+                              <>
+                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                Copiada!
+                              </>
                             ) : (
-                              <Copy className="h-4 w-4" />
+                              <>
+                                <Copy className="h-3.5 w-3.5" />
+                                Copiar chave
+                              </>
                             )}
                           </button>
                         </div>
                       </div>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => void loadSetupQr(true)}
+                      disabled={loadingSetup || submitting}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-blue-900 disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${loadingSetup ? 'animate-spin' : ''}`} />
+                      Gerar novo QR Code
+                    </button>
                   </div>
 
                   <form onSubmit={(e) => void handleConfirmSetup(e)} className="space-y-3.5">

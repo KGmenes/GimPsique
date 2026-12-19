@@ -495,19 +495,15 @@ function needsTermsPrompt(
 }
 
 function needsTwoFactorGate(
-  owner: boolean,
   twoFactorStatus: {
     twoFactorAtivo: boolean
-    twoFactorObrigatorio: boolean
-    precisaConfigurar2fa: boolean
     sessao2faVerificada: boolean
   } | null,
 ): boolean {
-  if (!twoFactorStatus) return owner
-  if (twoFactorStatus.precisaConfigurar2fa) return true
-  if (twoFactorStatus.twoFactorAtivo && !twoFactorStatus.sessao2faVerificada) return true
-  if (owner && !twoFactorStatus.sessao2faVerificada) return true
-  return false
+  if (!twoFactorStatus) return false
+  // Só bloqueia com tela de verificação quando o 2FA já estiver ATIVO (confirmado com código válido).
+  // Enquanto a ativação estiver pendente, nunca tranca o dono fora do sistema.
+  return twoFactorStatus.twoFactorAtivo && !twoFactorStatus.sessao2faVerificada
 }
 
 export function RootHomeGate({ publicElement }: { publicElement: ReactNode }) {
@@ -527,10 +523,10 @@ export function RootHomeGate({ publicElement }: { publicElement: ReactNode }) {
 
   const owner = isOwnerAccount(psicologo?.email || user.email, psicologo?.role)
 
-  if (twoFactorLoading && (owner || psicologo?.two_factor_ativo)) {
+  if (twoFactorLoading && psicologo?.two_factor_ativo) {
     return <FullPageLoader />
   }
-  if (needsTwoFactorGate(owner, twoFactorStatus) && twoFactorStatus) {
+  if (needsTwoFactorGate(twoFactorStatus) && twoFactorStatus) {
     return (
       <TwoFactorGate
         email={psicologo?.email || user.email}
@@ -621,10 +617,10 @@ export function PrivateRoute() {
 
   const owner = isOwnerAccount(psicologo?.email || user.email, psicologo?.role)
 
-  if (twoFactorLoading && (owner || psicologo?.two_factor_ativo)) {
+  if (twoFactorLoading && psicologo?.two_factor_ativo) {
     return <FullPageLoader />
   }
-  if (needsTwoFactorGate(owner, twoFactorStatus) && twoFactorStatus) {
+  if (needsTwoFactorGate(twoFactorStatus) && twoFactorStatus) {
     return (
       <TwoFactorGate
         email={psicologo?.email || user.email}
@@ -702,28 +698,21 @@ export function AdminRoute() {
     return <Navigate to="/" replace />
   }
 
-  // Sessão comum NUNCA alcança /admin — exige sessão verificada em duas etapas
-  if (isOwner) {
-    if (!twoFactorStatus) {
-      return <FullPageLoader />
-    }
-    if (
-      twoFactorStatus.precisaConfigurar2fa ||
-      !twoFactorStatus.twoFactorAtivo ||
-      !twoFactorStatus.sessao2faVerificada
-    ) {
-      return (
-        <TwoFactorGate
-          email={psicologo.email || user.email}
-          status={twoFactorStatus}
-          onVerified={async () => {
-            await refreshTwoFactorStatus()
-            await refreshProfile()
-          }}
-          onSignOut={signOut}
-        />
-      )
-    }
+  // Sessão comum de psicólogo NUNCA alcança /admin (barrada acima).
+  // Assim que o 2FA do dono estiver ativo (confirmado), /admin exige sessão verificada em duas etapas.
+  // Antes da confirmação (2FA pendente), a sessão admin permanece aberta e exibe o card de ativação sem trancar fora.
+  if (isOwner && twoFactorStatus?.twoFactorAtivo && !twoFactorStatus.sessao2faVerificada) {
+    return (
+      <TwoFactorGate
+        email={psicologo.email || user.email}
+        status={twoFactorStatus}
+        onVerified={async () => {
+          await refreshTwoFactorStatus()
+          await refreshProfile()
+        }}
+        onSignOut={signOut}
+      />
+    )
   }
 
   return <Outlet />

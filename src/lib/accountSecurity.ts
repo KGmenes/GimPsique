@@ -65,14 +65,20 @@ export async function consultarStatusSeguranca2FA(): Promise<TwoFactorSecuritySt
   })
 }
 
-export async function iniciarAtivacao2FA(): Promise<{
+export async function iniciarAtivacao2FA(options?: { forcarNovo?: boolean }): Promise<{
   ok: true
   otpauthUrl: string
   manualSecret: string
 }> {
   return postAuthSecurity({
     acao: 'iniciar_ativacao_2fa',
+    forcarNovo: options?.forcarNovo === true,
   })
+}
+
+export function formatManualSecretDisplay(secret: string): string {
+  const clean = secret.toUpperCase().replace(/[^A-Z2-7]/g, '')
+  return clean.replace(/(.{4})(?=.)/g, '$1 ')
 }
 
 export async function confirmarAtivacao2FA(codigo: string): Promise<{

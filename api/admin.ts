@@ -275,49 +275,48 @@ export async function executarAdminAction(params: {
     }
   }
 
-  // Segurança reforçada do Admin (Prompt 25):
-  // Sessão comum NUNCA alcança /api/admin — exige 2FA ativo e verificado nesta sessão (cookie HttpOnly).
+  // Segurança reforçada do Admin (Prompt 25 + Bug19):
+  // - Sessão comum de psicólogo NUNCA alcança /api/admin (barrada acima).
+  // - Enquanto o 2FA do dono ainda estiver pendente (ativo = false), não tranca a sessão admin aberta
+  //   para que ele possa concluir a ativação sem ficar bloqueado fora.
+  // - Assim que o 2FA for confirmado e ativado (ativo = true), TODA chamada a /api/admin exige
+  //   sessão verificada em duas etapas (cookie HttpOnly validado no servidor).
   if (actorIsSuperAdmin) {
     const tfaRes = await pool.query<{ ativo: boolean }>(
       `SELECT ativo FROM public.usuario_2fa WHERE psicologo_id = $1 LIMIT 1`,
       [actor.id],
     )
-    if (!tfaRes.rows[0]?.ativo) {
-      return {
-        status: 403,
-        payload: {
-          code: 'ADMIN_2FA_SETUP_REQUIRED',
-          error: 'Ative a verificação em duas etapas para acessar a área de administração.',
-        },
+    if (tfaRes.rows[0]?.ativo) {
+      const cookieToken = extractCookieValue(cookieHeader, TWO_FACTOR_COOKIE_NAME)
+      if (!cookieToken) {
+        return {
+          status: 403,
+          payload: {
+            code: 'ADMIN_2FA_REQUIRED',
+            error:
+              'Confirme o código de 6 dígitos do aplicativo autenticador para acessar o painel administrativo.',
+          },
+        }
       }
-    }
-    const cookieToken = extractCookieValue(cookieHeader, TWO_FACTOR_COOKIE_NAME)
-    if (!cookieToken) {
-      return {
-        status: 403,
-        payload: {
-          code: 'ADMIN_2FA_REQUIRED',
-          error: 'Confirme o código de 6 dígitos do aplicativo autenticador para acessar o painel administrativo.',
-        },
-      }
-    }
-    const sessionHash = createHash('sha256').update(cookieToken).digest('hex')
-    const verRes = await pool.query<{ id: string }>(
-      `SELECT id
-       FROM public.sessoes_2fa_verificadas
-       WHERE psicologo_id = $1
-         AND session_fingerprint = $2
-         AND expires_at > NOW()
-       LIMIT 1`,
-      [actor.id, sessionHash],
-    )
-    if (verRes.rows.length === 0) {
-      return {
-        status: 403,
-        payload: {
-          code: 'ADMIN_2FA_REQUIRED',
-          error: 'Sessão de verificação em duas etapas expirada. Confirme o código de 6 dígitos novamente.',
-        },
+      const sessionHash = createHash('sha256').update(cookieToken).digest('hex')
+      const verRes = await pool.query<{ id: string }>(
+        `SELECT id
+         FROM public.sessoes_2fa_verificadas
+         WHERE psicologo_id = $1
+           AND session_fingerprint = $2
+           AND expires_at > NOW()
+         LIMIT 1`,
+        [actor.id, sessionHash],
+      )
+      if (verRes.rows.length === 0) {
+        return {
+          status: 403,
+          payload: {
+            code: 'ADMIN_2FA_REQUIRED',
+            error:
+              'Sessão de verificação em duas etapas expirada. Confirme o código de 6 dígitos novamente.',
+          },
+        }
       }
     }
   }

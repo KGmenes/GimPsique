@@ -10,6 +10,7 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  RefreshCw,
   Shield,
   ShieldCheck,
   Smartphone,
@@ -23,6 +24,7 @@ import {
   alterarSenhaAutenticado,
   confirmarAtivacao2FA,
   desativar2FA,
+  formatManualSecretDisplay,
   iniciarAtivacao2FA,
   TRANCA_INATIVIDADE_OPTIONS,
 } from '@/lib/accountSecurity'
@@ -105,21 +107,27 @@ export function SegurancaContaSection() {
     text: string
   } | null>(null)
 
-  async function handleStart2FASetup() {
+  async function handleStart2FASetup(forcarNovo = false) {
     if (setupLoading) return
     setSetupLoading(true)
     setTwoFactorNotice(null)
     setRecoveryCodes(null)
     try {
-      const res = await iniciarAtivacao2FA()
+      const res = await iniciarAtivacao2FA({ forcarNovo })
       const dataUrl = await QRCode.toDataURL(res.otpauthUrl, {
-        width: 220,
-        margin: 1,
-        color: { dark: '#0f172a', light: '#ffffff' },
+        width: 260,
+        margin: 4,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#000000', light: '#ffffff' },
       })
       setQrDataUrl(dataUrl)
       setManualSecret(res.manualSecret)
-      setSetupCode('')
+      if (forcarNovo) {
+        setTwoFactorNotice({
+          tone: 'success',
+          text: 'Novo QR Code gerado! Escaneie o novo código ou copie a nova chave manual no aplicativo autenticador.',
+        })
+      }
       setSetupOpen(true)
     } catch (err) {
       setTwoFactorNotice({
@@ -530,16 +538,19 @@ export function SegurancaContaSection() {
                 <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="space-y-0.5">
                     <p className="text-sm font-bold text-slate-900">
-                      Proteção extra opcional para sua conta
+                      {twoFactorMandatory
+                        ? 'Ativação pendente na conta de administrador'
+                        : 'Proteção extra opcional para sua conta'}
                     </p>
                     <p className="text-xs text-slate-600 leading-relaxed">
-                      Ao ativar, você vincula um aplicativo autenticador no celular e recebe 8
-                      códigos de recuperação de uso único caso troque de aparelho.
+                      {twoFactorMandatory
+                        ? 'A ativação só vale depois que você confirmar um código de 6 dígitos do aplicativo autenticador. Até lá, sua sessão permanece aberta normalmente.'
+                        : 'Ao ativar, você vincula um aplicativo autenticador no celular e recebe 8 códigos de recuperação de uso único caso troque de aparelho.'}
                     </p>
                   </div>
                   <Button
                     type="button"
-                    onClick={() => void handleStart2FASetup()}
+                    onClick={() => void handleStart2FASetup(false)}
                     disabled={setupLoading}
                     className="shrink-0"
                   >
@@ -558,49 +569,67 @@ export function SegurancaContaSection() {
                 </div>
               ) : (
                 <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 sm:p-5 space-y-4">
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-                    {qrDataUrl && (
-                      <div className="shrink-0 self-center sm:self-start rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs">
+                  <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+                    <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 sm:w-64 shrink-0 self-center sm:self-start">
+                      {qrDataUrl && (
                         <img
                           src={qrDataUrl}
                           alt="QR Code para aplicativo autenticador"
-                          className="h-44 w-44"
+                          className="h-52 w-52 bg-white rounded-lg"
                         />
-                      </div>
-                    )}
-                    <div className="flex-1 space-y-3 min-w-0">
-                      <p className="text-sm font-bold text-slate-900">
-                        1. Escaneie o QR Code no aplicativo autenticador
-                      </p>
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        Abra Google Authenticator, Authy ou Microsoft Authenticator no celular e
-                        leia o código ao lado. Se preferir, digite a chave manual abaixo:
-                      </p>
-
+                      )}
                       {manualSecret && (
-                        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
-                          <code className="text-xs font-mono font-semibold text-slate-900 break-all">
-                            {manualSecret}
-                          </code>
-                          <button
+                        <div className="w-full space-y-1.5 border-t border-slate-100 pt-2.5">
+                          <p className="text-[11px] font-medium text-slate-600 text-center">
+                            Chave manual (mesma do QR):
+                          </p>
+                          <div className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-center">
+                            <code className="text-xs font-mono font-bold text-slate-900 break-all select-all">
+                              {formatManualSecretDisplay(manualSecret)}
+                            </code>
+                          </div>
+                          <Button
                             type="button"
+                            size="sm"
+                            variant="outline"
                             onClick={handleCopySecret}
-                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 shrink-0 cursor-pointer"
+                            className="w-full justify-center bg-white"
                           >
                             {copiedSecret ? (
                               <>
                                 <Check className="h-3.5 w-3.5 text-emerald-600" />
-                                Copiado
+                                Chave copiada!
                               </>
                             ) : (
                               <>
                                 <Copy className="h-3.5 w-3.5" />
-                                Copiar
+                                Copiar chave manual
                               </>
                             )}
-                          </button>
+                          </Button>
                         </div>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => void handleStart2FASetup(true)}
+                        disabled={setupLoading || confirmingSetup}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-blue-900 disabled:opacity-50 cursor-pointer"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${setupLoading ? 'animate-spin' : ''}`} />
+                        Gerar novo QR Code
+                      </button>
+                    </div>
+                    <div className="flex-1 space-y-3 min-w-0">
+                      <p className="text-sm font-bold text-slate-900">
+                        1. Escaneie o QR Code no Google Authenticator
+                      </p>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        Abra o Google Authenticator (ou Authy / Microsoft Authenticator), toque em{' '}
+                        <strong>+</strong> e escaneie o QR Code. Se a câmera falhar, toque em{' '}
+                        <strong>Inserir uma chave de configuração</strong> (tipo{' '}
+                        <strong>Baseado no horário</strong>) e cole a chave manual exibida logo
+                        embaixo do QR.
+                      </p>
 
                       <div className="space-y-1.5 pt-1">
                         <Label htmlFor="cfg-2fa-code">
