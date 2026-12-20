@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
+import { DocumentacaoUpdateBanner } from '@/components/configuracoes/DocumentacaoUpdateBanner'
 import { FeedbackModal } from '@/components/suporte/FeedbackModal'
 import { ThamiSupportChat } from '@/components/suporte/ThamiSupportChat'
 import { Button } from '@/components/ui/button'
@@ -1119,6 +1120,7 @@ export function AppShell() {
 
         <main className="flex-1 px-4 py-6 pb-32 sm:px-7 sm:py-8 sm:pb-28 lg:px-10 lg:py-9 lg:pb-28">
           <div className="mx-auto max-w-7xl">
+            <DocumentacaoUpdateBanner psicologo={psicologo} userEmail={user?.email} />
             <Outlet />
           </div>
         </main>

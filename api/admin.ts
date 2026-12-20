@@ -39,6 +39,7 @@ export interface PermissoesColaborador {
   pode_aprovar_psicologos: boolean
   pode_resetar_senhas: boolean
   pode_editar_perfil_suporte: boolean
+  pode_ver_documentacao?: boolean
 }
 
 interface ActorRecord {
@@ -115,6 +116,7 @@ function sanitizePermissoes(raw: unknown): PermissoesColaborador {
     pode_aprovar_psicologos: Boolean(obj.pode_aprovar_psicologos),
     pode_resetar_senhas: Boolean(obj.pode_resetar_senhas),
     pode_editar_perfil_suporte: Boolean(obj.pode_editar_perfil_suporte),
+    pode_ver_documentacao: Boolean(obj.pode_ver_documentacao),
   }
 }
 

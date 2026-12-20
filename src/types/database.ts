@@ -69,6 +69,7 @@ export interface PermissoesColaborador {
   pode_aprovar_psicologos: boolean
   pode_resetar_senhas: boolean
   pode_editar_perfil_suporte: boolean
+  pode_ver_documentacao?: boolean
 }
 
 export type LogoFormato = 'quadrado' | 'redondo'

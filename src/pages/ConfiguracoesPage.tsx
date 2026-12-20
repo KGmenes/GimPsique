@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   Award,
   Bell,
+  BookOpen,
   Building2,
   Calendar,
   CalendarCheck2,
@@ -32,6 +33,7 @@ import {
 } from 'lucide-react'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { ConsultorioEnderecosSection } from '@/components/configuracoes/ConsultorioEnderecosSection'
+import { canAccessDocumentacaoSistema } from '@/components/configuracoes/DocumentacaoUpdateBanner'
 import {
   PersonalizacaoSection,
   type PersonalizacaoDraftState,
@@ -228,25 +230,43 @@ type SettingsSectionId =
   | 'notificacoes'
   | 'assinatura'
   | 'seguranca'
+  | 'documentacao'
+
+const LazyDocumentacaoSistemaSection = lazy(
+  () => import('@/components/configuracoes/DocumentacaoSistemaSection'),
+)
 
 export function ConfiguracoesPage() {
   const navigate = useNavigate()
   const { psicologo, user, refreshProfile, twoFactorStatus } = useAuth()
   const { privacyMode } = usePrivacy()
   const { setLivePreview } = useThemePreferences()
+  const canViewDocs = canAccessDocumentacaoSistema(psicologo, user?.email)
   const signatureInputRef = useRef<HTMLInputElement | null>(null)
   const [searchParams] = useSearchParams()
   const returnedFromCheckout = searchParams.get('checkout') === 'enviado'
   const requestedSectionParam = searchParams.get('secao') as SettingsSectionId | null
-  const validSections: SettingsSectionId[] = [
-    'perfil',
-    'consultorio',
-    'agenda',
-    'financeiro',
-    'notificacoes',
-    'assinatura',
-    'seguranca',
-  ]
+  const requestedAssuntoParam = searchParams.get('assunto')
+  const validSections: SettingsSectionId[] = canViewDocs
+    ? [
+        'perfil',
+        'consultorio',
+        'agenda',
+        'financeiro',
+        'notificacoes',
+        'assinatura',
+        'seguranca',
+        'documentacao',
+      ]
+    : [
+        'perfil',
+        'consultorio',
+        'agenda',
+        'financeiro',
+        'notificacoes',
+        'assinatura',
+        'seguranca',
+      ]
   const requestedSection =
     requestedSectionParam && validSections.includes(requestedSectionParam)
       ? requestedSectionParam
@@ -2960,6 +2980,33 @@ export function ConfiguracoesPage() {
         </CardContent>
       </Card>
       </SettingsAccordionSection>
+
+      {/* Área restrita: Documentação do sistema (somente admin e colaborador autorizado; nunca aparece para psicólogo comum) */}
+      {canViewDocs && (
+        <SettingsAccordionSection
+          id="documentacao"
+          title="Documentação do sistema"
+          summary="Guias completos em português simples, busca por palavra, PDF por assunto, PDF completo e Cibersegurança"
+          icon={<BookOpen className="h-5 w-5" />}
+          open={isSectionOpen('documentacao')}
+          onToggle={() => toggleSection('documentacao')}
+          badge={<Badge tone="blue">Restrito</Badge>}
+        >
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Carregando documentação do sistema...
+              </div>
+            }
+          >
+            <LazyDocumentacaoSistemaSection
+              psicologoId={psicologo?.id}
+              initialAssuntoId={requestedAssuntoParam}
+            />
+          </Suspense>
+        </SettingsAccordionSection>
+      )}
 
       {/* Barra limpa de salvar no rodapé do formulário (persiste dados de todas as seções) */}
       <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-3 shadow-md backdrop-blur-md">

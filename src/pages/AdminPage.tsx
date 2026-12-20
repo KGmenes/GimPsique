@@ -302,6 +302,7 @@ export function AdminPage() {
     pode_aprovar_psicologos: true,
     pode_resetar_senhas: false,
     pode_editar_perfil_suporte: true,
+    pode_ver_documentacao: false,
   })
 
   const loadPainel = useCallback(async () => {
@@ -766,6 +767,7 @@ export function AdminPage() {
       pode_aprovar_psicologos: Boolean(colab.permissoes_colaborador?.pode_aprovar_psicologos),
       pode_resetar_senhas: Boolean(colab.permissoes_colaborador?.pode_resetar_senhas),
       pode_editar_perfil_suporte: Boolean(colab.permissoes_colaborador?.pode_editar_perfil_suporte),
+      pode_ver_documentacao: Boolean(colab.permissoes_colaborador?.pode_ver_documentacao),
     }
     try {
       await atualizarColaborador({
@@ -2322,6 +2324,10 @@ export function AdminPage() {
                               key: 'pode_editar_perfil_suporte',
                               label: 'Editar dados em suporte',
                             },
+                            {
+                              key: 'pode_ver_documentacao',
+                              label: 'Ver Documentação do sistema',
+                            },
                           ] as const
                         ).map(({ key, label }) => {
                           const enabled = Boolean(perms[key])
@@ -3373,6 +3379,10 @@ export function AdminPage() {
                     {
                       key: 'pode_editar_perfil_suporte',
                       label: 'Editar dados cadastrais de psicólogos em suporte',
+                    },
+                    {
+                      key: 'pode_ver_documentacao',
+                      label: 'Ler e baixar Documentação do sistema',
                     },
                   ] as const
                 ).map(({ key, label }) => (

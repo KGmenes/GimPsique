@@ -1,6 +1,6 @@
 /**
  * MANUAL ÚNICO DA THAMI — FONTE DE VERDADE DO SUPORTE DO GIMPSIQUE
- * Versão: 1.4
+ * Versão: 1.5
  * Data: 20/12/2026
  *
  * REGRA DE MANUTENÇÃO:
@@ -11,7 +11,7 @@
  * - Nunca escreva chaves, senhas ou detalhes internos de infraestrutura neste arquivo.
  */
 
-export const THAMI_MANUAL_VERSION = '1.4'
+export const THAMI_MANUAL_VERSION = '1.5'
 export const THAMI_MANUAL_DATE = '20/12/2026'
 export const THAMI_DEFAULT_DAILY_LIMIT = 20
 export const DOCS_IA_DEFAULT_MONTHLY_LIMIT = 10
@@ -332,5 +332,6 @@ Quando a pessoa pedir, o sistema executa de verdade **somente nos dados do psic�
 - **Consultas e resumos:** agenda de hoje, agenda da semana, agenda/sessões de um paciente, resumo financeiro do mês ou período (entrou, falta receber, quem está devendo), lista de espera e horários livres.
 - **Preparar mensagens (sem enviar sozinha):** cobrança gentil e lembrete de sessão com botão de WhatsApp pronto para revisar e enviar.
 - **Ações com confirmação obrigatória ("sim"):** marcar sessão nova (só o básico e conferindo conflito antes), remarcar sessão, cancelar sessão e registrar pagamento recebido. Tudo fica registrado com data e hora no registro da Thami.
+- **Pendência conhecida:** o relatório financeiro resumido pela Thami no chat ainda pode divergir dos totais do painel **Financeiro** em alguns cenários e será ajustado em entrega futura — para conferir valores oficiais, olhe sempre o menu **Financeiro**.
 - **O que a Thami NUNCA faz:** apagar paciente, prontuário ou financeiro; enviar WhatsApp ou e-mail sozinha; mexer em assinatura; acessar dado de outra conta.
 `.trim()
