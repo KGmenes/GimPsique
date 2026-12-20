@@ -27,6 +27,7 @@ import { JogoInternoPage } from '@/pages/JogoInternoPage'
 import { JogoPublicoPage } from '@/pages/JogoPublicoPage'
 import { LandingPage } from '@/pages/LandingPage'
 import { LoginPage } from '@/pages/LoginPage'
+import { MundoPsicologiaPage } from '@/pages/MundoPsicologiaPage'
 import { NovoPacientePage } from '@/pages/NovoPacientePage'
 import { PacienteDetalhesPage } from '@/pages/PacienteDetalhesPage'
 import { PacientesPage } from '@/pages/PacientesPage'
@@ -143,6 +144,7 @@ export function App() {
                 <Route path="/financeiro" element={<FinanceiroPage />} />
                 <Route path="/configuracoes" element={<ConfiguracoesPage />} />
                 <Route path="/cantinho-ludico" element={<CantinhoLudicoPage />} />
+                <Route path="/mundo-da-psicologia" element={<MundoPsicologiaPage />} />
                 <Route path="/seedmkt" element={<SeedMktPage />} />
                 <Route path="/vitrine-digital" element={<VitrineDigitalPage />} />
                 <Route element={<AdminRoute />}>

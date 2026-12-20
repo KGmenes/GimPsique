@@ -14,6 +14,7 @@ import {
   LogOut,
   Menu,
   MessageSquarePlus,
+  Newspaper,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -37,6 +38,10 @@ import {
   computeBackupScheduleStatus,
   getBackupIntervalLabel,
 } from '@/lib/accountSecurity'
+import {
+  fetchMundoBadge,
+  MUNDO_VISTO_EVENT,
+} from '@/lib/mundoPsicologiaApi'
 import {
   getClinicDisplayName,
   hasCustomWorkspaceBrand,
@@ -109,6 +114,12 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
       subtitle: 'Jogos calmos para sessão e para enviar para casa',
     }
   }
+  if (pathname.startsWith('/mundo-da-psicologia')) {
+    return {
+      title: 'Mundo da Psicologia',
+      subtitle: 'Notícias oficiais, conselhos, universidades e ciência',
+    }
+  }
   if (pathname.startsWith('/seedmkt')) {
     return {
       title: 'SeedMKT — Anúncios',
@@ -146,6 +157,7 @@ export function AppShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readInitialSidebarCollapsed)
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false)
+  const [mundoTemNovidade, setMundoTemNovidade] = useState(false)
   const [startingCheckout, setStartingCheckout] = useState(false)
   const [checkoutBannerError, setCheckoutBannerError] = useState<string | null>(null)
   const [backupReminderDismissed, setBackupReminderDismissed] = useState<boolean>(() => {
@@ -222,6 +234,37 @@ export function AppShell() {
   useEffect(() => {
     setMobileMenuOpen(false)
   }, [location.pathname])
+
+  // Consulta discreta do pontinho vermelho do Mundo da Psicologia (persistido por psicólogo)
+  useEffect(() => {
+    if (!psicologo?.id) {
+      setMundoTemNovidade(false)
+      return
+    }
+    let cancelled = false
+    const checkBadge = () => {
+      if (location.pathname.startsWith('/mundo-da-psicologia')) {
+        setMundoTemNovidade(false)
+        return
+      }
+      void fetchMundoBadge()
+        .then((res) => {
+          if (!cancelled) setMundoTemNovidade(Boolean(res.temNovidade))
+        })
+        .catch(() => {
+          // Mantém silencioso em caso de queda momentânea
+        })
+    }
+    checkBadge()
+    const onVisto = () => setMundoTemNovidade(false)
+    window.addEventListener(MUNDO_VISTO_EVENT, onVisto)
+    const interval = window.setInterval(checkBadge, 15 * 60 * 1000)
+    return () => {
+      cancelled = true
+      window.removeEventListener(MUNDO_VISTO_EVENT, onVisto)
+      window.clearInterval(interval)
+    }
+  }, [psicologo?.id, location.pathname])
 
   // Trava rolagem do fundo apenas enquanto o drawer mobile estiver aberto — sempre destrava ao fechar
   useEffect(() => {
@@ -523,6 +566,54 @@ export function AppShell() {
                       Novo
                     </span>
                   </div>
+                )}
+              </>
+            )}
+          </NavLink>
+
+          {/* Item Mundo da Psicologia logo abaixo do Cantinho Lúdico (com pontinho vermelho discreto quando houver novidade) */}
+          <NavLink
+            to="/mundo-da-psicologia"
+            title={
+              isCollapsedDesktop
+                ? mundoTemNovidade
+                  ? 'Mundo da Psicologia (novas notícias)'
+                  : 'Mundo da Psicologia'
+                : undefined
+            }
+            onClick={() => {
+              setMobileMenuOpen(false)
+              setMundoTemNovidade(false)
+            }}
+            className={({ isActive }) =>
+              cn(
+                'group relative flex items-center rounded-xl text-sm font-medium transition-all duration-150',
+                isCollapsedDesktop ? 'justify-center p-2.5' : 'gap-3 px-3.5 py-2.5',
+                isActive
+                  ? 'bg-blue-700 text-white shadow-sm shadow-blue-700/20'
+                  : 'text-slate-600 hover:bg-blue-50/80 hover:text-blue-800',
+              )
+            }
+          >
+            {({ isActive }) => (
+              <>
+                <Newspaper
+                  className={cn(
+                    'h-4.5 w-4.5 shrink-0 transition-colors',
+                    isActive ? 'text-blue-100' : 'text-slate-400 group-hover:text-blue-700',
+                  )}
+                />
+                {!isCollapsedDesktop && (
+                  <span className="flex-1 leading-snug whitespace-normal">Mundo da Psicologia</span>
+                )}
+                {mundoTemNovidade && !isActive && (
+                  <span
+                    aria-label="Há novas notícias não lidas"
+                    className={cn(
+                      'h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white shrink-0',
+                      isCollapsedDesktop && 'absolute right-2 top-2',
+                    )}
+                  />
                 )}
               </>
             )}

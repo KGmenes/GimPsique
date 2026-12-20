@@ -1,6 +1,6 @@
 /**
  * MANUAL ÚNICO DA THAMI — FONTE DE VERDADE DO SUPORTE DO GIMPSIQUE
- * Versão: 1.2
+ * Versão: 1.3
  * Data: 19/12/2026
  *
  * REGRA DE MANUTENÇÃO:
@@ -11,7 +11,7 @@
  * - Nunca escreva chaves, senhas ou detalhes internos de infraestrutura neste arquivo.
  */
 
-export const THAMI_MANUAL_VERSION = '1.2'
+export const THAMI_MANUAL_VERSION = '1.3'
 export const THAMI_MANUAL_DATE = '19/12/2026'
 export const THAMI_DEFAULT_DAILY_LIMIT = 20
 export const DOCS_IA_DEFAULT_MONTHLY_LIMIT = 10
@@ -78,6 +78,13 @@ export function getThamiContextualSuggestions(pathname) {
       'Como mandar um jogo para fazer em casa?',
       'O link do jogo mostra dados do paciente?',
       'Como pedir um jogo personalizado?',
+    ]
+  }
+  if (pathname.startsWith('/mundo-da-psicologia')) {
+    return [
+      'De onde vêm as notícias do Mundo da Psicologia?',
+      'O GimPsique usa IA para resumir notícias?',
+      'Como funciona o pontinho vermelho?',
     ]
   }
   if (pathname.startsWith('/vitrine-digital')) {
@@ -288,6 +295,14 @@ Versão do manual: ${THAMI_MANUAL_VERSION} | Data: ${THAMI_MANUAL_DATE}
   - \`/receita-saude-psicologos\` — Receita Saúde sem digitar paciente por paciente
   - \`/prontuario-psicologico-online\` — prontuário psicológico online com segurança e sigilo
   - \`/cobranca-pacientes-psicologia\` — cobrar paciente sem constrangimento
+
+### 4.15 Mundo da Psicologia (jornalzinho interno)
+- **O que é:** aba de notícias, notas oficiais e artigos científicos de psicologia e saúde mental dentro do sistema, logo abaixo do **Cantinho Lúdico**.
+- **Onde clicar:** menu **Mundo da Psicologia**.
+- **De onde vêm as notícias:** somente de fontes oficiais, públicas e gratuitas com feed RSS/Atom verificado (CFP, Conselhos Regionais, Jornal da USP, Jornal da Unesp, Agência Brasil — Saúde, Agência Fiocruz, revistas científicas brasileiras da SciELO e feeds oficiais da APA em inglês).
+- **Como funciona:** mostra carrossel com as principais no topo, filtros simples por assunto (só os que têm notícia) e cartões abaixo. Ao clicar, abre o resumo curto entregue pela própria fonte com data e um botão único para ler a matéria completa no site original. Matérias da APA mantêm título e resumo em inglês, com aviso de que o texto completo está no idioma original.
+- **Pontinho vermelho:** acende só quando existe notícia publicada depois da última vez que você abriu a aba (as notícias da carga inicial não acendem para ninguém). Ao abrir o **Mundo da Psicologia**, ele apaga e fica salvo na sua conta.
+- **Limite:** **não** usamos IA para resumir nem traduzir notícias (não gasta seu limite de IA), não copiamos matéria inteira, não misturamos nenhum dado de paciente e **nunca** prometemos tratamento, cura ou resultado. Se uma fonte sair do ar, as outras continuam funcionando normalmente.
 
 ---
 
