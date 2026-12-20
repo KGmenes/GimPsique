@@ -1,6 +1,12 @@
 import { createHash, randomBytes, scryptSync } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Pool, type PoolClient } from 'pg'
+import {
+  BACKUP_RETENTION_COPIES,
+  downloadPrivateBackupFromBlob,
+  runEncryptedDatabaseBackupToBlob,
+  runHealthChecksAndAlerts,
+} from '../scripts/redundancia-core.mjs'
 
 const SUPER_ADMIN_EMAIL = 'gimeneskevin@gmail.com'
 const MAX_BODY_BYTES = 32 * 1024
@@ -2667,6 +2673,124 @@ export async function executarAdminAction(params: {
           message: `Novidades da versão ${versao} publicadas! Aparecerão uma vez para cada psicólogo no próximo acesso.`,
         },
       }
+    }
+
+    // --- Prompt 29: Redundância, Backup fora do Neon e Vigia de Quedas (somente super_admin) ---
+    if (acao === 'redundancia_painel') {
+      if (!actorIsSuperAdmin) {
+        return { status: 403, payload: { error: 'Somente o administrador principal acessa backups e monitor.' } }
+      }
+      const [backupsRes, monitorRes] = await Promise.all([
+        pool.query(
+          `SELECT id, origem, status, destino, blob_pathname, tamanho_bytes,
+                  sha256_criptografado, criptografia, tabelas_incluidas,
+                  total_registros, retencao_dias, erro_resumo, executado_por, created_at
+           FROM public.sistema_backups_log
+           ORDER BY created_at DESC
+           LIMIT 20`,
+        ),
+        pool.query(
+          `SELECT servico, status, latencia_ms, detalhe, falhou_desde,
+                  ultima_checagem_em, ultimo_alerta_em, ultimo_normalizado_em
+           FROM public.sistema_monitor_status
+           ORDER BY servico ASC`,
+        ),
+      ])
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          config: {
+            blobConfigurado: Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim()),
+            chaveCriptografiaConfigurada: Boolean(process.env.BACKUP_ENCRYPTION_KEY?.trim()),
+            retencaoCopias: BACKUP_RETENTION_COPIES,
+            horarioAutomatico: '03:00 (Brasília) — todos os dias',
+            destino: 'Vercel Blob Privado (fora do Neon, região São Paulo)',
+            criptografia: 'AES-256-GCM + gzip',
+          },
+          backups: backupsRes.rows,
+          monitor: monitorRes.rows,
+        },
+      }
+    }
+
+    if (acao === 'executar_backup_agora') {
+      if (!actorIsSuperAdmin) {
+        return { status: 403, payload: { error: 'Somente o administrador principal pode gerar backup.' } }
+      }
+      const resBackup = await runEncryptedDatabaseBackupToBlob({
+        pool,
+        origem: 'manual_admin',
+        executadoPor: actor.email,
+      })
+      await logAudit(
+        pool,
+        actor,
+        'executar_backup_off_neon',
+        { id: null, email: null },
+        { ok: resBackup.ok, bytes: resBackup.bytes ?? 0, pathname: resBackup.pathname ?? null },
+      )
+      return {
+        status: resBackup.ok ? 200 : 500,
+        payload: resBackup.ok
+          ? { ok: true, backup: resBackup }
+          : { ok: false, error: resBackup.error || 'Falha ao executar backup criptografado.' },
+      }
+    }
+
+    if (acao === 'baixar_backup_recente') {
+      if (!actorIsSuperAdmin) {
+        return { status: 403, payload: { error: 'Somente o administrador principal pode baixar backups.' } }
+      }
+      const latestRes = await pool.query<{
+        id: string
+        blob_pathname: string | null
+        sha256_criptografado: string | null
+        created_at: string
+      }>(
+        `SELECT id, blob_pathname, sha256_criptografado, created_at
+         FROM public.sistema_backups_log
+         WHERE status = 'sucesso' AND blob_pathname IS NOT NULL
+         ORDER BY created_at DESC
+         LIMIT 1`,
+      )
+      const latest = latestRes.rows[0]
+      if (!latest?.blob_pathname) {
+        return { status: 404, payload: { error: 'Ainda não há nenhum backup criptografado salvo.' } }
+      }
+      const buf = await downloadPrivateBackupFromBlob({ pathname: latest.blob_pathname })
+      const filename = latest.blob_pathname.split('/').pop() || 'gimpsique-backup.json.gz.enc'
+      await logAudit(
+        pool,
+        actor,
+        'baixar_backup_off_neon',
+        { id: null, email: null },
+        { backup_id: latest.id, filename, bytes: buf.length },
+      )
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          filename,
+          sha256: latest.sha256_criptografado,
+          criadoEm: latest.created_at,
+          bytes: buf.length,
+          base64: buf.toString('base64'),
+        },
+      }
+    }
+
+    if (acao === 'checar_vigia_agora') {
+      if (!actorIsSuperAdmin) {
+        return { status: 403, payload: { error: 'Somente o administrador principal pode checar o monitor.' } }
+      }
+      const summary = await runHealthChecksAndAlerts({
+        pool,
+        resendApiKey: process.env.RESEND_API_KEY,
+        asaasApiKey: process.env.ASAAS_API_KEY,
+        sendEmails: true,
+      })
+      return { status: 200, payload: summary as unknown as Record<string, unknown> }
     }
 
     return { status: 400, payload: { error: `Ação administrativa inválida: ${acao}` } }

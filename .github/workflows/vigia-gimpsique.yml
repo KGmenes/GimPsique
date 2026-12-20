@@ -1,0 +1,29 @@
+name: Vigia GimPsique (Redundância)
+
+on:
+  schedule:
+    # Roda a cada 30 minutos (gratuito no GitHub Actions)
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vigia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Baixar script do vigia
+        uses: actions/checkout@v4
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Checar site, banco, e-mail e pagamento
+        env:
+          MONITOR_SITE_URL: 'https://www.gimpsique.com.br'
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO || 'gimeneskevin@gmail.com' }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ALERT_EMAIL_FROM: ${{ secrets.ALERT_EMAIL_FROM || 'GimPsique Vigia <backup@gimpsique.com.br>' }}
+        run: node scripts/vigia-quedas.mjs

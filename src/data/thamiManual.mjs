@@ -1,7 +1,7 @@
 /**
  * MANUAL ÚNICO DA THAMI — FONTE DE VERDADE DO SUPORTE DO GIMPSIQUE
- * Versão: 1.3
- * Data: 19/12/2026
+ * Versão: 1.4
+ * Data: 20/12/2026
  *
  * REGRA DE MANUTENÇÃO:
  * - Todo texto de suporte da Thami (respostas, sugestões e orientações) vem deste arquivo.
@@ -11,8 +11,8 @@
  * - Nunca escreva chaves, senhas ou detalhes internos de infraestrutura neste arquivo.
  */
 
-export const THAMI_MANUAL_VERSION = '1.3'
-export const THAMI_MANUAL_DATE = '19/12/2026'
+export const THAMI_MANUAL_VERSION = '1.4'
+export const THAMI_MANUAL_DATE = '20/12/2026'
 export const THAMI_DEFAULT_DAILY_LIMIT = 20
 export const DOCS_IA_DEFAULT_MONTHLY_LIMIT = 10
 export const THAMI_SUPPORT_WHATSAPP_NUMBER = '5511917115620'
@@ -242,6 +242,7 @@ Versão do manual: ${THAMI_MANUAL_VERSION} | Data: ${THAMI_MANUAL_DATE}
 - **Onde clicar:** **Configurações > Segurança** (bloco **Meus dados**).
 - **Opções:** **Todo dia**, **A cada 3 dias**, **A cada 7 dias**, **A cada 15 dias**, **A cada 30 dias** ou **Só manual**.
 - **Como funciona:** mostra **Último backup**, **Próximo backup** e o botão **Fazer backup agora**. Se passar do tempo escolhido, aparece um lembrete calmo no topo do sistema (sem bloquear o uso). Também dá para ativar o envio automático por e-mail na mesma frequência.
+- **Proteção extra da plataforma:** além do backup individual que cada psicólogo controla, o GimPsique mantém cópia automática criptografada (AES-256-GCM) do banco guardada fora do banco principal (armazenamento privado em São Paulo, até 14 cópias recentes, às 03h) e monitoramento de disponibilidade com Plano B documentado. Não prometemos que nunca haverá instabilidade; o compromisso é estar preparado com restauração testada se algo acontecer.
 - **Erros mais comuns:** esquecer de confirmar a caixa de segurança quando usar um e-mail de backup diferente do e-mail da conta.
 - **Limite:** se escolher **Só manual**, não há envio automático nem aviso de atraso.
 

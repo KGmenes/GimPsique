@@ -39,6 +39,7 @@ import {
 } from 'lucide-react'
 import { FinanceiroSaasSection } from '@/components/admin/FinanceiroSaasSection'
 import { MundoPsicologiaAdminSection } from '@/components/admin/MundoPsicologiaAdminSection'
+import { RedundanciaAdminSection } from '@/components/admin/RedundanciaAdminSection'
 import { AdminTwoFactorSetupBanner } from '@/components/security/AdminTwoFactorSetupBanner'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -103,6 +104,7 @@ type AdminTab =
   | 'feedbacks'
   | 'jogos_pedidos'
   | 'mundo_psicologia'
+  | 'redundancia'
   | 'novidades'
   | 'seedmkt'
   | 'vitrine_digital'
@@ -1197,6 +1199,20 @@ export function AdminPage() {
             >
               <Newspaper className="h-4 w-4" />
               Mundo da Psicologia
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('redundancia')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+                activeTab === 'redundancia'
+                  ? 'bg-blue-700 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-800',
+              )}
+            >
+              <ShieldCheck className="h-4 w-4" />
+              Backup e Vigia
             </button>
 
             <button
@@ -2584,6 +2600,10 @@ export function AdminPage() {
       {/* ABA: NOVIDADES POR VERSÃO (EXCLUSIVO DO DONO) */}
       {activeTab === 'mundo_psicologia' && isSuperAdmin && (
         <MundoPsicologiaAdminSection />
+      )}
+
+      {activeTab === 'redundancia' && isSuperAdmin && (
+        <RedundanciaAdminSection />
       )}
 
       {activeTab === 'novidades' && isSuperAdmin && (

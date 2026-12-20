@@ -502,3 +502,82 @@ export function salvarNovidadesVersao(params: {
     ...params,
   })
 }
+
+export interface AdminRedundanciaConfig {
+  blobConfigurado: boolean
+  chaveCriptografiaConfigurada: boolean
+  retencaoCopias: number
+  horarioAutomatico: string
+  destino: string
+  criptografia: string
+}
+
+export interface AdminBackupLogRow {
+  id: string
+  origem: 'cron_noturno' | 'manual_admin' | 'teste_restauracao'
+  status: 'sucesso' | 'falha'
+  destino: string
+  blob_pathname: string | null
+  tamanho_bytes: number | string
+  sha256_criptografado: string | null
+  criptografia: string
+  tabelas_incluidas: number
+  total_registros: number
+  retencao_dias: number
+  erro_resumo: string | null
+  executado_por: string | null
+  created_at: string
+}
+
+export interface AdminMonitorStatusRow {
+  servico: 'site' | 'banco' | 'email' | 'pagamento'
+  status: 'ok' | 'falhou'
+  latencia_ms: number | null
+  detalhe: string | null
+  falhou_desde: string | null
+  ultima_checagem_em: string
+  ultimo_alerta_em: string | null
+  ultimo_normalizado_em: string | null
+}
+
+export function fetchRedundanciaPainel() {
+  return callAdminApi<{
+    ok: true
+    config: AdminRedundanciaConfig
+    backups: AdminBackupLogRow[]
+    monitor: AdminMonitorStatusRow[]
+  }>({ acao: 'redundancia_painel' })
+}
+
+export function executarBackupAgoraAdmin() {
+  return callAdminApi<{
+    ok: true
+    backup: {
+      id?: string
+      pathname?: string
+      bytes?: number
+      sha256?: string
+      tabelas?: number
+      totalRegistros?: number
+    }
+  }>({ acao: 'executar_backup_agora' })
+}
+
+export function baixarBackupRecenteAdmin() {
+  return callAdminApi<{
+    ok: true
+    filename: string
+    sha256: string | null
+    criadoEm: string
+    bytes: number
+    base64: string
+  }>({ acao: 'baixar_backup_recente' })
+}
+
+export function checarVigiaAgoraAdmin() {
+  return callAdminApi<{
+    ok: boolean
+    timestamp: string
+    services: Record<string, { ok: boolean; ms: number; detalhe: string }>
+  }>({ acao: 'checar_vigia_agora' })
+}

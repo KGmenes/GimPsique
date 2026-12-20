@@ -2,6 +2,10 @@ import crypto from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Pool } from 'pg'
 import * as XLSX from 'xlsx'
+import {
+  runEncryptedDatabaseBackupToBlob,
+  runHealthChecksAndAlerts,
+} from '../scripts/redundancia-core.mjs'
 
 const MAX_BODY_BYTES = 16 * 1024
 const DEFAULT_BACKUP_FROM = 'GimPsique Backup <backup@gimpsique.com.br>'
@@ -677,6 +681,16 @@ export async function executarBackupEmailCron(params: {
     }
   }
 
+  // Cópia completa criptografada (AES-256-GCM) do banco guardada fora do Neon (Vercel Blob privado)
+  const backupOffNeon = await runEncryptedDatabaseBackupToBlob({
+    pool,
+    origem: 'cron_noturno',
+    executadoPor: 'cron_03h_brt',
+  }).catch((err) => ({
+    ok: false,
+    error: err instanceof Error ? err.message : 'Erro inesperado no backup fora do Neon.',
+  }))
+
   return {
     status: 200,
     payload: {
@@ -684,6 +698,7 @@ export async function executarBackupEmailCron(params: {
       elegiveis: rows.length,
       enviados,
       falhas,
+      backupOffNeon,
     },
   }
 }
@@ -734,6 +749,32 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
   }
 
   if (req.method === 'GET') {
+    const reqUrl = new URL(req.url || '/', 'https://www.gimpsique.com.br')
+    if (reqUrl.searchParams.get('health') === '1') {
+      if (!process.env.DATABASE_URL?.trim()) {
+        sendJson(res, 503, {
+          ok: false,
+          timestamp: new Date().toISOString(),
+          services: {
+            site: { ok: true, ms: 0, detalhe: 'Respondendo normalmente' },
+            banco: { ok: false, ms: 0, detalhe: 'DATABASE_URL ausente' },
+            email: { ok: false, ms: 0, detalhe: 'Não verificado' },
+            pagamento: { ok: false, ms: 0, detalhe: 'Não verificado' },
+          },
+        })
+        return
+      }
+      const healthPool = getPool(process.env.DATABASE_URL.trim())
+      const summary = await runHealthChecksAndAlerts({
+        pool: healthPool,
+        resendApiKey: process.env.RESEND_API_KEY,
+        asaasApiKey: process.env.ASAAS_API_KEY,
+        sendEmails: true,
+      })
+      sendJson(res, summary.ok ? 200 : 503, summary as unknown as Record<string, unknown>)
+      return
+    }
+
     const result = await executarBackupEmailCron({
       authHeader: req.headers.authorization,
       cronSecret: process.env.CRON_SECRET,
