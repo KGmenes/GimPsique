@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Clock, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react'
 import { AuthLayout } from '@/components/auth/AuthLayout'
 import { Alert } from '@/components/ui/alert'
@@ -9,6 +9,8 @@ import { useAuth } from '@/contexts/AuthContext'
 
 export function LoginPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const idleLogoutReason = searchParams.get('motivo') === 'inatividade'
   const { signIn } = useAuth()
 
   const [email, setEmail] = useState('')
@@ -67,6 +69,13 @@ export function LoginPage() {
       subtitle="Acesse seu consultório digital com segurança e acompanhe seus pacientes."
     >
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+        {idleLogoutReason && !error && (
+          <Alert tone="info" title="Sessão encerrada por inatividade">
+            Para sua segurança, a sessão foi encerrada após o tempo parada. Entre novamente com seu
+            e-mail, senha e verificação em duas etapas (quando ativa).
+          </Alert>
+        )}
+
         {error && (
           <Alert tone="error" title="Não foi possível entrar">
             {error}

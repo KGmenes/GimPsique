@@ -9,6 +9,21 @@ export const TRANCA_INATIVIDADE_OPTIONS = [
   { value: 0, label: 'Desligado' },
 ] as const
 
+export const DESLOGAR_INATIVIDADE_OPTIONS = [
+  { value: 0, label: 'Desligado (padrão)' },
+  { value: 15, label: '15 minutos' },
+  { value: 30, label: '30 minutos' },
+  { value: 60, label: '1 hora (60 min)' },
+  { value: 120, label: '2 horas (120 min)' },
+] as const
+
+export interface InatividadeSecurityPrefs {
+  ok: true
+  obrigatorio_admin: boolean
+  tranca_inatividade_minutos: number
+  deslogar_inatividade_minutos: number
+}
+
 export const BACKUP_INTERVALO_OPTIONS = [
   { value: 1, label: 'Todo dia' },
   { value: 3, label: 'A cada 3 dias' },
@@ -125,6 +140,22 @@ export async function alterarSenhaAutenticado(params: {
     acao: 'alterar_senha_autenticado',
     currentPassword: params.currentPassword,
     newPassword: params.newPassword,
+  })
+}
+
+export async function obterSegurancaInatividade(): Promise<InatividadeSecurityPrefs> {
+  return postAuthSecurity<InatividadeSecurityPrefs>({
+    acao: 'obter_seguranca_inatividade',
+  })
+}
+
+export async function salvarSegurancaInatividade(params: {
+  tranca_inatividade_minutos?: number
+  deslogar_inatividade_minutos?: number
+}): Promise<InatividadeSecurityPrefs> {
+  return postAuthSecurity<InatividadeSecurityPrefs>({
+    acao: 'salvar_seguranca_inatividade',
+    ...params,
   })
 }
 

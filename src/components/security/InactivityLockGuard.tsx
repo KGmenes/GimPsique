@@ -7,20 +7,41 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input, Label } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
-import { verificarSenhaDesbloqueio } from '@/lib/accountSecurity'
+import {
+  obterSegurancaInatividade,
+  verificarSenhaDesbloqueio,
+  type InatividadeSecurityPrefs,
+} from '@/lib/accountSecurity'
+import {
+  ADMIN_LOCK_MINUTES,
+  ADMIN_LOGOUT_MINUTES,
+  DEFAULT_WARNING_LEAD_MS,
+  evaluateInactivityState,
+  getLastActivityKey,
+  getTabSessionKey,
+  INATIVIDADE_PREFS_CHANGED_EVENT,
+} from '@/lib/inactivityPolicy'
 
 const SUPER_ADMIN_EMAIL = 'gimeneskevin@gmail.com'
-const WARNING_LEAD_MS = 60_000
-const PUBLIC_PREFIXES = ['/login', '/cadastro', '/esqueci-senha', '/redefinir-senha', '/agendar/', '/confirmar/', '/jogos']
+const PUBLIC_PREFIXES = [
+  '/login',
+  '/cadastro',
+  '/esqueci-senha',
+  '/redefinir-senha',
+  '/agendar/',
+  '/confirmar/',
+  '/jogos',
+]
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((prefix) =>
-    prefix.endsWith('/') ? pathname.startsWith(prefix) : pathname === prefix || pathname.startsWith(`${prefix}/`),
+    prefix.endsWith('/')
+      ? pathname.startsWith(prefix)
+      : pathname === prefix || pathname.startsWith(`${prefix}/`),
   )
 }
 
 function isInsideCantinhoGame(pathname: string): boolean {
-  // Jogo aberto em tela cheia durante a sessão: /cantinho-ludico/<slug>
   if (/^\/cantinho-ludico\/[^/]+/.test(pathname)) return true
   if (typeof document !== 'undefined' && document.querySelector('[data-game-root="true"]')) {
     return true
@@ -28,20 +49,37 @@ function isInsideCantinhoGame(pathname: string): boolean {
   return false
 }
 
+function formatRemainingPtBr(seconds: number): string {
+  if (seconds >= 60) {
+    const mins = Math.ceil(seconds / 60)
+    return mins === 1 ? '1 minuto' : `${mins} minutos`
+  }
+  return `${Math.max(1, seconds)}s`
+}
+
 export function InactivityLockGuard({ children }: { children: ReactNode }) {
   const location = useLocation()
   const { user, psicologo, signOut } = useAuth()
 
   const [locked, setLocked] = useState(false)
-  const [warningSecondsLeft, setWarningSecondsLeft] = useState<number | null>(null)
+  const [loggingOutForIdle, setLoggingOutForIdle] = useState(false)
+  const [warningInfo, setWarningInfo] = useState<{
+    kind: 'lock' | 'logout'
+    secondsLeft: number
+  } | null>(null)
+  const [secondsUntilLogoutWhileLocked, setSecondsUntilLogoutWhileLocked] = useState<number | null>(
+    null,
+  )
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [unlocking, setUnlocking] = useState(false)
   const [unlockError, setUnlockError] = useState<string | null>(null)
+  const [serverPrefs, setServerPrefs] = useState<InatividadeSecurityPrefs | null>(null)
 
   const lastActivityRef = useRef<number>(Date.now())
-  const pendingLockAfterGameRef = useRef<boolean>(false)
+  const pendingActionAfterGameRef = useRef<'lock' | 'logout' | null>(null)
   const lockedRef = useRef<boolean>(false)
+  const logoutTriggeredRef = useRef<boolean>(false)
 
   useEffect(() => {
     lockedRef.current = locked
@@ -53,84 +91,217 @@ export function InactivityLockGuard({ children }: { children: ReactNode }) {
     psicologo?.role === 'super_admin' || normalizedEmail === SUPER_ADMIN_EMAIL
   const isAdminArea = location.pathname.startsWith('/admin')
 
-  // Regra Prompt 25:
-  // - Admin: sempre 5 minutos, sem desligar na área de administração.
-  // - Psicólogo: escolha salva na conta (5, 10, 15, 30 ou 0 = desligado), padrão 15.
-  const effectiveTimeoutMinutes = useMemo(() => {
-    if (!isAuthenticatedApp) return 0
-    if (isAdminArea || isOwnerAdmin) return 5
-    const saved = psicologo?.tranca_inatividade_minutos
-    if (saved === 0 || saved === 5 || saved === 10 || saved === 15 || saved === 30) {
-      return saved
+  // Carrega preferências salvas direto do servidor (sem depender de cache do Data API)
+  useEffect(() => {
+    if (!isAuthenticatedApp || !user?.id) {
+      setServerPrefs(null)
+      return
     }
-    return 15
-  }, [isAuthenticatedApp, isAdminArea, isOwnerAdmin, psicologo?.tranca_inatividade_minutos])
+    let cancelled = false
+    void obterSegurancaInatividade()
+      .then((prefs) => {
+        if (!cancelled) setServerPrefs(prefs)
+      })
+      .catch(() => {})
 
-  const storageKey = user?.id ? `gimpsique:last_activity:${user.id}` : null
+    const onPrefsChanged = (event: Event) => {
+      const next = (event as CustomEvent<InatividadeSecurityPrefs>).detail
+      if (next) setServerPrefs(next)
+    }
+    window.addEventListener(INATIVIDADE_PREFS_CHANGED_EVENT, onPrefsChanged)
+    return () => {
+      cancelled = true
+      window.removeEventListener(INATIVIDADE_PREFS_CHANGED_EVENT, onPrefsChanged)
+    }
+  }, [isAuthenticatedApp, user?.id])
+
+  // Tempos efetivos (Bug25):
+  // - Admin: SEMPRE 5 min tranca e 10 min desloga de vez, obrigatório e sem desligar.
+  // - Psicólogo comum: escolha salva na conta (tranca + deslogar opcional).
+  const { effectiveLockMinutes, effectiveLogoutMinutes } = useMemo(() => {
+    if (!isAuthenticatedApp) {
+      return { effectiveLockMinutes: 0, effectiveLogoutMinutes: 0 }
+    }
+    if (isOwnerAdmin || isAdminArea) {
+      return {
+        effectiveLockMinutes: ADMIN_LOCK_MINUTES,
+        effectiveLogoutMinutes: ADMIN_LOGOUT_MINUTES,
+      }
+    }
+    const rawLock = Number(
+      serverPrefs?.tranca_inatividade_minutos ?? psicologo?.tranca_inatividade_minutos ?? 15,
+    )
+    const rawLogout = Number(
+      serverPrefs?.deslogar_inatividade_minutos ?? psicologo?.deslogar_inatividade_minutos ?? 0,
+    )
+    return {
+      effectiveLockMinutes: [0, 5, 10, 15, 30].includes(rawLock) ? rawLock : 15,
+      effectiveLogoutMinutes: [0, 15, 30, 60, 120].includes(rawLogout) ? rawLogout : 0,
+    }
+  }, [
+    isAuthenticatedApp,
+    isOwnerAdmin,
+    isAdminArea,
+    serverPrefs,
+    psicologo?.tranca_inatividade_minutos,
+    psicologo?.deslogar_inatividade_minutos,
+  ])
+
+  const lastActivityKey = user?.id ? getLastActivityKey(user.id) : null
+  const tabSessionKey = user?.id ? getTabSessionKey(user.id) : null
+
+  const readStoredActivity = useCallback((): number | null => {
+    if (!lastActivityKey) return null
+    try {
+      const raw = window.localStorage.getItem(lastActivityKey)
+      if (!raw) return null
+      const ts = Number(raw)
+      return Number.isFinite(ts) && ts > 0 ? ts : null
+    } catch {
+      return null
+    }
+  }, [lastActivityKey])
 
   const persistActivity = useCallback(
     (ts: number) => {
       lastActivityRef.current = ts
-      if (!storageKey) return
+      if (!lastActivityKey) return
       try {
-        window.sessionStorage.setItem(storageKey, String(ts))
+        window.localStorage.setItem(lastActivityKey, String(ts))
+        if (tabSessionKey) {
+          window.sessionStorage.setItem(tabSessionKey, '1')
+        }
       } catch {
         // ignore storage errors
       }
     },
-    [storageKey],
+    [lastActivityKey, tabSessionKey],
   )
 
-  // Ao deslogar ou mudar para rota pública, garante que não fica trancado
+  const executeForcedIdleLogout = useCallback(() => {
+    if (logoutTriggeredRef.current) return
+    logoutTriggeredRef.current = true
+    setLoggingOutForIdle(true)
+    setLocked(false)
+    setWarningInfo(null)
+    void signOut('/login?motivo=inatividade')
+  }, [signOut])
+
+  // Checagem imediata ao entrar/reabrir o navegador (nunca sobrescreve timestamp antigo antes de checar!)
   useEffect(() => {
-    if (!isAuthenticatedApp) {
+    if (!isAuthenticatedApp || !user?.id) {
       setLocked(false)
-      setWarningSecondsLeft(null)
+      setLoggingOutForIdle(false)
+      setWarningInfo(null)
+      setSecondsUntilLogoutWhileLocked(null)
       setPassword('')
       setUnlockError(null)
-      pendingLockAfterGameRef.current = false
-      return
-    }
-    persistActivity(Date.now())
-  }, [isAuthenticatedApp, persistActivity])
-
-  // Se o tempo venceu durante um jogo do Cantinho Lúdico, tranca assim que sair do jogo
-  useEffect(() => {
-    if (!isAuthenticatedApp || effectiveTimeoutMinutes <= 0) return
-    if (pendingLockAfterGameRef.current && !isInsideCantinhoGame(location.pathname)) {
-      pendingLockAfterGameRef.current = false
-      setWarningSecondsLeft(null)
-      setLocked(true)
-    }
-  }, [location.pathname, isAuthenticatedApp, effectiveTimeoutMinutes])
-
-  useEffect(() => {
-    if (!isAuthenticatedApp || effectiveTimeoutMinutes <= 0) {
-      setWarningSecondsLeft(null)
+      pendingActionAfterGameRef.current = null
+      logoutTriggeredRef.current = false
       return
     }
 
-    const timeoutMs = effectiveTimeoutMinutes * 60_000
+    const now = Date.now()
+    const storedTs = readStoredActivity()
+    let hasTabSession = false
+    try {
+      hasTabSession = Boolean(tabSessionKey && window.sessionStorage.getItem(tabSessionKey))
+    } catch {
+      hasTabSession = false
+    }
 
-    // Recupera última atividade salva na sessão (ex.: ao voltar de outra aba)
-    if (storageKey) {
-      try {
-        const stored = Number(window.sessionStorage.getItem(storageKey))
-        if (Number.isFinite(stored) && stored > 0) {
-          lastActivityRef.current = Math.min(Date.now(), Math.max(stored, lastActivityRef.current))
+    // Regra crítica Bug25 (admin):
+    // Fechar e abrir o navegador (sem tab_session na aba) ou voltar após 10+ min NUNCA pode deixar o admin aberto.
+    if (isOwnerAdmin) {
+      const logoutMs = ADMIN_LOGOUT_MINUTES * 60_000
+      const lockMs = ADMIN_LOCK_MINUTES * 60_000
+      if (!hasTabSession) {
+        executeForcedIdleLogout()
+        return
+      }
+      if (storedTs !== null) {
+        const elapsed = now - storedTs
+        if (elapsed >= logoutMs) {
+          executeForcedIdleLogout()
+          return
         }
-      } catch {
-        // ignore
+        if (elapsed >= lockMs) {
+          lastActivityRef.current = storedTs
+          setLocked(true)
+          return
+        }
+        lastActivityRef.current = storedTs
+        return
+      }
+      persistActivity(now)
+      return
+    }
+
+    // Psicólogo comum: respeita o tempo salvo mesmo se voltou após hibernação/fechar aba
+    if (storedTs !== null) {
+      const elapsed = now - storedTs
+      const logoutMs = effectiveLogoutMinutes * 60_000
+      const lockMs = effectiveLockMinutes * 60_000
+      if (logoutMs > 0 && elapsed >= logoutMs) {
+        executeForcedIdleLogout()
+        return
+      }
+      if (lockMs > 0 && elapsed >= lockMs) {
+        lastActivityRef.current = storedTs
+        setLocked(true)
+        return
+      }
+      lastActivityRef.current = storedTs
+      return
+    }
+
+    persistActivity(now)
+  }, [
+    isAuthenticatedApp,
+    user?.id,
+    isOwnerAdmin,
+    effectiveLockMinutes,
+    effectiveLogoutMinutes,
+    readStoredActivity,
+    tabSessionKey,
+    persistActivity,
+    executeForcedIdleLogout,
+  ])
+
+  // Se venceu durante um jogo do Cantinho Lúdico (psicólogo comum), executa assim que sair do jogo
+  useEffect(() => {
+    if (!isAuthenticatedApp) return
+    if (pendingActionAfterGameRef.current && !isInsideCantinhoGame(location.pathname)) {
+      const pending = pendingActionAfterGameRef.current
+      pendingActionAfterGameRef.current = null
+      if (pending === 'logout') {
+        executeForcedIdleLogout()
+      } else {
+        setWarningInfo(null)
+        setLocked(true)
       }
     }
+  }, [location.pathname, isAuthenticatedApp, executeForcedIdleLogout])
+
+  // Loop contínuo de inatividade (continua rodando MESMO com a tela trancada, para escalar para logout!)
+  useEffect(() => {
+    if (!isAuthenticatedApp || (effectiveLockMinutes <= 0 && effectiveLogoutMinutes <= 0)) {
+      setWarningInfo(null)
+      setSecondsUntilLogoutWhileLocked(null)
+      return
+    }
+
+    const lockMs = effectiveLockMinutes * 60_000
+    const logoutMs = effectiveLogoutMinutes * 60_000
 
     let lastMoveTrack = 0
     const recordUserActivity = () => {
-      if (lockedRef.current) return
+      // Enquanto a tela está trancada, mexer o mouse NÃO reseta o tempo de logout!
+      if (lockedRef.current || logoutTriggeredRef.current) return
       const now = Date.now()
       persistActivity(now)
-      pendingLockAfterGameRef.current = false
-      setWarningSecondsLeft(null)
+      pendingActionAfterGameRef.current = null
+      setWarningInfo(null)
     }
 
     const onPointerMove = () => {
@@ -141,29 +312,63 @@ export function InactivityLockGuard({ children }: { children: ReactNode }) {
     }
 
     const evaluateTimer = () => {
-      if (lockedRef.current) return
-      const elapsed = Date.now() - lastActivityRef.current
-      const remaining = timeoutMs - elapsed
+      if (logoutTriggeredRef.current) return
+      // Sincroniza com a última atividade mais recente entre abas (localStorage)
+      const stored = readStoredActivity()
+      if (stored !== null && stored > lastActivityRef.current) {
+        lastActivityRef.current = stored
+      }
 
-      if (remaining <= 0) {
-        if (isInsideCantinhoGame(window.location.pathname)) {
-          // Adia até sair do jogo do Cantinho Lúdico
-          pendingLockAfterGameRef.current = true
-          setWarningSecondsLeft(null)
+      const elapsedMs = Date.now() - lastActivityRef.current
+      const res = evaluateInactivityState({
+        elapsedMs,
+        lockMs,
+        logoutMs,
+        warningLeadMs: DEFAULT_WARNING_LEAD_MS,
+      })
+
+      const inGame = !isOwnerAdmin && isInsideCantinhoGame(window.location.pathname)
+
+      if (res.action === 'logout') {
+        if (inGame) {
+          pendingActionAfterGameRef.current = 'logout'
+          setWarningInfo(null)
           return
         }
-        setWarningSecondsLeft(null)
+        executeForcedIdleLogout()
+        return
+      }
+
+      if (lockedRef.current) {
+        setSecondsUntilLogoutWhileLocked(res.secondsUntilLogout)
+        return
+      }
+
+      if (res.action === 'lock') {
+        if (inGame) {
+          pendingActionAfterGameRef.current = 'lock'
+          setWarningInfo(null)
+          return
+        }
+        setWarningInfo(null)
         setUnlockError(null)
         setPassword('')
+        setSecondsUntilLogoutWhileLocked(res.secondsUntilLogout)
         setLocked(true)
         return
       }
 
-      if (remaining <= WARNING_LEAD_MS && !isInsideCantinhoGame(window.location.pathname)) {
-        setWarningSecondsLeft(Math.max(1, Math.ceil(remaining / 1000)))
-      } else {
-        setWarningSecondsLeft(null)
+      if (res.action === 'warn_lock' && !inGame && res.secondsUntilLock !== null) {
+        setWarningInfo({ kind: 'lock', secondsLeft: res.secondsUntilLock })
+        return
       }
+
+      if (res.action === 'warn_logout' && !inGame && res.secondsUntilLogout !== null) {
+        setWarningInfo({ kind: 'logout', secondsLeft: res.secondsUntilLogout })
+        return
+      }
+
+      setWarningInfo(null)
     }
 
     const onVisibilityOrFocus = () => {
@@ -180,7 +385,8 @@ export function InactivityLockGuard({ children }: { children: ReactNode }) {
     window.addEventListener('focus', onVisibilityOrFocus)
     document.addEventListener('visibilitychange', onVisibilityOrFocus)
 
-    const intervalId = window.setInterval(evaluateTimer, 2000)
+    evaluateTimer()
+    const intervalId = window.setInterval(evaluateTimer, 1000)
 
     return () => {
       window.clearInterval(intervalId)
@@ -192,11 +398,29 @@ export function InactivityLockGuard({ children }: { children: ReactNode }) {
       window.removeEventListener('focus', onVisibilityOrFocus)
       document.removeEventListener('visibilitychange', onVisibilityOrFocus)
     }
-  }, [isAuthenticatedApp, effectiveTimeoutMinutes, persistActivity, storageKey])
+  }, [
+    isAuthenticatedApp,
+    isOwnerAdmin,
+    effectiveLockMinutes,
+    effectiveLogoutMinutes,
+    persistActivity,
+    readStoredActivity,
+    executeForcedIdleLogout,
+  ])
 
   async function handleUnlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (unlocking) return
+
+    // Se já estourou o tempo de logout enquanto tentava desbloquear, desloga de vez!
+    if (effectiveLogoutMinutes > 0) {
+      const elapsed = Date.now() - lastActivityRef.current
+      if (elapsed >= effectiveLogoutMinutes * 60_000) {
+        executeForcedIdleLogout()
+        return
+      }
+    }
+
     if (!password) {
       setUnlockError('Digite a senha da sua conta para continuar.')
       return
@@ -208,17 +432,53 @@ export function InactivityLockGuard({ children }: { children: ReactNode }) {
       setPassword('')
       setShowPassword(false)
       setUnlockError(null)
+      setSecondsUntilLogoutWhileLocked(null)
       persistActivity(Date.now())
       setLocked(false)
     } catch (err) {
-      setUnlockError(
+      const msg =
         err instanceof Error
           ? err.message
-          : 'Senha incorreta. Confira com calma e tente novamente.',
-      )
+          : 'Senha incorreta. Confira com calma e tente novamente.'
+      if (/sess[aã]o (encerrada|expirada)/i.test(msg)) {
+        executeForcedIdleLogout()
+        return
+      }
+      setUnlockError(msg)
     } finally {
       setUnlocking(false)
     }
+  }
+
+  // Checagem síncrona no render: nunca exibe um único frame do admin se o navegador foi reaberto ou expirou
+  let adminSessionInvalidNow = false
+  if (isAuthenticatedApp && isOwnerAdmin && tabSessionKey) {
+    try {
+      const hasTabNow = Boolean(window.sessionStorage.getItem(tabSessionKey))
+      const rawTsNow = lastActivityKey ? Number(window.localStorage.getItem(lastActivityKey)) : NaN
+      const expiredNow =
+        Number.isFinite(rawTsNow) &&
+        rawTsNow > 0 &&
+        Date.now() - rawTsNow >= ADMIN_LOGOUT_MINUTES * 60_000
+      if (!hasTabNow || expiredNow) {
+        adminSessionInvalidNow = true
+      }
+    } catch {
+      adminSessionInvalidNow = true
+    }
+  }
+
+  // Enquanto desloga por inatividade, nunca exibe o conteúdo da conta
+  if (loggingOutForIdle || adminSessionInvalidNow) {
+    return (
+      <div className="fixed inset-0 z-[110] flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 text-center">
+        <GimPsiqueLogo size="md" showSubtitle className="mb-5" />
+        <div className="flex items-center gap-2 text-sm font-medium text-slate-700">
+          <Loader2 className="h-4 w-4 animate-spin text-blue-700" />
+          Encerrando sessão por inatividade...
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -228,29 +488,29 @@ export function InactivityLockGuard({ children }: { children: ReactNode }) {
         {children}
       </div>
 
-      {/* Aviso discreto 1 minuto antes de trancar (qualquer toque cancela) */}
-      {!locked && warningSecondsLeft !== null && (
+      {/* Aviso curto 1 minuto antes de trancar (ou antes de deslogar se tranca desligada) */}
+      {!locked && warningInfo !== null && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-3 left-1/2 z-[70] w-[min(460px,calc(100vw-1.5rem))] -translate-x-1/2 rounded-2xl border border-amber-300 bg-amber-50/95 px-4 py-3 text-xs sm:text-sm text-amber-950 shadow-lg backdrop-blur-xs"
+          className="fixed top-3 left-1/2 z-[70] w-[min(480px,calc(100vw-1.5rem))] -translate-x-1/2 rounded-2xl border border-amber-300 bg-amber-50/95 px-4 py-3 text-xs sm:text-sm text-amber-950 shadow-lg backdrop-blur-xs"
         >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <Clock className="h-4 w-4 shrink-0 text-amber-700" />
               <p className="leading-snug">
-                A tela será trancada por inatividade em{' '}
-                <strong>
-                  {warningSecondsLeft >= 60 ? '1 minuto' : `${warningSecondsLeft}s`}
-                </strong>
-                . Toque em qualquer lugar para continuar.
+                {warningInfo.kind === 'lock'
+                  ? 'A tela será trancada por inatividade em '
+                  : 'Sua sessão será encerrada por inatividade em '}
+                <strong>{formatRemainingPtBr(warningInfo.secondsLeft)}</strong>. Toque em qualquer
+                lugar para continuar.
               </p>
             </div>
             <button
               type="button"
               onClick={() => {
                 persistActivity(Date.now())
-                setWarningSecondsLeft(null)
+                setWarningInfo(null)
               }}
               className="shrink-0 rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700 cursor-pointer"
             >
@@ -260,7 +520,7 @@ export function InactivityLockGuard({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      {/* Tela cheia de desbloqueio — aparece somente a logo completa e o campo de senha */}
+      {/* Tela cheia de desbloqueio — logo completa e campo de senha */}
       {locked && isAuthenticatedApp && (
         <div
           role="dialog"
@@ -282,10 +542,19 @@ export function InactivityLockGuard({ children }: { children: ReactNode }) {
                   Tela trancada por inatividade
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                  Para proteger os dados do consultório na conta{' '}
-                  <strong className="text-slate-800 break-all">{psicologo?.email || user?.email}</strong>,
-                  digite sua senha para voltar exatamente de onde parou.
+                  Para proteger a conta{' '}
+                  <strong className="text-slate-800 break-all">
+                    {psicologo?.email || user?.email}
+                  </strong>
+                  , digite sua senha para voltar exatamente de onde parou.
                 </p>
+                {secondsUntilLogoutWhileLocked !== null && secondsUntilLogoutWhileLocked > 0 && (
+                  <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200/80 rounded-xl px-3 py-1.5">
+                    Por segurança, a sessão será encerrada de vez em{' '}
+                    <strong>{formatRemainingPtBr(secondsUntilLogoutWhileLocked)}</strong> se
+                    continuar parada.
+                  </p>
+                )}
               </div>
 
               {unlockError && (

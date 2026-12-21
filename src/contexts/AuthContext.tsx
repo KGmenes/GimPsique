@@ -14,6 +14,10 @@ import {
   encerrarSessao2FA,
   type TwoFactorSecurityStatus,
 } from '@/lib/accountSecurity'
+import {
+  clearInactivitySessionKeys,
+  markFreshLoginSession,
+} from '@/lib/inactivityPolicy'
 import { getAuthBearerToken, isNeonConfigured, neon } from '@/lib/neon'
 import { validateNewPassword } from '@/lib/passwordPolicy'
 import type { Psicologo } from '@/types/database'
@@ -47,7 +51,7 @@ interface AuthContextValue {
   twoFactorLoading: boolean
   signIn: (email: string, password: string) => Promise<AuthResult>
   signUp: (input: SignUpInput) => Promise<AuthResult>
-  signOut: () => Promise<void>
+  signOut: (redirectTo?: string) => Promise<void>
   refreshProfile: () => Promise<void>
   refreshTwoFactorStatus: () => Promise<void>
 }
@@ -395,6 +399,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // ignore
       }
       clearDraftStorage(loggedUser.id)
+      markFreshLoginSession(loggedUser.id)
       setUser(loggedUser)
       setPsicologo(profile)
 
@@ -539,6 +544,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           acceptedTerms: true,
         })
         const sec = await finalizeSignupSecurity(profile)
+        markFreshLoginSession(retryUser.id)
         setUser(retryUser)
         setPsicologo(sec.updatedProfile)
         return { error: null, requiresEmailConfirmation: sec.requiresEmailConfirmation }
@@ -552,6 +558,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         acceptedTerms: true,
       })
       const sec = await finalizeSignupSecurity(profile)
+      markFreshLoginSession(createdUser.id)
       setUser(createdUser)
       setPsicologo(sec.updatedProfile)
       return { error: null, requiresEmailConfirmation: sec.requiresEmailConfirmation }
@@ -559,10 +566,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const message = err instanceof Error ? err.message : null
       return { error: translateAuthError(message) }
     }
-  }, [refreshTwoFactorStatus])
+  }, [])
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (redirectTo?: string) => {
     clearDraftStorage()
+    clearInactivitySessionKeys()
     try {
       window.sessionStorage.setItem(LOGGED_OUT_FLAG_KEY, '1')
     } catch {
@@ -576,7 +584,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setPsicologo(null)
       setTwoFactorStatus(null)
       // Recarrega limpando completamente o estado em memória e substituindo a entrada de histórico
-      window.location.replace('/login')
+      window.location.replace(redirectTo || '/login')
     }
   }, [])
 

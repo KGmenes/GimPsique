@@ -675,19 +675,28 @@ async function verifyAdminAccess(
       }
       const sessionHash = createHash('sha256').update(cookieToken).digest('hex')
       const verRes = await pool.query<{ id: string }>(
-        `SELECT id FROM public.sessoes_2fa_verificadas
-         WHERE psicologo_id = $1 AND session_fingerprint = $2 AND expires_at > NOW()
-         LIMIT 1`,
+        `UPDATE public.sessoes_2fa_verificadas
+         SET ultima_atividade_em = NOW()
+         WHERE psicologo_id = $1
+           AND session_fingerprint = $2
+           AND expires_at > NOW()
+           AND ultima_atividade_em > NOW() - INTERVAL '10 minutes'
+         RETURNING id`,
         [actor.id, sessionHash],
       )
       if (verRes.rows.length === 0) {
+        void pool
+          .query(`DELETE FROM public.sessoes_2fa_verificadas WHERE session_fingerprint = $1`, [
+            sessionHash,
+          ])
+          .catch(() => {})
         return {
           ok: false,
           status: 403,
           payload: {
             code: 'ADMIN_2FA_REQUIRED',
             error:
-              'Sessão de verificação em duas etapas expirada. Confirme o código de 6 dígitos novamente.',
+              'Sua sessão de administrador expirou por inatividade. Entre novamente com e-mail, senha e 2FA.',
           },
         }
       }

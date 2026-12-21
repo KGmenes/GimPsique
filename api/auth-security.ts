@@ -24,6 +24,7 @@ const MAX_BODY_BYTES = 16 * 1024
 const SUPER_ADMIN_EMAIL = 'gimeneskevin@gmail.com'
 const TWO_FACTOR_COOKIE_NAME = 'gp_2fa_session'
 const TWO_FACTOR_SESSION_HOURS = 12
+const ADMIN_2FA_IDLE_MINUTES = 10
 const ADMIN_PASSWORD_MAX_AGE_DAYS = 90
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 const LOGIN_WINDOW_MS = 30 * 60 * 1000 // 30 minutos
@@ -333,9 +334,15 @@ function isSecureRequest(req: VercelLikeRequest): boolean {
   return true
 }
 
-function buildTwoFactorSetCookie(req: VercelLikeRequest, value: string, maxAgeSeconds: number): string {
+function buildTwoFactorSetCookie(
+  req: VercelLikeRequest,
+  value: string,
+  maxAgeSeconds: number | null,
+): string {
   const securePart = isSecureRequest(req) ? '; Secure' : ''
-  return `${TWO_FACTOR_COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${securePart}`
+  // maxAgeSeconds === null gera cookie de sessão (apaga automaticamente ao fechar o navegador)
+  const agePart = maxAgeSeconds === null ? '' : `; Max-Age=${maxAgeSeconds}`
+  return `${TWO_FACTOR_COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Lax${agePart}${securePart}`
 }
 
 function validateStrongAdminPasswordServer(password: string): string | null {
@@ -1688,6 +1695,65 @@ export async function executarAuthSecurityAction(params: {
           payload: { error: 'Senha incorreta. Confira com calma e tente novamente.' },
         }
       }
+      // Atualiza o timestamp da sessão 2FA ao desbloquear a tela (mantém vivo dentro dos 10 min no servidor)
+      const { rows: ownerRows } = await pool.query<{
+        role: string | null
+        email: string | null
+        two_factor_ativo: boolean
+      }>(
+        `SELECT role, email, COALESCE(two_factor_ativo, FALSE) AS two_factor_ativo
+         FROM public.psicologos
+         WHERE id = $1
+         LIMIT 1`,
+        [profile.id],
+      )
+      const ownerRow = ownerRows[0]
+      const isOwner =
+        ownerRow?.role === 'super_admin' ||
+        ownerRow?.email?.trim().toLowerCase() === SUPER_ADMIN_EMAIL ||
+        profile.email === SUPER_ADMIN_EMAIL
+      const unlockCookie = parseCookieValue(req, TWO_FACTOR_COOKIE_NAME)
+      if (unlockCookie) {
+        const { rows: refreshedRows } = await pool.query<{ id: string }>(
+          `UPDATE public.sessoes_2fa_verificadas
+           SET ultima_atividade_em = NOW()
+           WHERE psicologo_id = $1
+             AND session_fingerprint = $2
+             AND expires_at > NOW()
+             AND ultima_atividade_em > NOW() - make_interval(mins => $3)
+           RETURNING id`,
+          [profile.id, sha256(unlockCookie), ADMIN_2FA_IDLE_MINUTES],
+        )
+        if (isOwner && refreshedRows.length === 0) {
+          await pool
+            .query(
+              `DELETE FROM public.sessoes_2fa_verificadas
+               WHERE psicologo_id = $1 AND session_fingerprint = $2`,
+              [profile.id, sha256(unlockCookie)],
+            )
+            .catch(() => {})
+          return {
+            status: 401,
+            setCookies: [buildTwoFactorSetCookie(req, '', 0)],
+            payload: {
+              code: 'SESSION_IDLE_EXPIRED',
+              error:
+                'Sessão encerrada por inatividade. Entre novamente com e-mail, senha e código em duas etapas.',
+            },
+          }
+        }
+      } else if (isOwner && ownerRow?.two_factor_ativo) {
+        return {
+          status: 401,
+          setCookies: [buildTwoFactorSetCookie(req, '', 0)],
+          payload: {
+            code: 'SESSION_IDLE_EXPIRED',
+            error:
+              'Sessão encerrada por inatividade. Entre novamente com e-mail, senha e código em duas etapas.',
+          },
+        }
+      }
+
       return { status: 200, payload: { ok: true } }
     }
 
@@ -1826,16 +1892,32 @@ export async function executarAuthSecurityAction(params: {
       const cookieVal = parseCookieValue(req, TWO_FACTOR_COOKIE_NAME)
       let sessao2faVerificada = false
       if (hasActive2fa && cookieVal) {
+        const fp = sha256(cookieVal)
         const verRes = await pool.query<{ id: string }>(
-          `SELECT id
-           FROM public.sessoes_2fa_verificadas
-           WHERE psicologo_id = $1
-             AND session_fingerprint = $2
-             AND expires_at > NOW()
-           LIMIT 1`,
-          [psi.id, sha256(cookieVal)],
+          isOwner
+            ? `SELECT id
+               FROM public.sessoes_2fa_verificadas
+               WHERE psicologo_id = $1
+                 AND session_fingerprint = $2
+                 AND expires_at > NOW()
+                 AND ultima_atividade_em > NOW() - make_interval(mins => $3)
+               LIMIT 1`
+            : `SELECT id
+               FROM public.sessoes_2fa_verificadas
+               WHERE psicologo_id = $1
+                 AND session_fingerprint = $2
+                 AND expires_at > NOW()
+               LIMIT 1`,
+          isOwner ? [psi.id, fp, ADMIN_2FA_IDLE_MINUTES] : [psi.id, fp],
         )
-        sessao2faVerificada = verRes.rows.length > 0
+        if (verRes.rows.length > 0) {
+          sessao2faVerificada = true
+        } else if (isOwner) {
+          // Limpa sessão 2FA vencida por inatividade no banco
+          void pool
+            .query(`DELETE FROM public.sessoes_2fa_verificadas WHERE session_fingerprint = $1`, [fp])
+            .catch(() => {})
+        }
       }
 
       const recRes = await pool.query<{ total: number }>(
@@ -2043,8 +2125,8 @@ export async function executarAuthSecurityAction(params: {
         }
         await client.query(
           `INSERT INTO public.sessoes_2fa_verificadas
-             (psicologo_id, session_fingerprint, ip, aparelho, expires_at)
-           VALUES ($1, $2, $3, $4, NOW() + make_interval(hours => $5))`,
+             (psicologo_id, session_fingerprint, ip, aparelho, expires_at, ultima_atividade_em)
+           VALUES ($1, $2, $3, $4, NOW() + make_interval(hours => $5), NOW())`,
           [profile.id, sessionFingerprint, clientIp, deviceSummary, TWO_FACTOR_SESSION_HOURS],
         )
         if (isOwner) {
@@ -2082,7 +2164,11 @@ export async function executarAuthSecurityAction(params: {
           recoveryCodes,
         },
         setCookies: [
-          buildTwoFactorSetCookie(req, rawSessionToken, TWO_FACTOR_SESSION_HOURS * 3600),
+          buildTwoFactorSetCookie(
+            req,
+            rawSessionToken,
+            isOwner ? null : TWO_FACTOR_SESSION_HOURS * 3600,
+          ),
         ],
       }
     }
@@ -2155,8 +2241,8 @@ export async function executarAuthSecurityAction(params: {
 
       await pool.query(
         `INSERT INTO public.sessoes_2fa_verificadas
-           (psicologo_id, session_fingerprint, ip, aparelho, expires_at)
-         VALUES ($1, $2, $3, $4, NOW() + make_interval(hours => $5))`,
+           (psicologo_id, session_fingerprint, ip, aparelho, expires_at, ultima_atividade_em)
+         VALUES ($1, $2, $3, $4, NOW() + make_interval(hours => $5), NOW())`,
         [profile.id, sessionFingerprint, clientIp, deviceSummary, TWO_FACTOR_SESSION_HOURS],
       )
       void pool
@@ -2216,7 +2302,11 @@ export async function executarAuthSecurityAction(params: {
           remainingRecoveryCodes: recRem.rows[0]?.total ?? 0,
         },
         setCookies: [
-          buildTwoFactorSetCookie(req, rawSessionToken, TWO_FACTOR_SESSION_HOURS * 3600),
+          buildTwoFactorSetCookie(
+            req,
+            rawSessionToken,
+            isOwner ? null : TWO_FACTOR_SESSION_HOURS * 3600,
+          ),
         ],
       }
     }
@@ -2451,6 +2541,134 @@ export async function executarAuthSecurityAction(params: {
             tutorial_concluido_em: nextConcluido,
             aviso_completo_visto_em: nextAvisoVisto,
           },
+        },
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 16. PREFERÊNCIAS DE INATIVIDADE (TRANCA E DESLOGAR AUTOMÁTICO)
+    // ------------------------------------------------------------------------
+    if (acao === 'obter_seguranca_inatividade') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return { status: 401, payload: { error: 'Sessão não autenticada.' } }
+      }
+      const { rows } = await pool.query<{
+        role: string
+        email: string
+        tranca_inatividade_minutos: number | null
+        deslogar_inatividade_minutos: number | null
+      }>(
+        `SELECT role, email, tranca_inatividade_minutos, deslogar_inatividade_minutos
+         FROM public.psicologos
+         WHERE id = $1
+         LIMIT 1`,
+        [profile.id],
+      )
+      const row = rows[0]
+      const isOwner =
+        row?.role === 'super_admin' ||
+        row?.email?.trim().toLowerCase() === SUPER_ADMIN_EMAIL
+      if (isOwner) {
+        return {
+          status: 200,
+          payload: {
+            ok: true,
+            obrigatorio_admin: true,
+            tranca_inatividade_minutos: 5,
+            deslogar_inatividade_minutos: 10,
+          },
+        }
+      }
+      const trancaRaw = Number(row?.tranca_inatividade_minutos ?? 15)
+      const deslogarRaw = Number(row?.deslogar_inatividade_minutos ?? 0)
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          obrigatorio_admin: false,
+          tranca_inatividade_minutos: [0, 5, 10, 15, 30].includes(trancaRaw) ? trancaRaw : 15,
+          deslogar_inatividade_minutos: [0, 15, 30, 60, 120].includes(deslogarRaw) ? deslogarRaw : 0,
+        },
+      }
+    }
+
+    if (acao === 'salvar_seguranca_inatividade') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return { status: 401, payload: { error: 'Sessão não autenticada.' } }
+      }
+      const { rows } = await pool.query<{ role: string; email: string }>(
+        `SELECT role, email FROM public.psicologos WHERE id = $1 LIMIT 1`,
+        [profile.id],
+      )
+      const isOwner =
+        rows[0]?.role === 'super_admin' ||
+        rows[0]?.email?.trim().toLowerCase() === SUPER_ADMIN_EMAIL
+      if (isOwner) {
+        return {
+          status: 403,
+          payload: {
+            error:
+              'Na conta de administrador, a proteção de inatividade (5 min tranca / 10 min deslogar) é obrigatória e não pode ser desligada.',
+          },
+        }
+      }
+
+      const allowedLock = new Set([0, 5, 10, 15, 30])
+      const allowedLogout = new Set([0, 15, 30, 60, 120])
+      const hasLock = typeof reqData.tranca_inatividade_minutos === 'number'
+      const hasLogout = typeof reqData.deslogar_inatividade_minutos === 'number'
+
+      const curRes = await pool.query<{
+        tranca_inatividade_minutos: number | null
+        deslogar_inatividade_minutos: number | null
+      }>(
+        `SELECT tranca_inatividade_minutos, deslogar_inatividade_minutos
+         FROM public.psicologos
+         WHERE id = $1
+         LIMIT 1`,
+        [profile.id],
+      )
+      const nextLock = hasLock
+        ? Number(reqData.tranca_inatividade_minutos)
+        : Number(curRes.rows[0]?.tranca_inatividade_minutos ?? 15)
+      const nextLogout = hasLogout
+        ? Number(reqData.deslogar_inatividade_minutos)
+        : Number(curRes.rows[0]?.deslogar_inatividade_minutos ?? 0)
+
+      if (!allowedLock.has(nextLock)) {
+        return { status: 400, payload: { error: 'Tempo de tranca inválido.' } }
+      }
+      if (!allowedLogout.has(nextLogout)) {
+        return { status: 400, payload: { error: 'Tempo para deslogar automaticamente inválido.' } }
+      }
+      if (nextLock > 0 && nextLogout > 0 && nextLogout <= nextLock) {
+        return {
+          status: 400,
+          payload: {
+            error:
+              'O tempo para deslogar de vez precisa ser maior que o tempo da tranca de tela.',
+          },
+        }
+      }
+
+      await pool.query(
+        `UPDATE public.psicologos
+         SET tranca_inatividade_minutos = $2,
+             deslogar_inatividade_minutos = $3,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [profile.id, nextLock, nextLogout],
+      )
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          obrigatorio_admin: false,
+          tranca_inatividade_minutos: nextLock,
+          deslogar_inatividade_minutos: nextLogout,
         },
       }
     }

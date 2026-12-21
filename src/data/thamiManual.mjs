@@ -1,6 +1,6 @@
 /**
  * MANUAL ÚNICO DA THAMI — FONTE DE VERDADE DO SUPORTE DO GIMPSIQUE
- * Versão: 1.6
+ * Versão: 1.7
  * Data: 21/12/2026
  *
  * REGRA DE MANUTENÇÃO:
@@ -11,7 +11,7 @@
  * - Nunca escreva chaves, senhas ou detalhes internos de infraestrutura neste arquivo.
  */
 
-export const THAMI_MANUAL_VERSION = '1.6'
+export const THAMI_MANUAL_VERSION = '1.7'
 export const THAMI_MANUAL_DATE = '21/12/2026'
 export const THAMI_DEFAULT_DAILY_LIMIT = 20
 export const DOCS_IA_DEFAULT_MONTHLY_LIMIT = 10
@@ -250,7 +250,9 @@ Versão do manual: ${THAMI_MANUAL_VERSION} | Data: ${THAMI_MANUAL_DATE}
 - **O que é:** camadas extras de proteção para a sua conta e para a tela do consultório.
 - **Pra que serve:** impedir acesso indevido se você sair da tela ou se alguém descobrir sua senha.
 - **Onde clicar:** **Configurações > Segurança**.
-- **Tranca automática por inatividade:** escolha **5, 10, 15, 30 minutos** (padrão 15) ou **Desligado**. Avisa **1 minuto antes** (qualquer toque cancela). Ao trancar, some todo o conteúdo e pede só a senha — depois de digitar, volta para a mesma tela e texto sem perder nada. **Não tranca no meio de um jogo do Cantinho Lúdico** (espera sair do jogo). Na área **/admin**, a tranca é fixa em **5 minutos**.
+- **Tranca automática por inatividade:** escolha **5, 10, 15, 30 minutos** (padrão 15) ou **Desligado**. Avisa **1 minuto antes** (qualquer toque cancela). Ao trancar, some todo o conteúdo e pede só a senha — depois de digitar, volta para a mesma tela e texto sem perder nada. **Não tranca no meio de um jogo do Cantinho Lúdico** (espera sair do jogo).
+- **Deslogar de vez por inatividade (opcional para psicólogos):** em **Configurações > Segurança**, você também pode escolher encerrar a sessão automaticamente após **15, 30, 60 ou 120 minutos** parado (ou deixar **Desligado**). A escolha fica salva na sua conta e continua valendo depois de recarregar, sair e entrar.
+- **Proteção reforçada na conta admin:** obrigatória e sem opção de desligar — **5 minutos** sem mexer tranca a tela (com aviso 1 minuto antes) pedindo senha; **10 minutos** sem mexer desloga de vez da máquina, exigindo e-mail, senha e 2FA do começo; fechar e reabrir o navegador ou voltar com a sessão vencida também pede login completo com 2FA.
 - **Verificação em duas etapas (2FA):** opcional para psicólogos e **obrigatória** para o admin. Usa código de 6 dígitos do aplicativo autenticador (Google Authenticator, Authy etc.) + 8 códigos de recuperação mostrados uma única vez na ativação.
 - **Erros mais comuns:** código de 6 dígitos recusado por pequena diferença de horário no celular (ative hora automática no aparelho); perder celular e códigos de recuperação (psicólogo chama o Kevin no WhatsApp).
 - **Limite:** não prometemos "sistema inviolável" — são boas práticas reais de proteção e isolamento de dados.

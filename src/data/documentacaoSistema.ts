@@ -1,6 +1,6 @@
 /**
  * DOCUMENTAÇÃO COMPLETA DO SISTEMA — GIMPSIQUE
- * Versão: 1.6 | Data: 21/12/2026
+ * Versão: 1.7 | Data: 21/12/2026
  *
  * REGRAS INEGOCIÁVEIS:
  * - Visível APENAS para o administrador principal (Kevin) e colaboradores expressamente autorizados.
@@ -9,7 +9,7 @@
  * - Sempre atualizar JUNTO com o Manual da Thami (src/data/thamiManual.mjs) e o Cartão de Novidades.
  */
 
-export const DOC_VERSION = '1.6'
+export const DOC_VERSION = '1.7'
 export const DOC_DATE = '21/12/2026'
 
 export interface DocHistoricoItem {
@@ -35,6 +35,14 @@ export interface DocAssunto {
 }
 
 export const DOC_HISTORICO: DocHistoricoItem[] = [
+  {
+    versao: '1.7',
+    data: '21/12/2026',
+    titulo: 'Proteção por inatividade reforçada no admin e logout automático opcional',
+    resumo:
+      'Conta admin agora tranca em 5 min (aviso em 4 min), desloga de vez em 10 min parados exigindo login + 2FA do começo e encerra a sessão ao fechar o navegador. Psicólogos ganharam opção opcional de deslogar de vez por inatividade em Configurações > Segurança.',
+    assuntoId: 'seguranca-conta-2fa',
+  },
   {
     versao: '1.6',
     data: '21/12/2026',
@@ -343,16 +351,18 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
       'Camadas práticas para proteger contas em computadores compartilhados e blindar o acesso administrativo principal.',
     comoFunciona: [
       'Em Configurações > Segurança, o psicólogo escolhe trancar a tela após 5, 10, 15 (padrão) ou 30 minutos parado, ou desligar. Avisa 1 minuto antes e adia enquanto um jogo do Cantinho Lúdico estiver aberto.',
-      'Para desbloquear, digita a senha da conta e volta exatamente para a tela e o texto onde estava.',
-      'Na área /admin, a tranca é fixa em 5 minutos sem opção de desligar.',
+      'Também em Configurações > Segurança, o psicólogo pode ativar a opção de deslogar de vez após um tempo maior parado (15, 30, 60 ou 120 minutos, ou desligado por padrão), salva no servidor por conta.',
+      'Para desbloquear da tranca, digita a senha da conta e volta exatamente para a tela e o texto onde estava.',
+      'Na conta admin principal (obrigatório, sem opção de desligar): 5 minutos sem mexer tranca a tela (com aviso curto 1 minuto antes); 10 minutos sem mexer desloga de vez da máquina exigindo e-mail, senha e 2FA do começo; fechar e reabrir o navegador ou voltar com a sessão vencida encerra o acesso automaticamente (cookie HttpOnly de sessão + validade de 10 minutos de inatividade no servidor).',
       'Verificação em duas etapas (2FA) via aplicativo autenticador (TOTP 6 dígitos, 30s) com 8 códigos de recuperação de uso único é opcional para psicólogos e obrigatória para o admin principal.',
       'Saída de emergência do dono: existe um procedimento manual documentado fora do sistema (em docs/RESET_EMERGENCIA_2FA_ADMIN.md) para resetar o 2FA direto no banco caso o dono perca o aparelho e os códigos de recuperação — registrando o evento no log de acesso do admin.',
     ],
     logicaPorTras:
-      'A combinação de tranca de tela + 2FA em cookie HttpOnly garante que uma sessão comum ou um computador destrancado nunca alcancem a administração.',
+      'A combinação de tranca de tela (5 min) + logout completo (10 min ou ao fechar o navegador) + 2FA em cookie HttpOnly de sessão validado com tempo de ociosidade no servidor garante que uma conta admin esquecida aberta nunca fique exposta.',
     nuncaPodeAcontecer: [
       'Guardar ou exibir segredo de 2FA depois de ativado.',
-      'Permitir que uma sessão admin sem 2FA validado acesse /api/admin depois que o 2FA está ativo.',
+      'Permitir que uma sessão admin sem 2FA validado ou com mais de 10 minutos de inatividade acesse /api/admin.',
+      'Permitir desligar a tranca ou o deslogar automático na conta admin.',
       'Documentar qualquer senha, segredo TOTP ou código de recuperação neste texto.',
     ],
     palavrasChave: ['tranca', 'inatividade', '2fa', 'duas etapas', 'totp', 'qr', 'emergencia', 'admin'],
@@ -570,7 +580,7 @@ export const DOC_CIBERSEGURANCA: DocAssunto = {
     'Senhas: nunca armazenadas em texto aberto — o Neon Auth aplica hash criptográfico forte e validação com medidor real de força (rejeita sequências fracas como 123456789).',
     'Isolamento por conta (RLS): cada psicólogo só lê e altera registros que pertencem ao próprio identificador no banco. Acessar ID de outra conta retorna erro sem revelar dados.',
     'Proteção de prontuário: o administrador principal não vê conteúdo de prontuário, evolução nem anotações privadas de pacientes.',
-    'Contas privilegiadas: área /admin exige papel verificado no servidor, verificação em duas etapas (2FA TOTP 6 dígitos) obrigatória para o dono (cookie HttpOnly validado em todas as chamadas), tranca automática fixa em 5 minutos, registro de cada login (data, hora, aparelho, IP) e alerta por e-mail a cada novo acesso.',
+    'Contas privilegiadas: área /admin exige papel verificado no servidor, verificação em duas etapas (2FA TOTP 6 dígitos) obrigatória para o dono (cookie HttpOnly de sessão que expira ao fechar o navegador + limite de 10 minutos de inatividade no servidor), tranca automática obrigatória em 5 minutos e logout completo em 10 minutos sem opção de desligar, registro de cada login (data, hora, aparelho, IP) e alerta por e-mail a cada novo acesso.',
     'Segredos e IA: chaves de Gemini, Resend, Asaas, banco e backup ficam somente em variáveis de ambiente secretas no servidor — varredura automática em dist/ antes de cada entrega.',
     'Backups criptografados: cópias fora do Neon usam AES-256-GCM + gzip em armazenamento privado, nunca em e-mail comum nem repositório público.',
     'Se algo estranho acontecer (passo a passo): 1) Troque imediatamente a senha da conta afetada e encerre sessões. 2) Confira em Administração > Acessos Admin os últimos logins (IP/aparelho). 3) Se houver suspeita em chave/variável (Resend, Asaas, Gemini, banco), revogue e gere nova chave no fornecedor, atualize na Vercel e faça Redeploy. 4) Se houver risco à conta do dono, use o procedimento offline de emergência de 2FA fora do sistema e avise o suporte. 5) Registre data, hora e o que foi observado (sem colar senhas ou tokens).',

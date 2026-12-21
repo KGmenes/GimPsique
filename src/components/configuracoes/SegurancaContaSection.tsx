@@ -24,11 +24,14 @@ import {
   alterarSenhaAutenticado,
   confirmarAtivacao2FA,
   desativar2FA,
+  DESLOGAR_INATIVIDADE_OPTIONS,
   formatManualSecretDisplay,
   iniciarAtivacao2FA,
+  obterSegurancaInatividade,
+  salvarSegurancaInatividade,
   TRANCA_INATIVIDADE_OPTIONS,
 } from '@/lib/accountSecurity'
-import { neon } from '@/lib/neon'
+import { INATIVIDADE_PREFS_CHANGED_EVENT } from '@/lib/inactivityPolicy'
 
 export function SegurancaContaSection() {
   const { psicologo, user, refreshProfile, twoFactorStatus, refreshTwoFactorStatus } = useAuth()
@@ -37,10 +40,14 @@ export function SegurancaContaSection() {
   const isSuperAdmin =
     psicologo?.role === 'super_admin' || normalizedEmail === 'gimeneskevin@gmail.com'
 
-  // 1. Tranca automática por inatividade
+  // 1. Tranca automática e deslogar por inatividade (salvos direto no servidor via /api/auth-security)
   const [trancaMinutos, setTrancaMinutos] = useState<number>(() => {
     const raw = Number(psicologo?.tranca_inatividade_minutos ?? 15)
     return [0, 5, 10, 15, 30].includes(raw) ? raw : 15
+  })
+  const [deslogarMinutos, setDeslogarMinutos] = useState<number>(() => {
+    const raw = Number(psicologo?.deslogar_inatividade_minutos ?? 0)
+    return [0, 15, 30, 60, 120].includes(raw) ? raw : 0
   })
   const [savingTranca, setSavingTranca] = useState(false)
   const [trancaNotice, setTrancaNotice] = useState<{
@@ -49,32 +56,56 @@ export function SegurancaContaSection() {
   } | null>(null)
 
   useEffect(() => {
-    if (!psicologo) return
-    const raw = Number(psicologo.tranca_inatividade_minutos ?? 15)
-    setTrancaMinutos([0, 5, 10, 15, 30].includes(raw) ? raw : 15)
-  }, [psicologo])
+    if (!psicologo?.id) return
+    let cancelled = false
+    void obterSegurancaInatividade()
+      .then((prefs) => {
+        if (cancelled) return
+        setTrancaMinutos(prefs.tranca_inatividade_minutos)
+        setDeslogarMinutos(prefs.deslogar_inatividade_minutos)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [psicologo?.id])
 
-  async function handleChangeTranca(nextMinutes: number) {
-    if (!psicologo || savingTranca) return
-    setTrancaMinutos(nextMinutes)
+  async function handleSaveInatividade(nextLock: number, nextLogout: number) {
+    if (!psicologo || savingTranca || isSuperAdmin) return
+    // Se ambos ativos e logout <= tranca, ajusta logout para desligado ou avisa com clareza
+    let adjustedLogout = nextLogout
+    if (nextLock > 0 && adjustedLogout > 0 && adjustedLogout <= nextLock) {
+      const nextValid = DESLOGAR_INATIVIDADE_OPTIONS.find((o) => o.value > nextLock)?.value ?? 0
+      adjustedLogout = nextValid
+    }
+
+    setTrancaMinutos(nextLock)
+    setDeslogarMinutos(adjustedLogout)
     setSavingTranca(true)
     setTrancaNotice(null)
     try {
-      const { error } = await neon
-        .from('psicologos')
-        .update({ tranca_inatividade_minutos: nextMinutes })
-        .eq('id', psicologo.id)
-
-      if (error) {
-        throw new Error('Não foi possível salvar a configuração da tranca agora.')
-      }
+      const saved = await salvarSegurancaInatividade({
+        tranca_inatividade_minutos: nextLock,
+        deslogar_inatividade_minutos: adjustedLogout,
+      })
+      setTrancaMinutos(saved.tranca_inatividade_minutos)
+      setDeslogarMinutos(saved.deslogar_inatividade_minutos)
+      window.dispatchEvent(new CustomEvent(INATIVIDADE_PREFS_CHANGED_EVENT, { detail: saved }))
       await refreshProfile()
+      const parts: string[] = []
+      parts.push(
+        saved.tranca_inatividade_minutos === 0
+          ? 'Tranca de tela desligada'
+          : `Tranca em ${saved.tranca_inatividade_minutos} min`,
+      )
+      parts.push(
+        saved.deslogar_inatividade_minutos === 0
+          ? 'deslogar automático desligado'
+          : `deslogar de vez em ${saved.deslogar_inatividade_minutos} min`,
+      )
       setTrancaNotice({
         tone: 'success',
-        text:
-          nextMinutes === 0
-            ? 'Tranca por inatividade desligada para as telas comuns do sistema.'
-            : `Tranca por inatividade salva: a tela será trancada após ${nextMinutes} minutos sem uso.`,
+        text: `Preferência salva na sua conta: ${parts.join(' • ')}.`,
       })
     } catch (err) {
       setTrancaNotice({
@@ -82,7 +113,7 @@ export function SegurancaContaSection() {
         text:
           err instanceof Error
             ? err.message
-            : 'Não foi possível salvar a configuração da tranca agora.',
+            : 'Não foi possível salvar a configuração de inatividade agora.',
       })
     } finally {
       setSavingTranca(false)
@@ -314,14 +345,14 @@ export function SegurancaContaSection() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2 text-base">
               <Lock className="h-4.5 w-4.5 text-blue-700" />
-              Tranca automática por inatividade
+              Proteção por inatividade (tranca e saída automática)
             </CardTitle>
-            <Badge tone={trancaMinutos === 0 && !isSuperAdmin ? 'slate' : 'blue'}>
-              {trancaMinutos === 0
-                ? isSuperAdmin
-                  ? '5 min na área /admin'
-                  : 'Desligada'
-                : `Tranca em ${trancaMinutos} min`}
+            <Badge tone={isSuperAdmin ? 'blue' : trancaMinutos === 0 && deslogarMinutos === 0 ? 'slate' : 'blue'}>
+              {isSuperAdmin
+                ? 'Obrigatório: 5 min tranca · 10 min sai'
+                : trancaMinutos === 0 && deslogarMinutos === 0
+                  ? 'Desligada'
+                  : `${trancaMinutos > 0 ? `Tranca ${trancaMinutos}m` : 'Sem tranca'}${deslogarMinutos > 0 ? ` · Sai ${deslogarMinutos}m` : ''}`}
             </Badge>
           </div>
           <CardDescription>
@@ -340,37 +371,65 @@ export function SegurancaContaSection() {
             </Alert>
           )}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end">
-            <div>
-              <Label htmlFor="cfg-tranca-inatividade">Trancar automaticamente após</Label>
-              <Select
-                id="cfg-tranca-inatividade"
-                value={String(trancaMinutos)}
-                onChange={(e) => void handleChangeTranca(Number(e.target.value))}
-                disabled={savingTranca}
-                className="bg-white"
-              >
-                {TRANCA_INATIVIDADE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={String(opt.value)}>
-                    {opt.label}
-                  </option>
-                ))}
-              </Select>
-            </div>
+          {isSuperAdmin ? (
+            <Alert tone="info" title="Proteção obrigatória da conta de administrador">
+              Na conta principal de administração, esta proteção fica sempre ativa e não pode ser
+              desligada: <strong>5 minutos</strong> sem mexer tranca a tela (pede a senha para
+              continuar sem perder o trabalho) e <strong>10 minutos</strong> sem mexer desloga de
+              vez (exigindo e-mail, senha e verificação em duas etapas do começo). Fechar e abrir o
+              navegador também encerra a sessão administrativa.
+            </Alert>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="cfg-tranca-inatividade">Trancar tela automaticamente após</Label>
+                <Select
+                  id="cfg-tranca-inatividade"
+                  value={String(trancaMinutos)}
+                  onChange={(e) => void handleSaveInatividade(Number(e.target.value), deslogarMinutos)}
+                  disabled={savingTranca}
+                  className="bg-white"
+                >
+                  {TRANCA_INATIVIDADE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={String(opt.value)}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Pede só a senha para voltar sem perder nada do que digitou.
+                </p>
+              </div>
 
-            <div className="text-xs text-slate-600 leading-relaxed">
-              {savingTranca ? (
-                <span className="inline-flex items-center gap-1.5 text-blue-700 font-medium">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Salvando na sua conta...
-                </span>
-              ) : (
-                <span>
-                  A escolha fica salva na sua conta e vale em todos os aparelhos onde você entrar.
-                </span>
-              )}
+              <div>
+                <Label htmlFor="cfg-deslogar-inatividade">
+                  Deslogar de vez após tempo maior parado (opcional)
+                </Label>
+                <Select
+                  id="cfg-deslogar-inatividade"
+                  value={String(deslogarMinutos)}
+                  onChange={(e) => void handleSaveInatividade(trancaMinutos, Number(e.target.value))}
+                  disabled={savingTranca}
+                  className="bg-white"
+                >
+                  {DESLOGAR_INATIVIDADE_OPTIONS.map((opt) => (
+                    <option
+                      key={opt.value}
+                      value={String(opt.value)}
+                      disabled={opt.value > 0 && trancaMinutos > 0 && opt.value <= trancaMinutos}
+                    >
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {savingTranca
+                    ? 'Salvando preferência na sua conta...'
+                    : 'Encerra a sessão completa na máquina e exige novo login.'}
+                </p>
+              </div>
             </div>
-          </div>
+          )}
 
           <ul className="space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-xs text-slate-600">
             <li>

@@ -111,6 +111,7 @@ export interface Psicologo {
   backup_intervalo_dias?: 0 | 1 | 3 | 7 | 15 | 30 | number | null
   backup_ultimo_manual_em?: string | null
   tranca_inatividade_minutos?: 0 | 5 | 10 | 15 | 30 | number | null
+  deslogar_inatividade_minutos?: 0 | 15 | 30 | 60 | 120 | number | null
   two_factor_ativo?: boolean
   two_factor_ja_configurado?: boolean
   senha_atualizada_em?: string | null
