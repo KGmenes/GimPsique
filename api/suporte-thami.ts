@@ -930,8 +930,12 @@ function shouldIncludeSessionInFinanceiroThami(s: {
   return shouldCountSessionAsRecebidoThami(s)
 }
 
+function stripMarkdownForMatch(text: string): string {
+  return normalizeText(text.replace(/[*_`~]/g, ''))
+}
+
 function isBookingFollowUpAssistantText(text: string): boolean {
-  const norm = normalizeText(text)
+  const norm = stripMarkdownForMatch(text)
   return (
     norm.includes('qual e o nome do paciente') ||
     norm.includes('com qual deles voce quer marcar') ||
@@ -957,7 +961,7 @@ function getCurrentBookingUserMessages(historico: ChatHistoryItem[], currentMess
           break
         }
       }
-    } else if (!isBookingFollowUpAssistantText(item.text) && !normalizeText(item.text).includes('confere antes de eu gravar')) {
+    } else if (!isBookingFollowUpAssistantText(item.text) && !stripMarkdownForMatch(item.text).includes('confere antes de eu gravar')) {
       break
     }
   }
@@ -1738,7 +1742,7 @@ async function handlePlanMarcarSessao(
   const threadMsgs = getCurrentBookingUserMessages(historico, message)
   const combined = threadMsgs.join(' | ')
   const lastAssistant = [...historico].reverse().find((m) => m.role === 'assistant')?.text ?? ''
-  const askingDurationNow = normalizeText(lastAssistant).includes('qual a duracao da consulta')
+  const askingDurationNow = stripMarkdownForMatch(lastAssistant).includes('qual a duracao da consulta')
 
   // 1. Paciente
   const matches = await findMatchingPatients(pool, psi.id, message)
