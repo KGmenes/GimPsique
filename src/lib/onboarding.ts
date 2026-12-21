@@ -1,4 +1,4 @@
-import { neon } from '@/lib/neon'
+import { getAuthBearerToken } from '@/lib/neon'
 import type { Psicologo } from '@/types/database'
 
 export type TutorialStatus = 'pendente' | 'em_andamento' | 'pulado' | 'concluido'
@@ -270,42 +270,43 @@ export async function fetchOnboardingState(
   psicologoId: string,
   profileFallback?: Psicologo | null,
 ): Promise<PsicologoOnboardingRow | null> {
-  // 1. Consulta direta em psicologos (tabela principal sempre no cache do Data API)
-  const { data: psiRow, error: psiErr } = await neon
-    .from('psicologos')
-    .select('id, tutorial_status, tutorial_passo_atual, tutorial_concluido_em, aviso_completo_visto_em')
-    .eq('id', psicologoId)
-    .maybeSingle()
-
-  if (!psiErr && psiRow && typeof psiRow.tutorial_status === 'string') {
-    const resolved: PsicologoOnboardingRow = {
-      psicologo_id: psicologoId,
-      tutorial_status: psiRow.tutorial_status as TutorialStatus,
-      tutorial_passo_atual: Number(psiRow.tutorial_passo_atual ?? 0),
-      tutorial_concluido_em: (psiRow.tutorial_concluido_em as string | null) ?? null,
-      aviso_completo_visto_em: (psiRow.aviso_completo_visto_em as string | null) ?? null,
+  // 1. Consulta direta no servidor (/api/auth-security → PostgreSQL direto, sem cache do Data API)
+  try {
+    const token = await getAuthBearerToken()
+    if (token) {
+      const response = await fetch('/api/auth-security', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ acao: 'obter_onboarding' }),
+      })
+      if (response.ok) {
+        const json = (await response.json()) as { ok?: boolean; onboarding?: PsicologoOnboardingRow }
+        if (json?.ok && json.onboarding) {
+          const resolved: PsicologoOnboardingRow = {
+            psicologo_id: psicologoId,
+            tutorial_status: json.onboarding.tutorial_status,
+            tutorial_passo_atual: Math.max(
+              0,
+              Math.min(TUTORIAL_PASSOS.length - 1, Number(json.onboarding.tutorial_passo_atual ?? 0)),
+            ),
+            tutorial_concluido_em: json.onboarding.tutorial_concluido_em ?? null,
+            aviso_completo_visto_em: json.onboarding.aviso_completo_visto_em ?? null,
+          }
+          writeLocalOnboardingCache(resolved)
+          return resolved
+        }
+      }
     }
-    writeLocalOnboardingCache(resolved)
-    return resolved
+  } catch {
+    // Fallback abaixo em caso de instabilidade momentânea
   }
 
-  // 2. Fallback para tabela dedicada psicologo_onboarding
-  const { data: dedicated, error: dedErr } = await neon
-    .from('psicologo_onboarding')
-    .select(
-      'psicologo_id, tutorial_status, tutorial_passo_atual, tutorial_concluido_em, aviso_completo_visto_em, updated_at',
-    )
-    .eq('psicologo_id', psicologoId)
-    .maybeSingle()
-
-  if (!dedErr && dedicated) {
-    const resolved = dedicated as PsicologoOnboardingRow
-    writeLocalOnboardingCache(resolved)
-    return resolved
-  }
-
-  // 3. Fallback para perfil em memória ou cache local da própria conta
-  return extractOnboardingFromProfile(profileFallback) ?? readLocalOnboardingCache(psicologoId)
+  // 2. Fallback para cache local da própria conta ou perfil carregado
+  return readLocalOnboardingCache(psicologoId) ?? extractOnboardingFromProfile(profileFallback)
 }
 
 export async function saveOnboardingState(
@@ -342,20 +343,35 @@ export async function saveOnboardingState(
   // Grava imediatamente no cache local da conta para nunca reabrir ao trocar de tela
   writeLocalOnboardingCache(next)
 
-  const dbFields = {
-    tutorial_status: next.tutorial_status,
-    tutorial_passo_atual: next.tutorial_passo_atual,
-    tutorial_concluido_em: next.tutorial_concluido_em,
-    aviso_completo_visto_em: next.aviso_completo_visto_em,
+  // Persiste no servidor (PostgreSQL direto via /api/auth-security, sem depender de cache PostgREST)
+  try {
+    const token = await getAuthBearerToken()
+    if (token) {
+      const response = await fetch('/api/auth-security', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          acao: 'salvar_onboarding',
+          tutorial_status: next.tutorial_status,
+          tutorial_passo_atual: next.tutorial_passo_atual,
+          tutorial_concluido_em: next.tutorial_concluido_em,
+          aviso_completo_visto_em: next.aviso_completo_visto_em,
+        }),
+      })
+      if (response.ok) {
+        const json = (await response.json()) as { ok?: boolean; onboarding?: PsicologoOnboardingRow }
+        if (json?.ok && json.onboarding) {
+          writeLocalOnboardingCache(json.onboarding)
+        }
+      }
+    }
+  } catch {
+    // Mantém o cache local e não trava a tela
   }
-
-  // Persiste no banco nas duas estruturas (psicologos + psicologo_onboarding) em paralelo
-  await Promise.all([
-    neon.from('psicologos').update(dbFields).eq('id', psicologoId),
-    neon
-      .from('psicologo_onboarding')
-      .upsert({ psicologo_id: psicologoId, ...dbFields, updated_at: next.updated_at }, { onConflict: 'psicologo_id' }),
-  ])
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(TUTORIAL_STATE_CHANGED_EVENT, { detail: next }))

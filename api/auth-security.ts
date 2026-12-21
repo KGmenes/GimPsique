@@ -2338,6 +2338,123 @@ export async function executarAuthSecurityAction(params: {
       }
     }
 
+    // ------------------------------------------------------------------------
+    // 15. ONBOARDING / TUTORIAL DO PRIMEIRO ACESSO (PERSISTÊNCIA DIRETA NO SERVIDOR)
+    // ------------------------------------------------------------------------
+    if (acao === 'obter_onboarding') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return { status: 401, payload: { error: 'Sessão não autenticada.' } }
+      }
+      const { rows } = await pool.query<{
+        tutorial_status: string | null
+        tutorial_passo_atual: number | null
+        tutorial_concluido_em: string | null
+        aviso_completo_visto_em: string | null
+      }>(
+        `SELECT tutorial_status, tutorial_passo_atual, tutorial_concluido_em, aviso_completo_visto_em
+         FROM public.psicologos
+         WHERE id = $1
+         LIMIT 1`,
+        [profile.id],
+      )
+      const row = rows[0]
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          onboarding: {
+            psicologo_id: profile.id,
+            tutorial_status: row?.tutorial_status || 'pendente',
+            tutorial_passo_atual: Number(row?.tutorial_passo_atual ?? 0),
+            tutorial_concluido_em: row?.tutorial_concluido_em ?? null,
+            aviso_completo_visto_em: row?.aviso_completo_visto_em ?? null,
+          },
+        },
+      }
+    }
+
+    if (acao === 'salvar_onboarding') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return { status: 401, payload: { error: 'Sessão não autenticada.' } }
+      }
+      const allowedStatuses = new Set(['pendente', 'em_andamento', 'pulado', 'concluido'])
+      const rawStatus = typeof reqData.tutorial_status === 'string' ? reqData.tutorial_status : null
+      const rawStep =
+        typeof reqData.tutorial_passo_atual === 'number' && Number.isFinite(reqData.tutorial_passo_atual)
+          ? Math.max(0, Math.min(20, Math.floor(reqData.tutorial_passo_atual)))
+          : null
+      const rawConcluido =
+        reqData.tutorial_concluido_em === null || typeof reqData.tutorial_concluido_em === 'string'
+          ? reqData.tutorial_concluido_em
+          : undefined
+      const rawAvisoVisto =
+        reqData.aviso_completo_visto_em === null || typeof reqData.aviso_completo_visto_em === 'string'
+          ? reqData.aviso_completo_visto_em
+          : undefined
+
+      const currentRes = await pool.query<{
+        tutorial_status: string | null
+        tutorial_passo_atual: number | null
+        tutorial_concluido_em: string | null
+        aviso_completo_visto_em: string | null
+      }>(
+        `SELECT tutorial_status, tutorial_passo_atual, tutorial_concluido_em, aviso_completo_visto_em
+         FROM public.psicologos
+         WHERE id = $1
+         LIMIT 1`,
+        [profile.id],
+      )
+      const cur = currentRes.rows[0]
+      const nextStatus =
+        rawStatus && allowedStatuses.has(rawStatus)
+          ? rawStatus
+          : cur?.tutorial_status || 'em_andamento'
+      const nextStep = rawStep !== null ? rawStep : Number(cur?.tutorial_passo_atual ?? 0)
+      const nextConcluido =
+        rawConcluido !== undefined ? rawConcluido : cur?.tutorial_concluido_em ?? null
+      const nextAvisoVisto =
+        rawAvisoVisto !== undefined ? rawAvisoVisto : cur?.aviso_completo_visto_em ?? null
+
+      await pool.query(
+        `UPDATE public.psicologos
+         SET tutorial_status = $2,
+             tutorial_passo_atual = $3,
+             tutorial_concluido_em = $4::timestamptz,
+             aviso_completo_visto_em = $5::timestamptz,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [profile.id, nextStatus, nextStep, nextConcluido, nextAvisoVisto],
+      )
+      await pool.query(
+        `INSERT INTO public.psicologo_onboarding
+           (psicologo_id, tutorial_status, tutorial_passo_atual, tutorial_concluido_em, aviso_completo_visto_em, updated_at)
+         VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz, NOW())
+         ON CONFLICT (psicologo_id) DO UPDATE SET
+           tutorial_status = EXCLUDED.tutorial_status,
+           tutorial_passo_atual = EXCLUDED.tutorial_passo_atual,
+           tutorial_concluido_em = EXCLUDED.tutorial_concluido_em,
+           aviso_completo_visto_em = EXCLUDED.aviso_completo_visto_em,
+           updated_at = NOW()`,
+        [profile.id, nextStatus, nextStep, nextConcluido, nextAvisoVisto],
+      )
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          onboarding: {
+            psicologo_id: profile.id,
+            tutorial_status: nextStatus,
+            tutorial_passo_atual: nextStep,
+            tutorial_concluido_em: nextConcluido,
+            aviso_completo_visto_em: nextAvisoVisto,
+          },
+        },
+      }
+    }
+
     return { status: 400, payload: { error: 'Ação de segurança não reconhecida.' } }
   } catch (err) {
     console.error('[GimPsique /api/auth-security] Erro inesperado:', err)

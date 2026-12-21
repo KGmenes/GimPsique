@@ -72,7 +72,7 @@ export function PrimeiroAcessoTutorial({ psicologo }: PrimeiroAcessoTutorialProp
     void fetchOnboardingState(psicologo.id, psicologo).then((row) => {
       if (cancelled) return
       if (!row || row.tutorial_status === 'pendente') {
-        // Primeiro login de quem nunca viu o tutorial
+        // Abre sozinho APENAS no primeiro login de quem nunca viu o tutorial
         setStepIndex(0)
         setOpen(true)
         void saveOnboardingState(psicologo.id, {
@@ -83,12 +83,8 @@ export function PrimeiroAcessoTutorial({ psicologo }: PrimeiroAcessoTutorialProp
       }
       const clamped = Math.max(0, Math.min(TUTORIAL_PASSOS.length - 1, row.tutorial_passo_atual ?? 0))
       setStepIndex(clamped)
-      // Só abre sozinho se ainda estava em andamento (nunca se foi pulado ou concluído!)
-      if (row.tutorial_status === 'em_andamento') {
-        setOpen(true)
-      } else {
-        setOpen(false)
-      }
+      // Quem pulou ou concluiu (ou já saiu) nunca vê o tutorial abrir sozinho ao recarregar!
+      setOpen(false)
     })
 
     return () => {
@@ -102,18 +98,27 @@ export function PrimeiroAcessoTutorial({ psicologo }: PrimeiroAcessoTutorialProp
       if (!psicologo?.id) return
       const custom = event as CustomEvent<{ fromStart?: boolean }>
       const fromStart = custom.detail?.fromStart === true
-      const cached = readLocalOnboardingCache(psicologo.id)
-      const savedStep = cached?.tutorial_passo_atual ?? psicologo.tutorial_passo_atual ?? stepIndex
-      const resumeStep =
-        fromStart || savedStep >= TUTORIAL_PASSOS.length - 1
-          ? 0
-          : Math.max(0, Math.min(TUTORIAL_PASSOS.length - 1, savedStep))
 
-      setStepIndex(resumeStep)
-      setOpen(true)
-      void saveOnboardingState(psicologo.id, {
-        tutorial_status: 'em_andamento',
-        tutorial_passo_atual: resumeStep,
+      void fetchOnboardingState(psicologo.id, psicologo).then((serverRow) => {
+        const cached = readLocalOnboardingCache(psicologo.id)
+        const savedStep =
+          serverRow?.tutorial_passo_atual ??
+          cached?.tutorial_passo_atual ??
+          psicologo.tutorial_passo_atual ??
+          stepIndex
+        const wasCompleted =
+          serverRow?.tutorial_status === 'concluido' || cached?.tutorial_status === 'concluido'
+        const resumeStep =
+          fromStart || wasCompleted
+            ? 0
+            : Math.max(0, Math.min(TUTORIAL_PASSOS.length - 1, savedStep))
+
+        setStepIndex(resumeStep)
+        setOpen(true)
+        void saveOnboardingState(psicologo.id, {
+          tutorial_status: 'em_andamento',
+          tutorial_passo_atual: resumeStep,
+        })
       })
     }
     window.addEventListener(TUTORIAL_REOPEN_EVENT, onReopen)
@@ -253,22 +258,25 @@ export function PrimeiroAcessoTutorial({ psicologo }: PrimeiroAcessoTutorialProp
   const cardWidth = isMobile ? Math.min(viewport.w - 24, 400) : 390
   let cardTop = Math.max(16, (viewport.h - cardHeight) / 2)
   let cardLeft = Math.max(12, (viewport.w - cardWidth) / 2)
+  let cardMaxHeight = Math.round(viewport.h * 0.62)
 
   if (targetRect) {
     const gap = 14
-    const spaceBelow = viewport.h - (targetRect.top + targetRect.height) - gap
-    const spaceAbove = targetRect.top - gap
+    const spaceBelow = Math.max(0, viewport.h - (targetRect.top + targetRect.height) - gap - 12)
+    const spaceAbove = Math.max(0, targetRect.top - gap - 12)
 
-    if (spaceBelow >= Math.min(cardHeight, 220)) {
-      cardTop = Math.min(
-        viewport.h - cardHeight - 12,
-        targetRect.top + targetRect.height + gap,
-      )
-    } else if (spaceAbove >= Math.min(cardHeight, 220)) {
+    if (spaceBelow >= cardHeight) {
+      cardTop = targetRect.top + targetRect.height + gap
+      cardMaxHeight = Math.max(180, spaceBelow)
+    } else if (spaceAbove >= cardHeight) {
       cardTop = Math.max(12, targetRect.top - cardHeight - gap)
+      cardMaxHeight = Math.max(180, spaceAbove)
+    } else if (spaceBelow >= spaceAbove) {
+      cardTop = targetRect.top + targetRect.height + gap
+      cardMaxHeight = Math.max(160, spaceBelow)
     } else {
-      // Elemento muito alto: encaixa no rodapé ou topo com margem segura
-      cardTop = targetRect.top > viewport.h / 2 ? 12 : Math.max(12, viewport.h - cardHeight - 12)
+      cardMaxHeight = Math.max(160, spaceAbove)
+      cardTop = Math.max(12, targetRect.top - Math.min(cardHeight, cardMaxHeight) - gap)
     }
 
     const centeredLeft = targetRect.left + targetRect.width / 2 - cardWidth / 2
@@ -359,6 +367,7 @@ export function PrimeiroAcessoTutorial({ psicologo }: PrimeiroAcessoTutorialProp
           top: `${cardTop}px`,
           left: `${cardLeft}px`,
           width: `${cardWidth}px`,
+          maxHeight: `${cardMaxHeight}px`,
         }}
       >
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/90 px-4 py-2.5">

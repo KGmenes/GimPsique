@@ -223,7 +223,7 @@ export function ConsultorioEnderecosSection() {
 
   return (
     <Card className="border-slate-200/90 bg-white">
-      <CardHeader className="border-b border-slate-100 pb-4">
+      <CardHeader data-tour="cfg-consultorio" className="border-b border-slate-100 pb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
