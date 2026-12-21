@@ -1642,7 +1642,9 @@ async function handleClinicActions(params: {
         paciente_telefone: string | null
       }>(
         `SELECT s.id, s.psicologo_id, s.paciente_id, s.data_hora, s.duracao_minutos,
-                s.modalidade, s.status, s.confirmacao_status, s.confirmacao_token,
+                s.modalidade, s.status,
+                s.confirmacao_paciente_status AS confirmacao_status,
+                s.confirmacao_token,
                 p.nome AS paciente_nome, p.telefone AS paciente_telefone
          FROM public.sessoes s
          JOIN public.pacientes p ON p.id = s.paciente_id
@@ -1820,7 +1822,7 @@ async function handleClinicActions(params: {
         `UPDATE public.sessoes s
          SET data_hora = $1::timestamptz,
              status = 'agendada',
-             confirmacao_status = NULL,
+             confirmacao_paciente_status = NULL,
              lembrete_email_enviado_em = NULL,
              updated_at = NOW()
          FROM public.clinica_membros m
@@ -1846,8 +1848,8 @@ async function handleClinicActions(params: {
       const upd = await pool.query<{ id: string }>(
         `UPDATE public.sessoes s
          SET status = CASE WHEN s.status IN ('aguardando_confirmacao', 'agendada') THEN 'confirmada' ELSE s.status END,
-             confirmacao_status = 'confirmada',
-             confirmacao_respondida_em = NOW(),
+             confirmacao_paciente_status = 'confirmada',
+             confirmacao_paciente_em = NOW(),
              updated_at = NOW()
          FROM public.clinica_membros m
          WHERE s.id = $1
@@ -1905,14 +1907,14 @@ async function handleClinicActions(params: {
               s.psicologo_id,
               pr.nome AS psicologo_nome,
               pr.chave_pix,
-              pr.cobranca_gentil_template,
+              pr.mensagem_cobranca_padrao AS cobranca_gentil_template,
               pa.nome AS paciente_nome,
               pa.telefone AS paciente_telefone,
               s.data_hora,
               s.status,
               s.status_pagamento,
               s.valor,
-              s.valor_pago,
+              s.valor_recebido AS valor_pago,
               s.forma_pagamento,
               s.data_pagamento
        FROM public.sessoes s
@@ -1984,7 +1986,7 @@ async function handleClinicActions(params: {
     const upd = await pool.query<{ id: string }>(
       `UPDATE public.sessoes s
        SET status_pagamento = 'pago',
-           valor_pago = COALESCE(s.valor, 0),
+           valor_recebido = COALESCE(s.valor, 0),
            forma_pagamento = $1,
            data_pagamento = CURRENT_DATE,
            updated_at = NOW()
