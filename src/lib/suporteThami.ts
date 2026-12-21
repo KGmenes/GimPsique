@@ -55,6 +55,7 @@ export interface ThamiResponsePayload {
   pendingAction?: ThamiPendingAction | null
   usoDiario?: ThamiUsoDiario
   recentActions?: ThamiActionLog[]
+  recentMessages?: ThamiMessage[]
   manualVersion?: string
   manualDate?: string
   limitReached?: boolean
@@ -111,6 +112,10 @@ async function callThamiEndpoint(body: Record<string, unknown>): Promise<ThamiRe
 
 export async function consultarStatusThami(): Promise<ThamiResponsePayload> {
   return callThamiEndpoint({ acao: 'consultar_status' })
+}
+
+export async function limparConversaThami(): Promise<ThamiResponsePayload> {
+  return callThamiEndpoint({ acao: 'limpar_conversa' })
 }
 
 export async function confirmarAcaoThami(pendingId: string): Promise<ThamiResponsePayload> {

@@ -25,6 +25,7 @@ import {
   confirmarAcaoThami,
   consultarStatusThami,
   enviarMensagemThami,
+  limparConversaThami,
   type ThamiActionLink,
   type ThamiActionLog,
   type ThamiMessage,
@@ -33,8 +34,12 @@ import {
 } from '@/lib/suporteThami'
 import { cn, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
 
-const STORAGE_KEY = 'gimpsique:thami-chat-v2'
+const STORAGE_KEY_PREFIX = 'gimpsique:thami-chat-v3:'
 const THAMI_AVATAR_URL = '/brand/thami-avatar.png'
+
+function getChatStorageKey(psicologoId: string | null | undefined): string | null {
+  return psicologoId ? `${STORAGE_KEY_PREFIX}${psicologoId}` : null
+}
 
 interface ThamiSupportChatProps {
   pageTitle: string
@@ -176,23 +181,37 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
   const [recentActions, setRecentActions] = useState<ThamiActionLog[]>([])
   const [manualVersion, setManualVersion] = useState<string>(THAMI_MANUAL_VERSION)
   const [manualDate, setManualDate] = useState<string>(THAMI_MANUAL_DATE)
-  const [messages, setMessages] = useState<ThamiMessage[]>(() => {
+  const storageKey = useMemo(() => getChatStorageKey(psicologo?.id), [psicologo?.id])
+  const [messages, setMessages] = useState<ThamiMessage[]>(() => [createWelcomeMessage(firstName)])
+
+  const scrollEndRef = useRef<HTMLDivElement | null>(null)
+  const inputRef = useRef<HTMLTextAreaElement | null>(null)
+  const sendingRef = useRef(false)
+
+  useEffect(() => {
+    sendingRef.current = sending || actionBusy
+  }, [sending, actionBusy])
+
+  // Carrega cache local específico da conta logada (nunca mistura contas!)
+  useEffect(() => {
+    if (!storageKey) {
+      setMessages([createWelcomeMessage(firstName)])
+      return
+    }
     try {
-      const saved = window.sessionStorage.getItem(STORAGE_KEY)
+      const saved = window.sessionStorage.getItem(storageKey)
       if (saved) {
         const parsed = JSON.parse(saved) as unknown
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed as ThamiMessage[]
+          setMessages(parsed as ThamiMessage[])
+          return
         }
       }
     } catch {
       // ignore storage errors
     }
-    return [createWelcomeMessage(firstName)]
-  })
-
-  const scrollEndRef = useRef<HTMLDivElement | null>(null)
-  const inputRef = useRef<HTMLTextAreaElement | null>(null)
+    setMessages([createWelcomeMessage(firstName)])
+  }, [storageKey, firstName])
 
   useEffect(() => {
     if (!firstName) return
@@ -205,15 +224,17 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
   }, [firstName])
 
   useEffect(() => {
+    if (!storageKey) return
     try {
-      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-24)))
+      window.sessionStorage.setItem(storageKey, JSON.stringify(messages.slice(-30)))
     } catch {
       // ignore storage errors
     }
-  }, [messages])
+  }, [messages, storageKey])
 
+  // Hidrata do banco (por psicólogo) ao montar e ao reabrir o chat para garantir respostas idênticas
   useEffect(() => {
-    if (!isOpen) return
+    if (!psicologo?.id) return
     let active = true
     void consultarStatusThami()
       .then((res) => {
@@ -223,6 +244,13 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
         if (res.recentActions) setRecentActions(res.recentActions)
         if (res.manualVersion) setManualVersion(res.manualVersion)
         if (res.manualDate) setManualDate(res.manualDate)
+        if (!sendingRef.current && Array.isArray(res.recentMessages)) {
+          if (res.recentMessages.length > 0) {
+            setMessages([createWelcomeMessage(firstName), ...res.recentMessages])
+          } else {
+            setMessages([createWelcomeMessage(firstName)])
+          }
+        }
       })
       .catch(() => {
         // não bloqueia abertura do chat
@@ -230,7 +258,7 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
     return () => {
       active = false
     }
-  }, [isOpen])
+  }, [isOpen, psicologo?.id, firstName])
 
   useEffect(() => {
     if (!avatarZoomOpen) return
@@ -420,10 +448,13 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
     const fresh = [createWelcomeMessage(firstName)]
     setMessages(fresh)
     try {
-      window.sessionStorage.removeItem(STORAGE_KEY)
+      if (storageKey) window.sessionStorage.removeItem(storageKey)
     } catch {
       // ignore
     }
+    void limparConversaThami().catch(() => {
+      // ignora erro de rede ao limpar conversa
+    })
   }
 
   const limitReached = Boolean(usoDiario && usoDiario.limite > 0 && usoDiario.usadas >= usoDiario.limite)

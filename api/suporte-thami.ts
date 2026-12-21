@@ -63,6 +63,14 @@ export interface ThamiActionLogView {
   createdAt: string
 }
 
+export interface ThamiStoredMessageView {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  timestamp: string
+  links?: ThamiActionSuggestionLink[]
+}
+
 export interface ThamiExecResult {
   status: number
   payload: Record<string, unknown>
@@ -189,6 +197,16 @@ function addDaysToIso(dateIso: string, days: number): string {
   const dt = new Date(`${dateIso}T12:00:00-03:00`)
   dt.setDate(dt.getDate() + days)
   return getSaoPauloNowParts(dt).dateIso
+}
+
+function getCalendarWeekRangeSpIso(dateIso: string): { weekStartIso: string; weekEndIso: string } {
+  // Segunda-feira a domingo — exatamente igual ao DashboardPage.tsx e AgendaPage.tsx
+  const dt = new Date(`${dateIso}T12:00:00-03:00`)
+  const dow = dt.getUTCDay()
+  const diffToMonday = dow === 0 ? -6 : 1 - dow
+  const weekStartIso = addDaysToIso(dateIso, diffToMonday)
+  const weekEndIso = addDaysToIso(weekStartIso, 6)
+  return { weekStartIso, weekEndIso }
 }
 
 function getWeekdayNamePtBr(dateIso: string): string {
@@ -406,6 +424,106 @@ async function getRecentActionLogs(
     resumo: r.resumo,
     createdAt: r.created_at,
   }))
+}
+
+async function getRecentChatMessages(
+  pool: Pool,
+  psicologoId: string,
+  limit = 30,
+): Promise<ThamiStoredMessageView[]> {
+  try {
+    const res = await pool.query<{
+      id: string
+      role: 'user' | 'assistant'
+      texto: string
+      links: unknown
+      created_at: Date | string
+    }>(
+      `SELECT id, role, texto, links, created_at
+       FROM public.thami_conversas_mensagens
+       WHERE psicologo_id = $1
+       ORDER BY created_at DESC
+       LIMIT $2`,
+      [psicologoId, limit],
+    )
+    return res.rows.reverse().map((r) => ({
+      id: r.id,
+      role: r.role === 'user' ? 'user' : 'assistant',
+      text: r.texto,
+      timestamp:
+        r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      links: Array.isArray(r.links) ? (r.links as ThamiActionSuggestionLink[]) : undefined,
+    }))
+  } catch {
+    return []
+  }
+}
+
+async function appendChatMessage(
+  pool: Pool,
+  psicologoId: string,
+  role: 'user' | 'assistant',
+  texto: string,
+  links: ThamiActionSuggestionLink[] = [],
+): Promise<void> {
+  if (!texto.trim()) return
+  try {
+    await pool.query(
+      `INSERT INTO public.thami_conversas_mensagens (psicologo_id, role, texto, links)
+       VALUES ($1, $2, $3, $4::jsonb)`,
+      [psicologoId, role, texto.slice(0, 6000), JSON.stringify(links ?? [])],
+    )
+  } catch (err) {
+    console.warn(
+      '[GimPsique /api/suporte-thami] Aviso ao salvar mensagem no histórico:',
+      err instanceof Error ? err.message : String(err),
+    )
+  }
+}
+
+async function saveChatExchange(
+  pool: Pool,
+  psicologoId: string,
+  userText: string,
+  assistantText: string,
+  links: ThamiActionSuggestionLink[] = [],
+): Promise<void> {
+  try {
+    await pool.query(
+      `INSERT INTO public.thami_conversas_mensagens (psicologo_id, role, texto, links, created_at)
+       VALUES
+         ($1, 'user', $2, '[]'::jsonb, NOW()),
+         ($1, 'assistant', $3, $4::jsonb, NOW() + INTERVAL '2 milliseconds')`,
+      [psicologoId, userText.slice(0, 2000), assistantText.slice(0, 6000), JSON.stringify(links ?? [])],
+    )
+    // Mantém somente as últimas 60 mensagens por psicólogo para manter a tabela enxuta
+    await pool.query(
+      `DELETE FROM public.thami_conversas_mensagens
+       WHERE psicologo_id = $1
+         AND id NOT IN (
+           SELECT id FROM public.thami_conversas_mensagens
+           WHERE psicologo_id = $1
+           ORDER BY created_at DESC
+           LIMIT 60
+         )`,
+      [psicologoId],
+    )
+  } catch (err) {
+    console.warn(
+      '[GimPsique /api/suporte-thami] Aviso ao gravar conversa da Thami:',
+      err instanceof Error ? err.message : String(err),
+    )
+  }
+}
+
+async function clearChatMessages(pool: Pool, psicologoId: string): Promise<void> {
+  try {
+    await pool.query(`DELETE FROM public.thami_conversas_mensagens WHERE psicologo_id = $1`, [
+      psicologoId,
+    ])
+  } catch {
+    // ignora se tabela ainda não existir
+  }
 }
 
 async function createPendingAction(
@@ -1018,9 +1136,14 @@ async function checkScheduleConflict(
   startIso: string,
   duracaoMinutos: number,
   ignoreSessaoId?: string,
-): Promise<{ id: string; data_hora: string; paciente_nome: string }[]> {
-  const res = await pool.query<{ id: string; data_hora: string; paciente_nome: string }>(
-    `SELECT s.id, s.data_hora, p.nome AS paciente_nome
+): Promise<{ id: string; data_hora: string; duracao_minutos: number | null; paciente_nome: string }[]> {
+  const res = await pool.query<{
+    id: string
+    data_hora: string
+    duracao_minutos: number | null
+    paciente_nome: string
+  }>(
+    `SELECT s.id, s.data_hora, s.duracao_minutos, p.nome AS paciente_nome
      FROM public.sessoes s
      JOIN public.pacientes p ON p.id = s.paciente_id
      WHERE s.psicologo_id = $1
@@ -1032,6 +1155,22 @@ async function checkScheduleConflict(
     [psicologoId, startIso, duracaoMinutos, ignoreSessaoId ?? null],
   )
   return res.rows
+}
+
+function formatConflictEntry(
+  conflict: { data_hora: string; duracao_minutos: number | null; paciente_nome: string },
+  privacyMode: boolean,
+): string {
+  const startDt = new Date(conflict.data_hora)
+  const dur = Math.max(15, Number(conflict.duracao_minutos ?? 50))
+  const endDt = new Date(startDt.getTime() + dur * 60_000)
+  const spStart = getSaoPauloNowParts(startDt)
+  const spEnd = getSaoPauloNowParts(endDt)
+  const datePart = `${String(spStart.day).padStart(2, '0')}/${String(spStart.month).padStart(2, '0')}`
+  const startHhmm = `${String(spStart.hour).padStart(2, '0')}:${String(spStart.minute).padStart(2, '0')}`
+  const endHhmm = `${String(spEnd.hour).padStart(2, '0')}:${String(spEnd.minute).padStart(2, '0')}`
+  const nome = privacyMode ? 'outro paciente' : `**${conflict.paciente_nome}**`
+  return `${nome} (${datePart}, ${startHhmm}–${endHhmm})`
 }
 
 function findConflictsInRows(
@@ -1127,6 +1266,28 @@ function formatAgendaSessionTag(s: {
   return ' • sem resposta'
 }
 
+async function buildFreeSlotsSummaryForRange(
+  pool: Pool,
+  psi: AuthenticatedPsicologo,
+  startDateIso: string,
+  endDateIso: string,
+): Promise<string[]> {
+  const lines: string[] = []
+  let cur = startDateIso
+  let guard = 0
+  while (cur <= endDateIso && guard < 8) {
+    const info = await computeFreeSlotsForDate(pool, psi, cur)
+    if (info.isWorkday && info.livres.length > 0) {
+      lines.push(
+        `- **${getWeekdayNamePtBr(cur)} (${formatDateBrFromIso(cur)}):** ${info.livres.slice(0, 6).join(', ')}${info.livres.length > 6 ? ` (+${info.livres.length - 6})` : ''}`,
+      )
+    }
+    cur = addDaysToIso(cur, 1)
+    guard += 1
+  }
+  return lines
+}
+
 async function handleResumoAgenda(
   pool: Pool,
   psi: AuthenticatedPsicologo,
@@ -1134,14 +1295,41 @@ async function handleResumoAgenda(
     mode: 'hoje' | 'semana' | 'hoje_e_semana' | 'dia'
     targetDateIso?: string
     includeFreeSlots?: boolean
+    useNext7Days?: boolean
+    weekOffset?: number
+    privacyMode?: boolean
   },
 ): Promise<string> {
-  const { mode, targetDateIso, includeFreeSlots } = options
+  const {
+    mode,
+    targetDateIso,
+    includeFreeSlots,
+    useNext7Days = false,
+    weekOffset = 0,
+    privacyMode = false,
+  } = options
   const today = getSaoPauloNowParts()
-  const baseDateIso = mode === 'dia' && targetDateIso ? targetDateIso : today.dateIso
-  const endDateIso =
-    mode === 'semana' || mode === 'hoje_e_semana' ? addDaysToIso(today.dateIso, 6) : baseDateIso
-  const startTs = `${baseDateIso}T00:00:00-03:00`
+
+  // Mesma janela exata da página Agenda e do Dashboard (segunda a domingo da semana atual,
+  // ou próximos 7 dias corridos só quando pedido explicitamente)
+  let startDateIso = today.dateIso
+  let endDateIso = today.dateIso
+  if (mode === 'dia' && targetDateIso) {
+    startDateIso = targetDateIso
+    endDateIso = targetDateIso
+  } else if (mode === 'semana' || mode === 'hoje_e_semana') {
+    if (useNext7Days) {
+      startDateIso = today.dateIso
+      endDateIso = addDaysToIso(today.dateIso, 6)
+    } else {
+      const refIso = weekOffset !== 0 ? addDaysToIso(today.dateIso, weekOffset * 7) : today.dateIso
+      const range = getCalendarWeekRangeSpIso(refIso)
+      startDateIso = range.weekStartIso
+      endDateIso = range.weekEndIso
+    }
+  }
+
+  const startTs = `${startDateIso}T00:00:00-03:00`
   const endTs = `${endDateIso}T23:59:59-03:00`
 
   const res = await pool.query<{
@@ -1164,7 +1352,12 @@ async function handleResumoAgenda(
     [psi.id, startTs, endTs],
   )
 
-  const allAtivas = res.rows.filter((r) => !['cancelada', 'remarcada'].includes(r.status))
+  const maskName = (nome: string) => (privacyMode ? 'Paciente oculto' : nome)
+  const allRows = res.rows.map((r) => ({ ...r, paciente_nome: maskName(r.paciente_nome) }))
+  const allAtivas = allRows.filter((r) => !['cancelada', 'remarcada'].includes(r.status))
+  const allPainelRows = allRows.filter((r) => r.status !== 'cancelada')
+  const totalRemarcadas = allRows.filter((r) => r.status === 'remarcada').length
+  const totalCanceladas = allRows.filter((r) => r.status === 'cancelada').length
 
   const buildSection = (tituloSecao: string, list: typeof allAtivas, maxItems: number): string[] => {
     const confirmadas = list.filter(
@@ -1181,7 +1374,7 @@ async function handleResumoAgenda(
 
     const out: string[] = [`**${tituloSecao}**`]
     if (list.length === 0) {
-      out.push('Nenhuma sessão ativa marcada nesse período.')
+      out.push('Nenhuma sessão marcada nesse período.')
       return out
     }
     out.push(
@@ -1206,7 +1399,12 @@ async function handleResumoAgenda(
   const lines: string[] = []
   if (mode === 'hoje_e_semana') {
     const hojeList = allAtivas.filter((r) => toSpDateIso(r.data_hora) === today.dateIso)
-    const restoSemanaList = allAtivas.filter((r) => toSpDateIso(r.data_hora) > today.dateIso)
+    const outrosDiasSemana = allAtivas.filter((r) => toSpDateIso(r.data_hora) !== today.dateIso)
+    const isStartToday = startDateIso === today.dateIso
+    const tituloSemana = isStartToday
+      ? `2) Restante da semana (${formatDateBrFromIso(addDaysToIso(today.dateIso, 1))} a ${formatDateBrFromIso(endDateIso)}) — total na semana (${formatDateBrFromIso(startDateIso)} a ${formatDateBrFromIso(endDateIso)}): ${allAtivas.length}:`
+      : `2) Outros dias desta semana (${formatDateBrFromIso(startDateIso)} a ${formatDateBrFromIso(endDateIso)}) — total na semana inteira: ${allAtivas.length}:`
+
     lines.push(
       ...buildSection(
         `1) Agenda de hoje (${getWeekdayNamePtBr(today.dateIso)}, ${formatDateBrFromIso(today.dateIso)}):`,
@@ -1214,57 +1412,90 @@ async function handleResumoAgenda(
         12,
       ),
       '',
-      ...buildSection(
-        `2) Restante da semana (${formatDateBrFromIso(addDaysToIso(today.dateIso, 1))} a ${formatDateBrFromIso(endDateIso)}) — total na semana inteira: ${allAtivas.length}:`,
-        restoSemanaList,
-        12,
-      ),
+      ...buildSection(tituloSemana, outrosDiasSemana, 12),
     )
   } else if (mode === 'dia') {
     lines.push(
       ...buildSection(
-        `Resumo da sua agenda em ${getWeekdayNamePtBr(baseDateIso)} (${formatDateBrFromIso(baseDateIso)}):`,
+        `Agenda de ${getWeekdayNamePtBr(startDateIso)} (${formatDateBrFromIso(startDateIso)}):`,
         allAtivas,
         15,
       ),
     )
   } else if (mode === 'semana') {
-    lines.push(
-      ...buildSection(
-        `Resumo da sua agenda da semana (${formatDateBrFromIso(today.dateIso)} a ${formatDateBrFromIso(endDateIso)}):`,
-        allAtivas,
-        15,
-      ),
-    )
+    const semanaTitulo =
+      weekOffset === 1
+        ? `Agenda da próxima semana (${formatDateBrFromIso(startDateIso)} a ${formatDateBrFromIso(endDateIso)}):`
+        : useNext7Days
+          ? `Agenda dos próximos 7 dias (${formatDateBrFromIso(startDateIso)} a ${formatDateBrFromIso(endDateIso)}):`
+          : `Agenda desta semana (${formatDateBrFromIso(startDateIso)} a ${formatDateBrFromIso(endDateIso)}):`
+    lines.push(...buildSection(semanaTitulo, allAtivas, 15))
   } else {
     lines.push(
       ...buildSection(
-        `Resumo da sua agenda de hoje (${getWeekdayNamePtBr(today.dateIso)}, ${formatDateBrFromIso(today.dateIso)}):`,
+        `Agenda de hoje (${getWeekdayNamePtBr(today.dateIso)}, ${formatDateBrFromIso(today.dateIso)}):`,
         allAtivas,
         15,
       ),
     )
   }
 
-  if (includeFreeSlots) {
-    const slotsInfo = await computeFreeSlotsForDate(pool, psi, baseDateIso)
-    lines.push('')
-    if (!slotsInfo.isWorkday) {
-      lines.push(
-        `**Horários livres (${formatDateBrFromIso(baseDateIso)}):** fora do seu expediente configurado.`,
-      )
-    } else if (slotsInfo.livres.length === 0) {
-      lines.push(
-        `**Horários livres (${formatDateBrFromIso(baseDateIso)}):** agenda cheia no expediente (${slotsInfo.iniStr} às ${slotsInfo.fimStr}).`,
-      )
+  // Conferência obrigatória com o painel (Dashboard) e a página Agenda antes de responder
+  if (allPainelRows.length !== allAtivas.length) {
+    lines.push(
+      '',
+      `⚠️ **Conferência com o painel:** a **Agenda** mostra **${allAtivas.length} sessão(ões) ativa(s)** nesse período, enquanto o **painel** soma **${allPainelRows.length}** por incluir **${totalRemarcadas} remarcada(s)**${totalCanceladas > 0 ? ` (e há ${totalCanceladas} cancelada(s) fora da conta)` : ''}.`,
+    )
+  } else {
+    lines.push(
+      '',
+      `Conferência com a Agenda e o painel: **${allAtivas.length} sessão(ões)**${totalCanceladas > 0 ? ` (${totalCanceladas} cancelada(s) fora da conta)` : ''} — bate exatamente ✓`,
+    )
+  }
+
+  // Quando não há sessão no período (ou quando o usuário pediu horários livres), mostra horários livres reais
+  const shouldShowFreeSlots = Boolean(includeFreeSlots) || allAtivas.length === 0
+  if (shouldShowFreeSlots) {
+    if (mode === 'semana' || mode === 'hoje_e_semana') {
+      const rangeStart = startDateIso < today.dateIso ? today.dateIso : startDateIso
+      const freeLines = await buildFreeSlotsSummaryForRange(pool, psi, rangeStart, endDateIso)
+      lines.push('')
+      if (freeLines.length > 0) {
+        lines.push('**Horários livres disponíveis nesse período:**', ...freeLines)
+      } else {
+        lines.push(
+          'Não há horários livres restantes nesse período dentro do seu expediente configurado em **Configurações > Agenda**.',
+        )
+      }
     } else {
-      lines.push(
-        `**Horários livres em ${formatDateBrFromIso(baseDateIso)}:** ${slotsInfo.livres.join(', ')}.`,
-      )
+      const slotsInfo = await computeFreeSlotsForDate(pool, psi, startDateIso)
+      lines.push('')
+      if (!slotsInfo.isWorkday) {
+        lines.push(
+          `**Horários livres (${formatDateBrFromIso(startDateIso)}):** fora do seu expediente configurado.`,
+        )
+      } else if (slotsInfo.livres.length === 0) {
+        lines.push(
+          `**Horários livres (${formatDateBrFromIso(startDateIso)}):** sem horários livres restantes no expediente (${slotsInfo.iniStr} às ${slotsInfo.fimStr}).`,
+        )
+      } else {
+        lines.push(
+          `**Horários livres em ${formatDateBrFromIso(startDateIso)}:** ${slotsInfo.livres.join(', ')}.`,
+        )
+      }
+    }
+  } else if (mode === 'hoje_e_semana') {
+    // Se hoje está livre mas o resto da semana tem sessões, informa horários livres de hoje
+    const hojeCount = allAtivas.filter((r) => toSpDateIso(r.data_hora) === today.dateIso).length
+    if (hojeCount === 0) {
+      const todaySlots = await computeFreeSlotsForDate(pool, psi, today.dateIso)
+      if (todaySlots.isWorkday && todaySlots.livres.length > 0) {
+        lines.push('', `**Horários livres ainda hoje (${formatDateBrFromIso(today.dateIso)}):** ${todaySlots.livres.join(', ')}.`)
+      }
     }
   }
 
-  lines.push('', 'Quer que eu prepare lembrete de WhatsApp para alguém, consulte outro dia ou marque uma consulta?')
+  lines.push('', 'Quer marcar uma consulta em algum horário livre, consultar outro dia ou preparar um lembrete de WhatsApp?')
   return lines.join('\n')
 }
 
@@ -1738,6 +1969,7 @@ async function handlePlanMarcarSessao(
   psi: AuthenticatedPsicologo,
   message: string,
   historico: ChatHistoryItem[],
+  privacyMode = false,
 ): Promise<{ reply: string; pendingAction?: ThamiPendingActionView }> {
   const threadMsgs = getCurrentBookingUserMessages(historico, message)
   const combined = threadMsgs.join(' | ')
@@ -1778,6 +2010,30 @@ async function handlePlanMarcarSessao(
     }
   }
 
+  // Checagem antecipada de conflito na agenda REAL antes de perguntar modalidade ou montar resumo
+  const explicitDuration =
+    extractDurationMinutes(message, askingDurationNow) ?? extractDurationMinutes(combined, false)
+  const savedDuration =
+    psi.duracao_sessao_padrao !== null &&
+    psi.duracao_sessao_padrao !== undefined &&
+    Number(psi.duracao_sessao_padrao) >= 15
+      ? Number(psi.duracao_sessao_padrao)
+      : null
+  const dataHoraIso = `${dateIso}T${time.hhmm}:00-03:00`
+  const probeDuration = explicitDuration ?? savedDuration ?? 50
+  const earlyConflicts = await checkScheduleConflict(pool, psi.id, dataHoraIso, probeDuration)
+  if (earlyConflicts.length > 0) {
+    const names = earlyConflicts.map((c) => formatConflictEntry(c, privacyMode)).join(', ')
+    const freeDay = await computeFreeSlotsForDate(pool, psi, dateIso)
+    const freeHint =
+      freeDay.isWorkday && freeDay.livres.length > 0
+        ? `\n\n**Horários livres em ${formatDateBrFromIso(dateIso)}:** ${freeDay.livres.join(', ')}.`
+        : ''
+    return {
+      reply: `⚠️ **Conflito de horário na sua Agenda:** em **${formatDateBrFromIso(dateIso)} (${getWeekdayNamePtBr(dateIso)}) às ${time.hhmm}**, você já tem sessão ativa com ${names}.${freeHint}\n\nQual outro horário você prefere para **${privacyMode ? 'este paciente' : pac.nome}**?`,
+    }
+  }
+
   // 4. Modalidade: NUNCA assumir sem perguntar quando não foi informada!
   const savedModDefault: 'presencial' | 'online' | null =
     psi.modalidade_sessao_padrao === 'presencial' || psi.modalidade_sessao_padrao === 'online'
@@ -1797,15 +2053,6 @@ async function handlePlanMarcarSessao(
   }
 
   // 5. Duração: usa a informada; só usa padrão se o psicólogo tiver salvo nas Configurações (e mostra claro no resumo!)
-  const explicitDuration =
-    extractDurationMinutes(message, askingDurationNow) ?? extractDurationMinutes(combined, false)
-  const savedDuration =
-    psi.duracao_sessao_padrao !== null &&
-    psi.duracao_sessao_padrao !== undefined &&
-    Number(psi.duracao_sessao_padrao) >= 15
-      ? Number(psi.duracao_sessao_padrao)
-      : null
-
   if (!explicitDuration && !savedDuration) {
     return {
       reply: `Certo, **${modalidade}**. Qual a **duração da consulta** em minutos? (Ex.: 50 min ou 60 min)`,
@@ -1815,15 +2062,17 @@ async function handlePlanMarcarSessao(
   const duracao = explicitDuration ?? savedDuration ?? 50
   const usingSavedDuration = !explicitDuration && Boolean(savedDuration)
 
-  // 6. Checagem de conflito de horário
-  const dataHoraIso = `${dateIso}T${time.hhmm}:00-03:00`
+  // 6. Checagem final de conflito com a duração exata antes de montar qualquer resumo
   const conflicts = await checkScheduleConflict(pool, psi.id, dataHoraIso, duracao)
   if (conflicts.length > 0) {
-    const names = conflicts
-      .map((c) => `${c.paciente_nome} (${formatDateTimeBrFromSp(c.data_hora)})`)
-      .join(', ')
+    const names = conflicts.map((c) => formatConflictEntry(c, privacyMode)).join(', ')
+    const freeDay = await computeFreeSlotsForDate(pool, psi, dateIso)
+    const freeHint =
+      freeDay.isWorkday && freeDay.livres.length > 0
+        ? `\n\n**Horários livres em ${formatDateBrFromIso(dateIso)}:** ${freeDay.livres.join(', ')}.`
+        : ''
     return {
-      reply: `⚠️ **Conflito de horário:** você já tem sessão marcada nesse horário com **${names}**.\n\nQual outro horário você prefere para **${pac.nome}**?`,
+      reply: `⚠️ **Conflito de horário na sua Agenda:** com duração de **${duracao} min**, o horário **${formatDateBrFromIso(dateIso)} às ${time.hhmm}** sobrepõe a sessão de ${names}.${freeHint}\n\nQual outro horário você prefere para **${privacyMode ? 'este paciente' : pac.nome}**?`,
     }
   }
 
@@ -2091,6 +2340,7 @@ async function tryHandleStructuredIntent(
   mensagem: string,
   historico: ChatHistoryItem[],
   appOrigin: string,
+  privacyMode = false,
 ): Promise<{
   handled: boolean
   reply?: string
@@ -2148,6 +2398,19 @@ async function tryHandleStructuredIntent(
     return { handled: true, reply: lines.join('\n') }
   }
 
+  const isHelpOrFeatureQuestion =
+    /\bcomo\s+(funcion\w*|faz\w*|usar|uso|configur\w*|ativ\w*|desativ\w*|ger\w*|import\w*|export\w*|cri\w*|marc\w*|agend\w*|emit\w*|cobr\w*|mand\w*|envi\w*)\b/.test(
+      norm,
+    ) ||
+    /\bo\s+que\s+e\s+(o\s+|a\s+|um\s+|uma\s+)?(gimpsique|rls|2fa|modo\s+privacidade|receita\s+saude|cobranca\s+gentil|lista\s+de\s+espera|cantinho\s+ludico|mundo\s+da\s+psicologia|vitrine\s+digital|evolucao|anotac|prontuario|backup|clinica|secretaria|assinatura|asaas)\b/.test(
+      norm,
+    )
+
+  const isPureProductManualQuestion =
+    /\b(whatsapp|receita\s+saude|assinatura|plano|preco|quanto\s+custa|dias\s+gratis|cantinho\s+ludico|mundo\s+da\s+psicologia|vitrine\s+digital|2fa|privacidade|backup|gov\.br|fidelidade|clinica|secretaria)\b/.test(
+      norm,
+    ) && !/\b(minha\s+agenda|minhas?\s+sess|meus?\s+atendimentos|o\s+que\s+(eu\s+)?tenho|o\s+que\s+tem)\b/.test(norm)
+
   // 3. Ações de escrita (pedem confirmação obrigatória antes de gravar)
   const lastAssistantText = [...historico].reverse().find((m) => m.role === 'assistant')?.text ?? ''
   const continuingBooking = isBookingFollowUpAssistantText(lastAssistantText)
@@ -2160,11 +2423,11 @@ async function tryHandleStructuredIntent(
       }
     }
     const looksLikeNewTopic =
-      /(resumo|relatorio).*(financeir|agenda)|quem esta devendo|receita saude|lista de espera|\bcancelar\b.*\bsessao\b|\bcancelar consulta\b/.test(
+      /(resumo|relatorio).*(financeir|agenda|semana|hoje)|quem esta devendo|receita saude|lista de espera|\bcancelar\b.*\bsessao\b|\bcancelar consulta\b|o que (eu )?(tenho|tem)\b.*(hoje|semana)|como esta (minha )?(agenda|semana)/.test(
         norm,
       )
     if (!looksLikeNewTopic) {
-      const res = await handlePlanMarcarSessao(pool, psi, mensagem, historico)
+      const res = await handlePlanMarcarSessao(pool, psi, mensagem, historico, privacyMode)
       return { handled: true, ...res }
     }
   }
@@ -2181,13 +2444,25 @@ async function tryHandleStructuredIntent(
     const res = await handlePlanRegistrarPagamento(pool, psi, mensagem)
     return { handled: true, ...res }
   }
-  if (
-    !/(como\s+marc|como\s+agend|como\s+funcion)/.test(norm) &&
-    /(marc|agend)\w*\s+.*(sessao|consulta|horario|amanha|segunda|terca|quarta|quinta|sexta|sabado|\d{1,2}[:h]\d{0,2}|\d{1,2}\/\d{1,2})/.test(
+
+  // Só entra no fluxo de criar sessão quando houver verbo de ação de agendamento (nunca em perguntas de leitura como "o que tenho marcado amanhã?")
+  const isReadAgendaQuestion =
+    /\b(o que|quais|quem|como esta|como estao|resumo|relatorio|ver|mostrar|mostra|listar|lista|confere|conferir|checar|tenho|tem)\b/.test(
+      norm,
+    ) &&
+    !/\b(quero|pode|preciso|vamos|gostaria de)\s+(marcar|agendar)\b/.test(norm) &&
+    !/^(marcar|marca|marque|agendar|agende)\b/.test(norm)
+
+  const wantsToBookSession =
+    !isHelpOrFeatureQuestion &&
+    !isReadAgendaQuestion &&
+    /\b(marcar|marca|marque|agendar|agende|colocar|coloca|botar|bota)\b/.test(norm) &&
+    /(sessao|consulta|horario|atendimento|paciente|com\s+[a-z]{2,}|hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo|\d{1,2}[:h]\d{0,2}|\d{1,2}\/\d{1,2})/.test(
       norm,
     )
-  ) {
-    const res = await handlePlanMarcarSessao(pool, psi, mensagem, historico)
+
+  if (wantsToBookSession) {
+    const res = await handlePlanMarcarSessao(pool, psi, mensagem, historico, privacyMode)
     return { handled: true, ...res }
   }
 
@@ -2201,40 +2476,58 @@ async function tryHandleStructuredIntent(
     return { handled: true, ...res }
   }
 
-  // 5. Resumos e consultas (somente SQL do psicólogo logado)
-  if (/lista de espera/.test(norm) && !/como\s+funcion|o\s+que\s+e/.test(norm)) {
+  // 5. Resumos e consultas (somente SQL do psicólogo logado — NUNCA inventa sessão!)
+  if (/lista de espera/.test(norm) && !isHelpOrFeatureQuestion) {
     const res = await handleListaEspera(pool, psi)
     return { handled: true, ...res }
   }
   if (
-    /(resumo|relatorio|quanto).*(financeir|entrou|recebi|fatur|devend|pendent|mes|novembro|dezembro|outubro|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro)/.test(
+    !isHelpOrFeatureQuestion &&
+    (/(resumo|relatorio|quanto).*(financeir|entrou|recebi|fatur|devend|pendent|mes|novembro|dezembro|outubro|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro)/.test(
       norm,
     ) ||
-    /quem esta devendo|quem deve|pagamentos pendentes/.test(norm)
+      /quem esta devendo|quem deve|pagamentos pendentes/.test(norm))
   ) {
     const reply = await handleResumoFinanceiro(pool, psi, mensagem)
     return { handled: true, reply }
   }
 
-  // Agenda: responde exatamente o período pedido (hoje, semana, hoje + semana, dia específico e/ou horários livres)
+  // Agenda: responde exatamente o período pedido usando os mesmos dados e regras da Agenda e do painel
   const wantsHoje = /\bhoje\b/.test(norm)
-  const wantsSemana = /\b(semana|semanal|proximos?\s+7\s+dias|essa semana|esta semana|nesta semana)\b/.test(
-    norm,
-  )
+  const wantsProximaSemana = /\b(proxima\s+semana|semana\s+que\s+vem)\b/.test(norm)
+  const wantsProximos7Dias = /\bproximos?\s+7\s+dias\b/.test(norm)
+  const wantsSemana =
+    wantsProximaSemana ||
+    wantsProximos7Dias ||
+    /\b(semana|semanal|essa\s+semana|esta\s+semana|nesta\s+semana|dessa\s+semana|desta\s+semana)\b/.test(
+      norm,
+    )
   const wantsFreeSlots =
-    /horario.*livre|vaga.*livre|tem.*horario|agenda.*livre|quando.*livre|horarios?\s+livres?/.test(
+    /horarios?\s+livres?|vagas?\s+livres?|tem\s+horario|agenda\s+livre|quando.*livre|quais\s+horarios\s+.*livre/.test(
       norm,
     )
   const explicitDay = !wantsHoje ? extractDateIsoFromMessage(mensagem) : null
+  const hasPeriodCue = wantsHoje || wantsSemana || Boolean(explicitDay)
+  const hasAgendaNoun =
+    /\b(agenda|sessao|sessoes|consulta|consultas|atendimento|atendimentos|compromisso|compromissos|programacao|horarios?|pacientes?|marcado|marcada|marcados|marcadas|agendado|agendada|agendados|agendadas|atendo|atender)\b/.test(
+      norm,
+    )
+  const hasAgendaQueryCue =
+    /\b(o que|quais|quem|tenho|tem|resumo|relatorio|como esta|como estao|mostra|mostrar|ver|passa|fala|diz|confere|conferir|checar|vem)\b/.test(
+      norm,
+    )
   const asksAgenda =
-    !/(como\s+funcion|o\s+que\s+e)/.test(norm) &&
-    (/\b(agenda|sessoes|consultas|atendimentos|compromissos)\b/.test(norm) ||
-      (/(o que|quais|tenho|tem)\b/.test(norm) && (wantsHoje || wantsSemana || Boolean(explicitDay))))
+    !isHelpOrFeatureQuestion &&
+    !isPureProductManualQuestion &&
+    ((hasAgendaNoun && (hasPeriodCue || /\b(minha\s+agenda|a\s+agenda|ver\s+agenda|resumo\s+da\s+agenda|como\s+esta\s+.*agenda)\b/.test(norm))) ||
+      (hasPeriodCue && hasAgendaQueryCue))
 
   if (asksAgenda && wantsHoje && wantsSemana) {
     const reply = await handleResumoAgenda(pool, psi, {
       mode: 'hoje_e_semana',
       includeFreeSlots: wantsFreeSlots,
+      useNext7Days: wantsProximos7Dias,
+      privacyMode,
     })
     return { handled: true, reply }
   }
@@ -2242,6 +2535,9 @@ async function tryHandleStructuredIntent(
     const reply = await handleResumoAgenda(pool, psi, {
       mode: 'semana',
       includeFreeSlots: wantsFreeSlots,
+      useNext7Days: wantsProximos7Dias,
+      weekOffset: wantsProximaSemana ? 1 : 0,
+      privacyMode,
     })
     return { handled: true, reply }
   }
@@ -2250,6 +2546,7 @@ async function tryHandleStructuredIntent(
       mode: 'dia',
       targetDateIso: explicitDay,
       includeFreeSlots: wantsFreeSlots,
+      privacyMode,
     })
     return { handled: true, reply }
   }
@@ -2257,6 +2554,15 @@ async function tryHandleStructuredIntent(
     const reply = await handleResumoAgenda(pool, psi, {
       mode: 'hoje',
       includeFreeSlots: wantsFreeSlots,
+      privacyMode,
+    })
+    return { handled: true, reply }
+  }
+  if (asksAgenda) {
+    const reply = await handleResumoAgenda(pool, psi, {
+      mode: 'hoje_e_semana',
+      includeFreeSlots: wantsFreeSlots,
+      privacyMode,
     })
     return { handled: true, reply }
   }
@@ -2310,12 +2616,13 @@ export async function executarSuporteThami(
   const appOrigin = resolveAppOrigin(requestOrigin)
 
   try {
-    // 1. Consultar status (uso diário, manual e pendências) — não consome cota
+    // 1. Consultar status (uso diário, manual, histórico salvo e pendências) — não consome cota
     if (acao === 'consultar_status') {
-      const [usoDiario, pendingAction, recentActions] = await Promise.all([
+      const [usoDiario, pendingAction, recentActions, recentMessages] = await Promise.all([
         getDailyUsageInfo(pool, psi),
         getLatestPendingAction(pool, psi.id),
         getRecentActionLogs(pool, psi.id),
+        getRecentChatMessages(pool, psi.id, 30),
       ])
       return {
         status: 200,
@@ -2326,6 +2633,27 @@ export async function executarSuporteThami(
           usoDiario,
           pendingAction,
           recentActions,
+          recentMessages,
+        },
+      }
+    }
+
+    // 1b. Limpar histórico visual da conversa atual (nunca apaga paciente, sessão, financeiro ou log de ações)
+    if (acao === 'limpar_conversa') {
+      await clearChatMessages(pool, psi.id)
+      const [usoDiario, pendingAction, recentActions] = await Promise.all([
+        getDailyUsageInfo(pool, psi),
+        getLatestPendingAction(pool, psi.id),
+        getRecentActionLogs(pool, psi.id),
+      ])
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          usoDiario,
+          pendingAction,
+          recentActions,
+          recentMessages: [],
         },
       }
     }
@@ -2334,6 +2662,7 @@ export async function executarSuporteThami(
     if (acao === 'confirmar_acao') {
       const pendingId = typeof record.pendingId === 'string' ? record.pendingId : undefined
       const exec = await executePendingAction(pool, psi, pendingId)
+      await appendChatMessage(pool, psi.id, 'assistant', exec.reply)
       const [usoDiario, recentActions] = await Promise.all([
         getDailyUsageInfo(pool, psi),
         getRecentActionLogs(pool, psi.id),
@@ -2354,6 +2683,7 @@ export async function executarSuporteThami(
     if (acao === 'cancelar_acao') {
       const pendingId = typeof record.pendingId === 'string' ? record.pendingId : undefined
       const reply = await cancelPendingAction(pool, psi.id, pendingId)
+      await appendChatMessage(pool, psi.id, 'assistant', reply)
       const [usoDiario, recentActions] = await Promise.all([
         getDailyUsageInfo(pool, psi),
         getRecentActionLogs(pool, psi.id),
@@ -2388,6 +2718,7 @@ export async function executarSuporteThami(
     if (existingPending) {
       if (isAffirmativeReply(normMsg)) {
         const exec = await executePendingAction(pool, psi, existingPending.id)
+        await saveChatExchange(pool, psi.id, mensagem, exec.reply)
         const [usoDiario, recentActions] = await Promise.all([
           getDailyUsageInfo(pool, psi),
           getRecentActionLogs(pool, psi.id),
@@ -2405,6 +2736,7 @@ export async function executarSuporteThami(
       }
       if (isNegativeReply(normMsg)) {
         const reply = await cancelPendingAction(pool, psi.id, existingPending.id)
+        await saveChatExchange(pool, psi.id, mensagem, reply)
         const [usoDiario, recentActions] = await Promise.all([
           getDailyUsageInfo(pool, psi),
           getRecentActionLogs(pool, psi.id),
@@ -2426,7 +2758,14 @@ export async function executarSuporteThami(
         (extractModalidade(mensagem) !== null || extractDurationMinutes(mensagem, false) !== null)
       ) {
         await cancelPendingAction(pool, psi.id, existingPending.id)
-        const adjusted = await handlePlanMarcarSessao(pool, psi, mensagem, historico)
+        const adjusted = await handlePlanMarcarSessao(
+          pool,
+          psi,
+          mensagem,
+          historico,
+          contextoTela.modo_privacidade_ativo,
+        )
+        await saveChatExchange(pool, psi.id, mensagem, adjusted.reply)
         const [usoDiario, recentActions] = await Promise.all([
           getDailyUsageInfo(pool, psi),
           getRecentActionLogs(pool, psi.id),
@@ -2461,9 +2800,17 @@ export async function executarSuporteThami(
     }
 
     // Tenta atender resumos, preparações e ações com dados 100% conferidos no Postgres (sem enviar dado clínico para a IA!)
-    const structured = await tryHandleStructuredIntent(pool, psi, mensagem, historico, appOrigin)
+    const structured = await tryHandleStructuredIntent(
+      pool,
+      psi,
+      mensagem,
+      historico,
+      appOrigin,
+      contextoTela.modo_privacidade_ativo,
+    )
     if (structured.handled && structured.reply) {
       await incrementThamiUsage(pool, psi.id)
+      await saveChatExchange(pool, psi.id, mensagem, structured.reply, structured.links ?? [])
       const [usoDepois, recentActions] = await Promise.all([
         getDailyUsageInfo(pool, psi),
         getRecentActionLogs(pool, psi.id),
@@ -2475,6 +2822,38 @@ export async function executarSuporteThami(
           reply: structured.reply,
           links: structured.links ?? [],
           pendingAction: structured.pendingAction ?? null,
+          usoDiario: usoDepois,
+          recentActions,
+          manualVersion: THAMI_MANUAL_VERSION,
+          manualDate: THAMI_MANUAL_DATE,
+        },
+      }
+    }
+
+    // Barreira anti-invenção antes da IA: nunca enviar consulta pessoal de agenda/sessões para a IA tentar adivinhar
+    if (
+      !/\bcomo\s+(funcion|faz|usar|configur|ativ|marc|agend)/.test(normMsg) &&
+      /\b(minha\s+agenda|minhas?\s+sess|meus?\s+atendimentos|meus?\s+horarios|minhas?\s+consultas|quem\s+(eu\s+)?atendo|quem\s+esta\s+(marcad|agendad))\b/.test(
+        normMsg,
+      )
+    ) {
+      const safeAgendaReply = await handleResumoAgenda(pool, psi, {
+        mode: 'hoje_e_semana',
+        privacyMode: contextoTela.modo_privacidade_ativo,
+      })
+      await incrementThamiUsage(pool, psi.id)
+      await saveChatExchange(pool, psi.id, mensagem, safeAgendaReply)
+      const [usoDepois, recentActions] = await Promise.all([
+        getDailyUsageInfo(pool, psi),
+        getRecentActionLogs(pool, psi.id),
+      ])
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          reply: safeAgendaReply,
+          links: [],
+          pendingAction: null,
           usoDiario: usoDepois,
           recentActions,
           manualVersion: THAMI_MANUAL_VERSION,
@@ -2521,11 +2900,18 @@ export async function executarSuporteThami(
     const ai = new GoogleGenAI({ apiKey: apiKey.trim() })
     let lastErr = 'Falha ao consultar a IA.'
 
+    const antiHallucinationGuard = [
+      '## REGRA ABSOLUTA ANTI-INVENÇÃO (PRIORIDADE MÁXIMA)',
+      '- Você (modelo de IA) NÃO tem acesso direto ao banco de dados, à agenda real, às sessões, aos pacientes nem aos valores financeiros da conta.',
+      '- NUNCA invente, suponha, estime, complete lacunas nem liste sessões, nomes de pacientes, horários de atendimento, datas de consultas, quantidades de sessões ou valores financeiros da conta.',
+      '- Se a mensagem do usuário pedir para consultar agenda, sessões, horários, pacientes ou números financeiros da própria conta e chegou até você sem os dados do servidor, diga com calma que não conseguiu consultar a agenda/financeiro com essa frase e peça para perguntar diretamente (por exemplo: "Resumo da minha agenda hoje e essa semana" ou "Resumo financeiro deste mês") ou conferir na aba **Agenda** / **Financeiro**.',
+    ].join('\n')
+
     for (const model of FLASH_MODELS) {
       try {
         const modelConfig: Record<string, unknown> = {
-          systemInstruction: `${THAMI_SYSTEM_MANUAL_TEXT}\n\n## CONTEXTO DA TELA ATUAL\n${contextualNotes}`,
-          temperature: 0.45,
+          systemInstruction: `${antiHallucinationGuard}\n\n${THAMI_SYSTEM_MANUAL_TEXT}\n\n## CONTEXTO DA TELA ATUAL\n${contextualNotes}`,
+          temperature: 0.35,
           maxOutputTokens: 1200,
         }
         // thinkingBudget=0 evita latência excessiva no gemini-3.5-flash em respostas diretas de suporte
@@ -2555,8 +2941,9 @@ export async function executarSuporteThami(
           continue
         }
 
-        // Só contabiliza uso quando a resposta deu certo
+        // Só contabiliza uso quando a resposta deu certo e salva a conversa idêntica no banco
         await incrementThamiUsage(pool, psi.id)
+        await saveChatExchange(pool, psi.id, mensagem, reply)
         const [usoDepois, recentActions] = await Promise.all([
           getDailyUsageInfo(pool, psi),
           getRecentActionLogs(pool, psi.id),
