@@ -115,13 +115,23 @@ function getTodaySaoPauloIso(): string {
   }).format(new Date())
 }
 
+function normalizeIsoDate(value: unknown): string | null {
+  if (!value) return null
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10)
+  }
+  const s = String(value).trim()
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/)
+  return m ? m[1] : null
+}
+
 function isDiscountDateActive(
-  inicio: string | null | undefined,
-  fim: string | null | undefined,
+  inicio: unknown,
+  fim: unknown,
   todayIso: string,
 ): boolean {
-  const start = inicio ? String(inicio).slice(0, 10) : null
-  const end = fim ? String(fim).slice(0, 10) : null
+  const start = normalizeIsoDate(inicio)
+  const end = normalizeIsoDate(fim)
   if (start && todayIso < start) return false
   if (end && todayIso > end) return false
   return true
@@ -186,8 +196,8 @@ function computeSeatPricing(params: {
       descontoAplicado: true,
       origemDesconto: 'acesso',
       descontoMotivo: params.memberReason || 'Desconto personalizado no acesso',
-      descontoInicio: params.memberStart ? String(params.memberStart).slice(0, 10) : null,
-      descontoFim: params.memberEnd ? String(params.memberEnd).slice(0, 10) : null,
+      descontoInicio: normalizeIsoDate(params.memberStart),
+      descontoFim: normalizeIsoDate(params.memberEnd),
       descontoPercentEfetivo: roundMoney(((base - finalVal) / base) * 100),
     }
   }
@@ -200,8 +210,8 @@ function computeSeatPricing(params: {
       descontoAplicado: true,
       origemDesconto: 'acesso',
       descontoMotivo: params.memberReason || `Desconto de ${rawSeatPct}% no acesso`,
-      descontoInicio: params.memberStart ? String(params.memberStart).slice(0, 10) : null,
-      descontoFim: params.memberEnd ? String(params.memberEnd).slice(0, 10) : null,
+      descontoInicio: normalizeIsoDate(params.memberStart),
+      descontoFim: normalizeIsoDate(params.memberEnd),
       descontoPercentEfetivo: roundMoney(rawSeatPct),
     }
   }
@@ -228,12 +238,8 @@ function computeSeatPricing(params: {
         descontoAplicado: true,
         origemDesconto: 'clinica',
         descontoMotivo: params.clinic.desconto_motivo || 'Desconto da clínica',
-        descontoInicio: params.clinic.desconto_inicio
-          ? String(params.clinic.desconto_inicio).slice(0, 10)
-          : null,
-        descontoFim: params.clinic.desconto_fim
-          ? String(params.clinic.desconto_fim).slice(0, 10)
-          : null,
+        descontoInicio: normalizeIsoDate(params.clinic.desconto_inicio),
+        descontoFim: normalizeIsoDate(params.clinic.desconto_fim),
         descontoPercentEfetivo: roundMoney(((base - finalVal) / base) * 100),
       }
     }
@@ -247,12 +253,8 @@ function computeSeatPricing(params: {
         descontoAplicado: true,
         origemDesconto: 'clinica',
         descontoMotivo: params.clinic.desconto_motivo || `Desconto de ${rawClinicPct}% da clínica`,
-        descontoInicio: params.clinic.desconto_inicio
-          ? String(params.clinic.desconto_inicio).slice(0, 10)
-          : null,
-        descontoFim: params.clinic.desconto_fim
-          ? String(params.clinic.desconto_fim).slice(0, 10)
-          : null,
+        descontoInicio: normalizeIsoDate(params.clinic.desconto_inicio),
+        descontoFim: normalizeIsoDate(params.clinic.desconto_fim),
         descontoPercentEfetivo: roundMoney(rawClinicPct),
       }
     }

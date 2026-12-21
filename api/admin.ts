@@ -699,9 +699,18 @@ export async function executarAdminAction(params: {
                     m.adicionado_em ASC`,
         )
 
-        const isDateActive = (ini: string | null, fim: string | null) => {
-          const s = ini ? String(ini).slice(0, 10) : null
-          const e = fim ? String(fim).slice(0, 10) : null
+        const normalizeDateOnly = (val: unknown): string | null => {
+          if (!val) return null
+          if (val instanceof Date) {
+            return Number.isNaN(val.getTime()) ? null : val.toISOString().slice(0, 10)
+          }
+          const m = String(val).trim().match(/^(\d{4}-\d{2}-\d{2})/)
+          return m ? m[1] : null
+        }
+
+        const isDateActive = (ini: unknown, fim: unknown) => {
+          const s = normalizeDateOnly(ini)
+          const e = normalizeDateOnly(fim)
           if (s && hojeSpIso < s) return false
           if (e && hojeSpIso > e) return false
           return true
@@ -749,26 +758,26 @@ export async function executarAdminAction(params: {
                 valorFinal = Math.round(mFixed * 100) / 100
                 descontoOrigem = 'acesso'
                 descontoMotivo = m.desconto_motivo
-                descontoInicio = m.desconto_inicio ? String(m.desconto_inicio).slice(0, 10) : null
-                descontoFim = m.desconto_fim ? String(m.desconto_fim).slice(0, 10) : null
+                descontoInicio = normalizeDateOnly(m.desconto_inicio)
+                descontoFim = normalizeDateOnly(m.desconto_fim)
               } else if (mPct > 0 && mPct <= 100) {
                 valorFinal = mPct >= 100 ? 0 : Math.max(5, Math.round(49 * (1 - mPct / 100) * 100) / 100)
                 descontoOrigem = 'acesso'
                 descontoMotivo = m.desconto_motivo
-                descontoInicio = m.desconto_inicio ? String(m.desconto_inicio).slice(0, 10) : null
-                descontoFim = m.desconto_fim ? String(m.desconto_fim).slice(0, 10) : null
+                descontoInicio = normalizeDateOnly(m.desconto_inicio)
+                descontoFim = normalizeDateOnly(m.desconto_fim)
               } else if (Number.isFinite(clFixed) && clFixed >= 0 && clFixed < 49) {
                 valorFinal = Math.round(clFixed * 100) / 100
                 descontoOrigem = 'clinica'
                 descontoMotivo = cl.desconto_motivo
-                descontoInicio = cl.desconto_inicio ? String(cl.desconto_inicio).slice(0, 10) : null
-                descontoFim = cl.desconto_fim ? String(cl.desconto_fim).slice(0, 10) : null
+                descontoInicio = normalizeDateOnly(cl.desconto_inicio)
+                descontoFim = normalizeDateOnly(cl.desconto_fim)
               } else if (clPct > 0 && clPct <= 100) {
                 valorFinal = clPct >= 100 ? 0 : Math.max(5, Math.round(49 * (1 - clPct / 100) * 100) / 100)
                 descontoOrigem = 'clinica'
                 descontoMotivo = cl.desconto_motivo
-                descontoInicio = cl.desconto_inicio ? String(cl.desconto_inicio).slice(0, 10) : null
-                descontoFim = cl.desconto_fim ? String(cl.desconto_fim).slice(0, 10) : null
+                descontoInicio = normalizeDateOnly(cl.desconto_inicio)
+                descontoFim = normalizeDateOnly(cl.desconto_fim)
               }
             }
 
