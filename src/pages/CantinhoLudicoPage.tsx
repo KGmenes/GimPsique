@@ -192,7 +192,7 @@ export function CantinhoLudicoPage() {
       )}
 
       {/* Os 3 cartões de jogos */}
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+      <div data-tour="cantinho-jogos" className="grid grid-cols-1 gap-5 md:grid-cols-3">
         {JOGOS_CATALOGO.map((jogo) => {
           const diff = dificuldadePorJogo[jogo.slug] ?? jogo.dificuldadePadrao
           const isCopied = copiedSlug === jogo.slug

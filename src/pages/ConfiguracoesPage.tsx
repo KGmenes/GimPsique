@@ -1337,7 +1337,7 @@ export function ConfiguracoesPage() {
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => triggerReopenTutorial(true)}
+          onClick={() => triggerReopenTutorial(false)}
           className="shrink-0"
         >
           <Compass className="h-3.5 w-3.5" />
@@ -1354,7 +1354,7 @@ export function ConfiguracoesPage() {
         open={isSectionOpen('perfil')}
         onToggle={() => toggleSection('perfil')}
       >
-        <Card className="border-slate-200/90 bg-white">
+        <Card data-tour="cfg-perfil" className="border-slate-200/90 bg-white">
           <CardHeader className="border-b border-slate-100 pb-4">
             <CardTitle className="flex items-center gap-2 text-base">
               <Award className="h-4.5 w-4.5 text-blue-700" />
@@ -1540,7 +1540,9 @@ export function ConfiguracoesPage() {
         open={isSectionOpen('consultorio')}
         onToggle={() => toggleSection('consultorio')}
       >
-        <ConsultorioEnderecosSection />
+        <div data-tour="cfg-consultorio">
+          <ConsultorioEnderecosSection />
+        </div>
 
         {/* Personalização visual e conforto (Partes 1 e 3) */}
         <PersonalizacaoSection
@@ -1575,7 +1577,7 @@ export function ConfiguracoesPage() {
         open={isSectionOpen('agenda')}
         onToggle={() => toggleSection('agenda')}
       >
-        <Card className="border-slate-200/90 bg-white">
+        <Card data-tour="cfg-perfil" className="border-slate-200/90 bg-white">
           <CardContent className="p-5 sm:p-6 space-y-6">
           {/* Padrões da sessão */}
           <div className="space-y-3">
@@ -1728,7 +1730,7 @@ export function ConfiguracoesPage() {
               psicologo?.agendamento_slug === normalizedPreviewSlug
 
             return (
-              <div className="border-t border-slate-100 pt-5 space-y-4">
+              <div data-tour="cfg-agenda-online" className="border-t border-slate-100 pt-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
@@ -1901,7 +1903,7 @@ export function ConfiguracoesPage() {
         open={isSectionOpen('financeiro')}
         onToggle={() => toggleSection('financeiro')}
       >
-        <Card className="border-slate-200/90 bg-white">
+        <Card data-tour="cfg-perfil" className="border-slate-200/90 bg-white">
           <CardContent className="p-5 sm:p-6 space-y-6">
           {/* Chave Pix do psicólogo */}
           <div className="space-y-3">
@@ -2156,7 +2158,7 @@ export function ConfiguracoesPage() {
         open={isSectionOpen('notificacoes')}
         onToggle={() => toggleSection('notificacoes')}
       >
-        <Card className="border-slate-200/90 bg-white">
+        <Card data-tour="cfg-perfil" className="border-slate-200/90 bg-white">
           <CardContent className="p-5 sm:p-6 space-y-6">
           {/* Lembrete automático de sessão por e-mail (24h antes) */}
           <div className="space-y-3">
@@ -2409,7 +2411,7 @@ export function ConfiguracoesPage() {
         onToggle={() => toggleSection('assinatura')}
       >
         {subscriptionAccess.state === 'owner_or_staff' ? (
-          <Card className="border-slate-200/90 bg-white">
+          <Card data-tour="cfg-perfil" className="border-slate-200/90 bg-white">
             <CardContent className="p-5 text-sm text-slate-600">
               Esta conta possui acesso administrativo isento de cobrança mensal.
             </CardContent>
@@ -2588,7 +2590,7 @@ export function ConfiguracoesPage() {
         <SegurancaContaSection />
 
         {/* Meus dados — Exportação, Backup no seu ritmo e Documentos Legais */}
-        <Card className="border-slate-200/90 bg-white">
+        <Card data-tour="cfg-perfil" className="border-slate-200/90 bg-white">
           <CardHeader className="border-b border-slate-100 pb-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-base">

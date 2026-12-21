@@ -38,6 +38,15 @@ CREATE POLICY psicologo_onboarding_own_insert
     )
   );
 
+-- Colunas espelho em public.psicologos para leitura instantânea via AuthContext e resiliência no cache do Data API
+ALTER TABLE public.psicologos
+  ADD COLUMN IF NOT EXISTS tutorial_status text NOT NULL DEFAULT 'pendente',
+  ADD COLUMN IF NOT EXISTS tutorial_passo_atual integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS tutorial_concluido_em timestamptz,
+  ADD COLUMN IF NOT EXISTS aviso_completo_visto_em timestamptz;
+
+NOTIFY pgrst, 'reload schema';
+
 DROP POLICY IF EXISTS psicologo_onboarding_own_update ON public.psicologo_onboarding;
 CREATE POLICY psicologo_onboarding_own_update
   ON public.psicologo_onboarding
@@ -56,3 +65,12 @@ CREATE POLICY psicologo_onboarding_own_update
         AND p.auth_user_id = auth.user_id()
     )
   );
+
+-- Colunas espelho em public.psicologos para leitura instantânea via AuthContext e resiliência no cache do Data API
+ALTER TABLE public.psicologos
+  ADD COLUMN IF NOT EXISTS tutorial_status text NOT NULL DEFAULT 'pendente',
+  ADD COLUMN IF NOT EXISTS tutorial_passo_atual integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS tutorial_concluido_em timestamptz,
+  ADD COLUMN IF NOT EXISTS aviso_completo_visto_em timestamptz;
+
+NOTIFY pgrst, 'reload schema';

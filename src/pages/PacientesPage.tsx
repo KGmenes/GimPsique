@@ -184,7 +184,7 @@ export function PacientesPage() {
               />
             </div>
 
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center shrink-0">
+            <div data-tour="pacientes-acoes" className="flex flex-col gap-2 sm:flex-row sm:items-center shrink-0">
               <Button
                 type="button"
                 variant="outline"

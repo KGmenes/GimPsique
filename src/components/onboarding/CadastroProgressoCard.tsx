@@ -15,6 +15,7 @@ import {
   saveOnboardingState,
   triggerReopenTutorial,
   TUTORIAL_PASSOS,
+  TUTORIAL_STATE_CHANGED_EVENT,
   type PsicologoOnboardingRow,
 } from '@/lib/onboarding'
 import { cn } from '@/lib/utils'
@@ -41,15 +42,23 @@ export function CadastroProgressoCard({
   useEffect(() => {
     if (!psicologo?.id) return
     let cancelled = false
-    void fetchOnboardingState(psicologo.id).then((row) => {
+    void fetchOnboardingState(psicologo.id, psicologo).then((row) => {
       if (cancelled) return
       setOnboarding(row)
       setLoaded(true)
     })
+    const onChanged = (e: Event) => {
+      const next = (e as CustomEvent<PsicologoOnboardingRow>).detail
+      if (next && next.psicologo_id === psicologo.id) {
+        setOnboarding(next)
+      }
+    }
+    window.addEventListener(TUTORIAL_STATE_CHANGED_EVENT, onChanged)
     return () => {
       cancelled = true
+      window.removeEventListener(TUTORIAL_STATE_CHANGED_EVENT, onChanged)
     }
-  }, [psicologo?.id])
+  }, [psicologo])
 
   if (!psicologo?.id || !loaded) return null
 

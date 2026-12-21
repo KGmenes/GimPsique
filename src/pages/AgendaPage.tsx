@@ -561,6 +561,7 @@ export function AgendaPage() {
             </div>
 
             <Button
+              data-tour="agenda-nova-sessao"
               onClick={() => {
                 setEditingSessao(null)
                 setDefaultModalDate(undefined)

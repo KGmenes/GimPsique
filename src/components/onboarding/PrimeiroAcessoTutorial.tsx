@@ -1,17 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  Compass,
-  ExternalLink,
-  X,
+  MousePointerClick,
+  RotateCcw,
 } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { Button } from '@/components/ui/button'
+import { useAuth } from '@/contexts/AuthContext'
 import {
   fetchOnboardingState,
+  readLocalOnboardingCache,
   saveOnboardingState,
   TUTORIAL_PASSOS,
   TUTORIAL_REOPEN_EVENT,
@@ -22,30 +23,56 @@ interface PrimeiroAcessoTutorialProps {
   psicologo: Psicologo | null | undefined
 }
 
+interface SpotlightRect {
+  top: number
+  left: number
+  width: number
+  height: number
+}
+
+const SPOTLIGHT_PAD = 8
+
 export function PrimeiroAcessoTutorial({ psicologo }: PrimeiroAcessoTutorialProps) {
   const navigate = useNavigate()
   const location = useLocation()
+  const { refreshProfile } = useAuth()
+
   const [open, setOpen] = useState(false)
   const [stepIndex, setStepIndex] = useState(0)
-  const [loadedForId, setLoadedForId] = useState<string | null>(null)
+  const [targetRect, setTargetRect] = useState<SpotlightRect | null>(null)
+  const [cardHeight, setCardHeight] = useState(320)
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    h: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }))
+
+  const initializedForRef = useRef<string | null>(null)
+  const cardRef = useRef<HTMLDivElement | null>(null)
 
   const isInsideGame =
     location.pathname.startsWith('/cantinho-ludico/') && location.pathname !== '/cantinho-ludico'
 
+  // Carrega o estado salvo uma única vez por psicólogo logado
   useEffect(() => {
     if (!psicologo?.id) {
       setOpen(false)
-      setLoadedForId(null)
+      initializedForRef.current = null
       return
     }
-    if (loadedForId === psicologo.id) return
-    let cancelled = false
+    if (initializedForRef.current === psicologo.id) return
+    initializedForRef.current = psicologo.id
 
-    void fetchOnboardingState(psicologo.id).then((row) => {
+    let cancelled = false
+    const cached = readLocalOnboardingCache(psicologo.id)
+    if (cached && (cached.tutorial_status === 'pulado' || cached.tutorial_status === 'concluido')) {
+      setStepIndex(cached.tutorial_passo_atual)
+      setOpen(false)
+    }
+
+    void fetchOnboardingState(psicologo.id, psicologo).then((row) => {
       if (cancelled) return
-      setLoadedForId(psicologo.id)
-      if (!row) {
-        // Primeiro login desta conta: abre automaticamente no passo 1
+      if (!row || row.tutorial_status === 'pendente') {
+        // Primeiro login de quem nunca viu o tutorial
         setStepIndex(0)
         setOpen(true)
         void saveOnboardingState(psicologo.id, {
@@ -56,7 +83,8 @@ export function PrimeiroAcessoTutorial({ psicologo }: PrimeiroAcessoTutorialProp
       }
       const clamped = Math.max(0, Math.min(TUTORIAL_PASSOS.length - 1, row.tutorial_passo_atual ?? 0))
       setStepIndex(clamped)
-      if (row.tutorial_status === 'pendente' || row.tutorial_status === 'em_andamento') {
+      // Só abre sozinho se ainda estava em andamento (nunca se foi pulado ou concluído!)
+      if (row.tutorial_status === 'em_andamento') {
         setOpen(true)
       } else {
         setOpen(false)
@@ -66,30 +94,116 @@ export function PrimeiroAcessoTutorial({ psicologo }: PrimeiroAcessoTutorialProp
     return () => {
       cancelled = true
     }
-  }, [psicologo?.id, loadedForId])
+  }, [psicologo])
 
-  // Permite reabrir pelo botão "Ver o tutorial de novo" nas Configurações ou pelo Dashboard
+  // Reabrir pelo botão "Ver o tutorial de novo" (Configurações) ou "Continuar tutorial" (Dashboard)
   useEffect(() => {
     function onReopen(event: Event) {
+      if (!psicologo?.id) return
       const custom = event as CustomEvent<{ fromStart?: boolean }>
-      const fromStart = custom.detail?.fromStart !== false
-      const nextIdx = fromStart ? 0 : stepIndex
-      setStepIndex(nextIdx)
+      const fromStart = custom.detail?.fromStart === true
+      const cached = readLocalOnboardingCache(psicologo.id)
+      const savedStep = cached?.tutorial_passo_atual ?? psicologo.tutorial_passo_atual ?? stepIndex
+      const resumeStep =
+        fromStart || savedStep >= TUTORIAL_PASSOS.length - 1
+          ? 0
+          : Math.max(0, Math.min(TUTORIAL_PASSOS.length - 1, savedStep))
+
+      setStepIndex(resumeStep)
       setOpen(true)
-      if (psicologo?.id) {
-        void saveOnboardingState(psicologo.id, {
-          tutorial_status: 'em_andamento',
-          tutorial_passo_atual: nextIdx,
-        })
-      }
+      void saveOnboardingState(psicologo.id, {
+        tutorial_status: 'em_andamento',
+        tutorial_passo_atual: resumeStep,
+      })
     }
     window.addEventListener(TUTORIAL_REOPEN_EVENT, onReopen)
     return () => window.removeEventListener(TUTORIAL_REOPEN_EVENT, onReopen)
-  }, [psicologo?.id, stepIndex])
+  }, [psicologo, stepIndex])
+
+  const passo = TUTORIAL_PASSOS[stepIndex] ?? TUTORIAL_PASSOS[0]
+
+  // Navega automaticamente até a tela certa do passo atual
+  useEffect(() => {
+    if (!open || isInsideGame) return
+    const currentFull = `${location.pathname}${location.search}`
+    if (currentFull !== passo.rota) {
+      navigate(passo.rota)
+    }
+  }, [open, isInsideGame, passo.rota, location.pathname, location.search, navigate])
+
+  // Encontra o elemento alvo real na tela, rola até ele e acompanha sua posição
+  const updateTargetRect = useCallback(
+    (shouldScroll = false) => {
+      if (!open || isInsideGame) {
+        setTargetRect(null)
+        return false
+      }
+      const el = document.querySelector<HTMLElement>(`[data-tour="${passo.targetAttr}"]`)
+      if (!el) {
+        setTargetRect(null)
+        return false
+      }
+      if (shouldScroll) {
+        const r0 = el.getBoundingClientRect()
+        const outOfView = r0.top < 72 || r0.bottom > window.innerHeight - 140
+        if (outOfView) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' })
+        }
+      }
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 && r.height === 0) {
+        setTargetRect(null)
+        return false
+      }
+      const top = Math.max(4, r.top - SPOTLIGHT_PAD)
+      const left = Math.max(4, r.left - SPOTLIGHT_PAD)
+      const right = Math.min(window.innerWidth - 4, r.right + SPOTLIGHT_PAD)
+      const bottom = Math.min(window.innerHeight - 4, r.bottom + SPOTLIGHT_PAD)
+      setTargetRect({
+        top,
+        left,
+        width: Math.max(24, right - left),
+        height: Math.max(24, bottom - top),
+      })
+      return true
+    },
+    [open, isInsideGame, passo.targetAttr],
+  )
+
+  useEffect(() => {
+    if (!open || isInsideGame) {
+      setTargetRect(null)
+      return
+    }
+    let scrolledOnce = false
+    let attempts = 0
+    const poll = window.setInterval(() => {
+      attempts += 1
+      const found = updateTargetRect(!scrolledOnce)
+      if (found) scrolledOnce = true
+      if (attempts >= 20) window.clearInterval(poll)
+    }, 120)
+
+    const onScrollOrResize = () => {
+      setViewport({ w: window.innerWidth, h: window.innerHeight })
+      updateTargetRect(false)
+    }
+    window.addEventListener('scroll', onScrollOrResize, true)
+    window.addEventListener('resize', onScrollOrResize)
+    return () => {
+      window.clearInterval(poll)
+      window.removeEventListener('scroll', onScrollOrResize, true)
+      window.removeEventListener('resize', onScrollOrResize)
+    }
+  }, [open, isInsideGame, stepIndex, location.pathname, location.search, updateTargetRect])
+
+  useLayoutEffect(() => {
+    if (!open || !cardRef.current) return
+    setCardHeight(cardRef.current.offsetHeight || 300)
+  }, [open, stepIndex, targetRect, viewport.w])
 
   if (!open || !psicologo?.id || isInsideGame) return null
 
-  const passo = TUTORIAL_PASSOS[stepIndex] ?? TUTORIAL_PASSOS[0]
   const isFirst = stepIndex === 0
   const isLast = stepIndex === TUTORIAL_PASSOS.length - 1
   const progressPct = Math.round(((stepIndex + 1) / TUTORIAL_PASSOS.length) * 100)
@@ -105,127 +219,217 @@ export function PrimeiroAcessoTutorial({ psicologo }: PrimeiroAcessoTutorialProp
     }
   }
 
-  function handleSkip() {
+  async function handleSkip() {
     setOpen(false)
-    if (psicologo?.id) {
-      void saveOnboardingState(psicologo.id, {
-        tutorial_status: 'pulado',
-        tutorial_passo_atual: stepIndex,
-      })
+    if (!psicologo?.id) return
+    await saveOnboardingState(psicologo.id, {
+      tutorial_status: 'pulado',
+      tutorial_passo_atual: stepIndex,
+    })
+    await refreshProfile()
+  }
+
+  async function handleFinish() {
+    setOpen(false)
+    if (!psicologo?.id) return
+    await saveOnboardingState(psicologo.id, {
+      tutorial_status: 'concluido',
+      tutorial_passo_atual: TUTORIAL_PASSOS.length - 1,
+      tutorial_concluido_em: new Date().toISOString(),
+    })
+    await refreshProfile()
+  }
+
+  function handleAdvanceFromSpotlight() {
+    if (isLast) {
+      void handleFinish()
+    } else {
+      goToStep(stepIndex + 1)
     }
   }
 
-  function handleFinish() {
-    setOpen(false)
-    if (psicologo?.id) {
-      void saveOnboardingState(psicologo.id, {
-        tutorial_status: 'concluido',
-        tutorial_passo_atual: TUTORIAL_PASSOS.length - 1,
-        tutorial_concluido_em: new Date().toISOString(),
-      })
+  // Posiciona o card colado ao destaque, sem jamais cobrir o elemento destacado (desktop e celular)
+  const isMobile = viewport.w < 640
+  const cardWidth = isMobile ? Math.min(viewport.w - 24, 400) : 390
+  let cardTop = Math.max(16, (viewport.h - cardHeight) / 2)
+  let cardLeft = Math.max(12, (viewport.w - cardWidth) / 2)
+
+  if (targetRect) {
+    const gap = 14
+    const spaceBelow = viewport.h - (targetRect.top + targetRect.height) - gap
+    const spaceAbove = targetRect.top - gap
+
+    if (spaceBelow >= Math.min(cardHeight, 220)) {
+      cardTop = Math.min(
+        viewport.h - cardHeight - 12,
+        targetRect.top + targetRect.height + gap,
+      )
+    } else if (spaceAbove >= Math.min(cardHeight, 220)) {
+      cardTop = Math.max(12, targetRect.top - cardHeight - gap)
+    } else {
+      // Elemento muito alto: encaixa no rodapé ou topo com margem segura
+      cardTop = targetRect.top > viewport.h / 2 ? 12 : Math.max(12, viewport.h - cardHeight - 12)
     }
+
+    const centeredLeft = targetRect.left + targetRect.width / 2 - cardWidth / 2
+    cardLeft = Math.max(12, Math.min(viewport.w - cardWidth - 12, centeredLeft))
   }
 
-  function handleOpenTargetScreen() {
-    navigate(passo.rota)
+  const blockClick = (e: React.MouseEvent | React.TouchEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
   }
 
   return (
-    <aside
-      aria-label="Tutorial rápido do GimPsique"
-      className="fixed bottom-20 left-3 right-3 z-40 sm:bottom-5 sm:left-6 sm:right-auto sm:w-[420px] max-h-[72vh] overflow-y-auto rounded-2xl border border-blue-200 bg-white shadow-2xl shadow-slate-900/15"
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Tutorial guiado do GimPsique — Passo ${stepIndex + 1} de ${TUTORIAL_PASSOS.length}`}
+      className="fixed inset-0 z-[70] pointer-events-none"
     >
-      {/* Topo com logo completa e fechar/pular */}
-      <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/90 px-4 py-3">
-        <GimPsiqueLogo size="sm" />
-        <div className="flex items-center gap-2">
-          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/80">
+      {/* Máscara escura em 4 painéis ao redor do destaque (bloqueia cliques no resto da tela sem travar rolagem) */}
+      {targetRect ? (
+        <>
+          <div
+            onClick={blockClick}
+            className="fixed left-0 right-0 top-0 bg-slate-950/65 backdrop-blur-[1px] pointer-events-auto"
+            style={{ height: `${targetRect.top}px` }}
+          />
+          <div
+            onClick={blockClick}
+            className="fixed left-0 right-0 bottom-0 bg-slate-950/65 backdrop-blur-[1px] pointer-events-auto"
+            style={{ top: `${targetRect.top + targetRect.height}px` }}
+          />
+          <div
+            onClick={blockClick}
+            className="fixed left-0 bg-slate-950/65 backdrop-blur-[1px] pointer-events-auto"
+            style={{
+              top: `${targetRect.top}px`,
+              height: `${targetRect.height}px`,
+              width: `${targetRect.left}px`,
+            }}
+          />
+          <div
+            onClick={blockClick}
+            className="fixed right-0 bg-slate-950/65 backdrop-blur-[1px] pointer-events-auto"
+            style={{
+              top: `${targetRect.top}px`,
+              height: `${targetRect.height}px`,
+              left: `${targetRect.left + targetRect.width}px`,
+            }}
+          />
+
+          {/* Destaque luminoso pulsando sobre o lugar ensinado: tocar nele avança para o próximo passo */}
+          <button
+            type="button"
+            onClick={handleAdvanceFromSpotlight}
+            aria-label={
+              isLast
+                ? 'Toque no destaque para concluir o tutorial'
+                : 'Toque no destaque para avançar para o próximo passo'
+            }
+            className="fixed z-[71] rounded-2xl border-2 border-blue-400 bg-blue-400/10 pointer-events-auto cursor-pointer focus:outline-none"
+            style={{
+              top: `${targetRect.top}px`,
+              left: `${targetRect.left}px`,
+              width: `${targetRect.width}px`,
+              height: `${targetRect.height}px`,
+              boxShadow: '0 0 0 4px rgba(59,130,246,0.45), 0 0 28px rgba(59,130,246,0.65)',
+            }}
+          >
+            <span className="pointer-events-none absolute -inset-1 rounded-2xl border-2 border-blue-300/80 animate-ping opacity-40" />
+            <span className="pointer-events-none absolute -top-3 right-2 inline-flex items-center gap-1 rounded-full bg-blue-700 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-md">
+              <MousePointerClick className="h-3 w-3" />
+              {isLast ? 'Toque para concluir' : 'Toque para avançar'}
+            </span>
+          </button>
+        </>
+      ) : (
+        <div
+          onClick={blockClick}
+          className="fixed inset-0 bg-slate-950/65 backdrop-blur-[1px] pointer-events-auto"
+        />
+      )}
+
+      {/* Cartão explicativo colado ao elemento destacado */}
+      <div
+        ref={cardRef}
+        className="fixed z-[72] pointer-events-auto rounded-2xl border border-blue-200 bg-white shadow-2xl shadow-slate-950/30 overflow-hidden max-h-[65vh] overflow-y-auto"
+        style={{
+          top: `${cardTop}px`,
+          left: `${cardLeft}px`,
+          width: `${cardWidth}px`,
+        }}
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/90 px-4 py-2.5">
+          <GimPsiqueLogo size="sm" />
+          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200/80 shrink-0">
             Passo {stepIndex + 1} de {TUTORIAL_PASSOS.length}
           </span>
-          <button
-            type="button"
-            onClick={handleSkip}
-            aria-label="Pular tutorial por agora"
-            title="Pular e voltar depois"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Barra de progresso simples */}
-      <div className="h-1.5 w-full bg-slate-100">
-        <div
-          className="h-full bg-blue-700 transition-all duration-300"
-          style={{ width: `${progressPct}%` }}
-        />
-      </div>
-
-      {/* Conteúdo do passo atual */}
-      <div className="p-4 sm:p-5 space-y-3">
-        <h2 className="text-base font-bold text-slate-900 leading-snug">{passo.titulo}</h2>
-
-        <div className="flex items-start gap-2 rounded-xl border border-blue-100 bg-blue-50/70 px-3 py-2 text-xs text-blue-900">
-          <Compass className="h-4 w-4 shrink-0 text-blue-700 mt-0.5" />
-          <span>
-            <strong>Onde clicar:</strong> {passo.ondeClicar}
-          </span>
         </div>
 
-        <p className="text-sm text-slate-700 leading-relaxed">{passo.descricao}</p>
-
-        <p className="text-xs text-slate-500 leading-relaxed">{passo.dica}</p>
-
-        <div className="pt-1">
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={handleOpenTargetScreen}
-            className="w-full justify-center"
-          >
-            Ir para esta tela agora
-            <ExternalLink className="h-3.5 w-3.5" />
-          </Button>
+        <div className="h-1.5 w-full bg-slate-100">
+          <div
+            className="h-full bg-blue-700 transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
         </div>
 
-        {/* Navegação */}
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-          <button
-            type="button"
-            onClick={handleSkip}
-            className="text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
-          >
-            Pular por agora
-          </button>
+        <div className="p-4 space-y-2.5">
+          <h2 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
+            {passo.titulo}
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{passo.descricao}</p>
+          <p className="text-[11px] text-slate-500 leading-relaxed">{passo.dica}</p>
 
-          <div className="flex items-center gap-2">
-            {!isFirst && (
-              <Button
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+            <div className="flex items-center gap-2.5">
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => goToStep(stepIndex - 1)}
+                onClick={() => void handleSkip()}
+                className="text-xs font-semibold text-slate-500 hover:text-rose-700 cursor-pointer"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Voltar
-              </Button>
-            )}
-            {isLast ? (
-              <Button type="button" size="sm" onClick={handleFinish}>
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Concluir
-              </Button>
-            ) : (
-              <Button type="button" size="sm" onClick={() => goToStep(stepIndex + 1)}>
-                Próximo
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Button>
-            )}
+                Pular tutorial
+              </button>
+              {!isFirst && (
+                <button
+                  type="button"
+                  onClick={() => goToStep(0)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Do passo 1
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {!isFirst && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => goToStep(stepIndex - 1)}
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Voltar
+                </Button>
+              )}
+              {isLast ? (
+                <Button type="button" size="sm" onClick={() => void handleFinish()}>
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Concluir
+                </Button>
+              ) : (
+                <Button type="button" size="sm" onClick={() => goToStep(stepIndex + 1)}>
+                  Próximo
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       </div>
-    </aside>
+    </div>
   )
 }

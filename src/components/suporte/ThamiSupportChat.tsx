@@ -740,6 +740,7 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
 
         {/* Botão flutuante compacto no canto inferior direito */}
         <div
+          data-tour="thami-launcher"
           className={cn(
             'flex items-center gap-1.5 sm:gap-2 rounded-full border p-1 pr-3 sm:p-1.5 sm:pr-4 shadow-md transition-all duration-200',
             isOpen

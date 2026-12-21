@@ -17,83 +17,127 @@ export interface TutorialPasso {
   titulo: string
   ondeClicar: string
   rota: string
+  targetAttr: string
   descricao: string
   dica: string
 }
 
 export const TUTORIAL_REOPEN_EVENT = 'gimpsique:reabrir-tutorial'
+export const TUTORIAL_STATE_CHANGED_EVENT = 'gimpsique:onboarding-alterado'
+
+function getLocalStorageKey(psicologoId: string): string {
+  return `gimpsique:onboarding:${psicologoId}`
+}
+
+export function readLocalOnboardingCache(psicologoId: string): PsicologoOnboardingRow | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(getLocalStorageKey(psicologoId))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<PsicologoOnboardingRow>
+    if (!parsed || typeof parsed.tutorial_status !== 'string') return null
+    return {
+      psicologo_id: psicologoId,
+      tutorial_status: parsed.tutorial_status as TutorialStatus,
+      tutorial_passo_atual: Number.isFinite(parsed.tutorial_passo_atual)
+        ? Number(parsed.tutorial_passo_atual)
+        : 0,
+      tutorial_concluido_em: parsed.tutorial_concluido_em ?? null,
+      aviso_completo_visto_em: parsed.aviso_completo_visto_em ?? null,
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeLocalOnboardingCache(row: PsicologoOnboardingRow) {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(getLocalStorageKey(row.psicologo_id), JSON.stringify(row))
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export const TUTORIAL_PASSOS: TutorialPasso[] = [
   {
     id: 'cadastro',
     titulo: '1. Complete seu cadastro',
-    ondeClicar: 'Menu Configurações → seção Perfil',
+    ondeClicar: 'Dados do Profissional (Configurações → Perfil)',
     rota: '/configuracoes?secao=perfil',
+    targetAttr: 'cfg-perfil',
     descricao:
-      'Preencha seu nome, CRP, telefone e, se quiser, sua foto ou logo do consultório. Esses dados aparecem nos recibos, declarações e páginas enviadas aos pacientes.',
+      'Aqui você preenche seu nome, CRP, telefone e, se quiser, sua foto ou logo do consultório. Esses dados aparecem nos recibos, declarações e páginas enviadas aos pacientes.',
     dica: 'Você pode personalizar as cores do sistema e o nome da clínica nessa mesma aba.',
   },
   {
     id: 'consultorio',
     titulo: '2. Consultório e modalidade',
-    ondeClicar: 'Configurações → seção Consultório / Endereços',
+    ondeClicar: 'Endereços do Consultório (Configurações → Consultório)',
     rota: '/configuracoes?secao=consultorio',
+    targetAttr: 'cfg-consultorio',
     descricao:
-      'Escolha se atende presencial, online ou os dois. Se atender presencialmente, cadastre um ou mais endereços para selecionar rapidamente ao agendar.',
+      'Aqui você define se atende presencial, online ou os dois, e cadastra um ou mais endereços para escolher rapidamente ao agendar.',
     dica: 'Quem atende 100% online não precisa cadastrar endereço físico.',
   },
   {
     id: 'horarios-link',
     titulo: '3. Horários e agendamento online',
-    ondeClicar: 'Configurações → seção Agenda',
+    ondeClicar: 'Página pública de agendamento online (Configurações → Agenda)',
     rota: '/configuracoes?secao=agenda',
+    targetAttr: 'cfg-agenda-online',
     descricao:
-      'Defina os dias e horários em que você atende e, se quiser, ative seu link público de agendamento para compartilhar no Instagram ou WhatsApp.',
+      'Aqui você liga seu link público de agendamento para compartilhar no Instagram ou WhatsApp, usando os dias e horários que você atende.',
     dica: 'O link público nunca mostra nomes ou dados de outros pacientes — apenas horários livres.',
   },
   {
     id: 'primeiro-paciente',
     titulo: '4. Seu primeiro paciente',
-    ondeClicar: 'Menu Pacientes → Novo Paciente ou Importar pacientes',
+    ondeClicar: 'Botões Importar pacientes e Novo Paciente',
     rota: '/pacientes',
+    targetAttr: 'pacientes-acoes',
     descricao:
-      'Cadastre seu primeiro paciente ou traga sua lista de uma vez importando planilha (.csv, .xlsx ou .xls) com conferência antes de salvar.',
+      'Por estes botões você cadastra seu primeiro paciente ou traz sua lista inteira de uma planilha (.csv, .xlsx ou .xls) com conferência antes de salvar.',
     dica: 'O prontuário oficial (CFP) fica separado das suas anotações privadas.',
   },
   {
     id: 'primeira-sessao',
     titulo: '5. Primeira sessão e confirmação de presença',
-    ondeClicar: 'Menu Agenda → Agendar Sessão',
+    ondeClicar: 'Botão Agendar Sessão na Agenda',
     rota: '/agenda',
+    targetAttr: 'agenda-nova-sessao',
     descricao:
-      'Ao agendar sessão futura, você preenche só o básico (indicadores emocionais entram no dia da consulta). O lembrete automático sai por e-mail 24h antes com confirmação em 1 clique; no WhatsApp, o botão abre a mensagem pronta pra você conferir e enviar.',
+      'Aqui você agenda sua consulta preenchendo só o básico (indicadores emocionais entram no dia da sessão). O lembrete automático sai por e-mail 24h antes com confirmação em 1 clique; no WhatsApp, o botão abre a mensagem pronta pra você conferir e enviar.',
     dica: 'O GimPsique não envia WhatsApp sozinho — você sempre confere e aperta enviar.',
   },
   {
     id: 'financeiro',
     titulo: '6. Financeiro, valor e cobrança gentil',
-    ondeClicar: 'Menu Financeiro (e Configurações → Financeiro / Pix)',
+    ondeClicar: 'Painel Financeiro',
     rota: '/financeiro',
+    targetAttr: 'financeiro-resumo',
     descricao:
-      'Defina o valor padrão da sessão e sua Chave Pix. O sistema separa o que entrou, o que falta receber e a previsão futura, prepara a cobrança gentil pronta e gera o CSV do Receita Saúde.',
+      'Aqui você acompanha o que entrou, o que falta receber e a previsão futura, usa a cobrança gentil pronta com sua Chave Pix e gera o arquivo do Receita Saúde.',
     dica: 'Falta não cobrada e sessão cancelada não inflam seu "A receber".',
   },
   {
     id: 'cantinho-ludico',
     titulo: '7. Cantinho Lúdico',
-    ondeClicar: 'Menu Cantinho Lúdico',
+    ondeClicar: 'Os 3 jogos calmos do Cantinho Lúdico',
     rota: '/cantinho-ludico',
+    targetAttr: 'cantinho-jogos',
     descricao:
-      'Três jogos calmos para criança e adolescente (incluindo foco em TEA). Você pode usar durante a sessão ou copiar o link para mandar pra casa.',
+      'Três jogos calmos para criança e adolescente (incluindo foco em TEA). Dá para jogar durante a sessão ou copiar o link para mandar pra casa.',
     dica: 'O link pra casa abre sem login, sem pedir dado da criança e sem mostrar dado clínico.',
   },
   {
     id: 'thami-mundo',
     titulo: '8. Thami e Mundo da Psicologia',
-    ondeClicar: 'Botão da Thami (canto inferior direito) + Menu Mundo da Psicologia',
+    ondeClicar: 'Botão da Thami (em destaque) + Mundo da Psicologia ao fundo',
     rota: '/mundo-da-psicologia',
+    targetAttr: 'thami-launcher',
     descricao:
-      'Sempre que tiver dúvida de como usar o sistema, toque na Thami — ela ensina passo a passo e faz resumos da sua agenda. Logo abaixo do Cantinho Lúdico fica o Mundo da Psicologia, com notícias oficiais da área.',
+      'Esta é a tela do Mundo da Psicologia (notícias oficiais da área). E neste botão destacado fica a Thami — toque nela quando tiver dúvida de como usar o sistema ou quiser um resumo da agenda.',
     dica: 'Quando quiser rever este guia, clique em "Ver o tutorial de novo" nas Configurações.',
   },
 ]
@@ -206,10 +250,47 @@ export function avaliarProgressoCadastro(params: {
   }
 }
 
+export function extractOnboardingFromProfile(
+  psicologo: Psicologo | null | undefined,
+): PsicologoOnboardingRow | null {
+  if (!psicologo?.id || !psicologo.tutorial_status) return null
+  return {
+    psicologo_id: psicologo.id,
+    tutorial_status: psicologo.tutorial_status,
+    tutorial_passo_atual: Math.max(
+      0,
+      Math.min(TUTORIAL_PASSOS.length - 1, Number(psicologo.tutorial_passo_atual ?? 0)),
+    ),
+    tutorial_concluido_em: psicologo.tutorial_concluido_em ?? null,
+    aviso_completo_visto_em: psicologo.aviso_completo_visto_em ?? null,
+  }
+}
+
 export async function fetchOnboardingState(
   psicologoId: string,
+  profileFallback?: Psicologo | null,
 ): Promise<PsicologoOnboardingRow | null> {
-  const { data, error } = await neon
+  // 1. Consulta direta em psicologos (tabela principal sempre no cache do Data API)
+  const { data: psiRow, error: psiErr } = await neon
+    .from('psicologos')
+    .select('id, tutorial_status, tutorial_passo_atual, tutorial_concluido_em, aviso_completo_visto_em')
+    .eq('id', psicologoId)
+    .maybeSingle()
+
+  if (!psiErr && psiRow && typeof psiRow.tutorial_status === 'string') {
+    const resolved: PsicologoOnboardingRow = {
+      psicologo_id: psicologoId,
+      tutorial_status: psiRow.tutorial_status as TutorialStatus,
+      tutorial_passo_atual: Number(psiRow.tutorial_passo_atual ?? 0),
+      tutorial_concluido_em: (psiRow.tutorial_concluido_em as string | null) ?? null,
+      aviso_completo_visto_em: (psiRow.aviso_completo_visto_em as string | null) ?? null,
+    }
+    writeLocalOnboardingCache(resolved)
+    return resolved
+  }
+
+  // 2. Fallback para tabela dedicada psicologo_onboarding
+  const { data: dedicated, error: dedErr } = await neon
     .from('psicologo_onboarding')
     .select(
       'psicologo_id, tutorial_status, tutorial_passo_atual, tutorial_concluido_em, aviso_completo_visto_em, updated_at',
@@ -217,8 +298,14 @@ export async function fetchOnboardingState(
     .eq('psicologo_id', psicologoId)
     .maybeSingle()
 
-  if (error || !data) return null
-  return data as PsicologoOnboardingRow
+  if (!dedErr && dedicated) {
+    const resolved = dedicated as PsicologoOnboardingRow
+    writeLocalOnboardingCache(resolved)
+    return resolved
+  }
+
+  // 3. Fallback para perfil em memória ou cache local da própria conta
+  return extractOnboardingFromProfile(profileFallback) ?? readLocalOnboardingCache(psicologoId)
 }
 
 export async function saveOnboardingState(
@@ -229,29 +316,55 @@ export async function saveOnboardingState(
     tutorial_concluido_em: string | null
     aviso_completo_visto_em: string | null
   }>,
-): Promise<void> {
-  const existing = await fetchOnboardingState(psicologoId)
-  const payload = {
+): Promise<PsicologoOnboardingRow> {
+  const prev = readLocalOnboardingCache(psicologoId)
+  const next: PsicologoOnboardingRow = {
     psicologo_id: psicologoId,
-    tutorial_status: patch.tutorial_status ?? existing?.tutorial_status ?? 'em_andamento',
-    tutorial_passo_atual: patch.tutorial_passo_atual ?? existing?.tutorial_passo_atual ?? 0,
+    tutorial_status: patch.tutorial_status ?? prev?.tutorial_status ?? 'em_andamento',
+    tutorial_passo_atual: Math.max(
+      0,
+      Math.min(
+        TUTORIAL_PASSOS.length - 1,
+        patch.tutorial_passo_atual ?? prev?.tutorial_passo_atual ?? 0,
+      ),
+    ),
     tutorial_concluido_em:
       patch.tutorial_concluido_em !== undefined
         ? patch.tutorial_concluido_em
-        : existing?.tutorial_concluido_em ?? null,
+        : prev?.tutorial_concluido_em ?? null,
     aviso_completo_visto_em:
       patch.aviso_completo_visto_em !== undefined
         ? patch.aviso_completo_visto_em
-        : existing?.aviso_completo_visto_em ?? null,
+        : prev?.aviso_completo_visto_em ?? null,
     updated_at: new Date().toISOString(),
   }
 
-  await neon
-    .from('psicologo_onboarding')
-    .upsert(payload, { onConflict: 'psicologo_id' })
+  // Grava imediatamente no cache local da conta para nunca reabrir ao trocar de tela
+  writeLocalOnboardingCache(next)
+
+  const dbFields = {
+    tutorial_status: next.tutorial_status,
+    tutorial_passo_atual: next.tutorial_passo_atual,
+    tutorial_concluido_em: next.tutorial_concluido_em,
+    aviso_completo_visto_em: next.aviso_completo_visto_em,
+  }
+
+  // Persiste no banco nas duas estruturas (psicologos + psicologo_onboarding) em paralelo
+  await Promise.all([
+    neon.from('psicologos').update(dbFields).eq('id', psicologoId),
+    neon
+      .from('psicologo_onboarding')
+      .upsert({ psicologo_id: psicologoId, ...dbFields, updated_at: next.updated_at }, { onConflict: 'psicologo_id' }),
+  ])
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(TUTORIAL_STATE_CHANGED_EVENT, { detail: next }))
+  }
+
+  return next
 }
 
-export function triggerReopenTutorial(fromStart = true) {
+export function triggerReopenTutorial(fromStart = false) {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent(TUTORIAL_REOPEN_EVENT, { detail: { fromStart } }))
 }

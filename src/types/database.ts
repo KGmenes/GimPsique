@@ -157,6 +157,10 @@ export interface Psicologo {
   email_confirmado_em?: string | null
   email_confirmacao_envio_status?: 'enviado' | 'nao_configurado' | 'falha_envio' | 'confirmado_manual' | null
   ultima_versao_novidades_vista?: string | null
+  tutorial_status?: 'pendente' | 'em_andamento' | 'pulado' | 'concluido' | null
+  tutorial_passo_atual?: number | null
+  tutorial_concluido_em?: string | null
+  aviso_completo_visto_em?: string | null
   created_at: string
   updated_at: string
 }
