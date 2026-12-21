@@ -586,7 +586,7 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
       'Sigilo absoluto: cada psicólogo vê apenas os próprios pacientes, prontuários e financeiro (RLS preservado nas tabelas clínicas). A conta principal vê apenas números agregados e agendas liberadas; nunca vê prontuário alheio.',
       'Agenda compartilhada só se quiser: exige liberação da clínica e escolha individual de cada psicólogo (não compartilhar, só horários ocupados e livres, ou agenda completa sem prontuário).',
       'Secretária / Recepção (1 acesso grátis por clínica, não entra na mensalidade): acessa tela própria de Recepção para marcar, remarcar e confirmar presença, consultar nome e telefone de pacientes e acompanhar pagamentos/cobranças prontas no WhatsApp — nunca acessa prontuários, indicadores emocionais, preços, descontos ou assinatura.',
-      'Cobrança: padrão centralizada (conta principal paga todos os acessos numa cobrança só no Asaas; em falha, a conta principal é avisada antes de pausar qualquer acesso), podendo alternar para compartilhada (cada um paga o seu, valendo na próxima cobrança sem cobrar duas vezes). Os 14 dias grátis valem uma vez para a clínica toda.',
+      'Cobrança: padrão centralizada (conta principal paga todos os acessos numa cobrança só no Asaas; em falha, a conta principal é avisada antes de pausar qualquer acesso), podendo alternar para compartilhada (cada um paga o seu, valendo na próxima cobrança sem cobrar duas vezes). Os 14 dias grátis valem para a clínica toda uma única vez quando a conta principal entra — psicólogo convidado depois do teste já entra contando na mensalidade a partir da próxima cobrança, sem teste novo por pessoa.',
       'Descontos por volume ou por acesso (valor fixo por acesso ou %) são concedidos exclusivamente pelo Kevin no Admin, com motivo registrado e vigência opcional; a clínica só enxerga o valor final.',
       'Desligamento ou saída da clínica: vínculo encerra na hora e para de contar na próxima cobrança; o psicólogo mantém 100% dos próprios pacientes, prontuários e financeiro, pode exportar tudo e seguir como conta própria por R$ 49/mês sem a clínica enxergar mais nada.',
       'Todas as liberações, mudanças de regra e desligamentos ficam registradas em clinica_auditoria (quem fez, quando e o quê).',
@@ -599,6 +599,7 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
       'Cobrar pela 1ª secretária da clínica ou permitir que psicólogo/clínica altere o próprio preço ou desconto.',
       'Apagar pacientes ou prontuários de um psicólogo quando ele sai ou é desligado da clínica.',
       'Cobrar duas vezes no mesmo mês ao trocar entre cobrança centralizada e compartilhada.',
+      'Oferecer 7 dias de teste grátis ou novo período de teste por psicólogo convidado depois do teste da clínica.',
     ],
     palavrasChave: [
       'clinica',

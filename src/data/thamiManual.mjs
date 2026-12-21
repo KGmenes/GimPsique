@@ -312,7 +312,7 @@ Versão do manual: ${THAMI_MANUAL_VERSION} | Data: ${THAMI_MANUAL_DATE}
 ### 4.16 Clínica com Vários Psicólogos e Secretária Grátis
 - **O que é:** gestão de clínica com vários psicólogos no menu **Clínica / Equipe**, cada profissional com **login e senha próprios** (nunca senha compartilhada), mais **1 acesso de secretária gratuito por clínica**.
 - **Onde clicar:** menu **Clínica / Equipe** (e aba **Agenda da Equipe** dentro de **Agenda** quando vinculado a uma clínica).
-- **Preço e teste grátis:** **R$ 49,00/mês por psicólogo ativo** (ex.: 5 psicólogos = 5 acessos). Os **14 dias grátis** valem uma vez para a clínica toda quando a conta principal entra; quem entra depois conta na próxima cobrança (sem novo teste de 14 dias por pessoa). Antes de confirmar o convite, a tela mostra exatamente o novo valor mensal. Descontos por volume ou por acesso só podem ser concedidos pelo administrador do GimPsique.
+- **Preço e teste grátis:** **R$ 49,00/mês por psicólogo ativo** (ex.: 5 psicólogos = 5 acessos). Os **14 dias grátis** valem uma única vez para a clínica toda quando a conta principal entra; psicólogo convidado depois do teste já entra contando na mensalidade a partir da próxima cobrança, **sem teste novo por pessoa** (nunca existe teste de 7 dias por convidado). Antes de confirmar o convite, a tela mostra claramente o novo valor mensal total. Descontos por volume ou por acesso só podem ser concedidos pelo administrador do GimPsique.
 - **Cobrança (escolha da conta principal):**
   - **Centralizada (padrão):** a conta principal paga todos os acessos numa cobrança só pelo Asaas (se falhar, avisa a conta principal antes de pausar qualquer acesso).
   - **Compartilhada:** cada psicólogo paga o próprio acesso; se um atrasar, só o acesso dele pausa.

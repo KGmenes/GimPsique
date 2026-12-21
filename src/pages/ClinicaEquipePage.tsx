@@ -173,6 +173,16 @@ export function ClinicaEquipePage() {
       setError('Informe nome e e-mail da pessoa convidada.')
       return
     }
+    if (invitePapel === 'psicologo_afiliado' && estado?.clinica && estado?.resumo_cobranca) {
+      const atual = formatCurrency(estado.resumo_cobranca.valor_mensal_final ?? 49)
+      const proximo = formatCurrency(estado.resumo_cobranca.valor_se_adicionar_um ?? 98)
+      const unitario = formatCurrency(estado.resumo_cobranca.valor_novo_acesso ?? 49)
+      const msg =
+        estado.clinica.modo_cobranca === 'centralizada'
+          ? `Confirmar convite para ${inviteNome.trim()}?\n\nOs 14 dias grátis valem apenas uma vez para a clínica toda (sem teste novo por convidado).\nAo aceitar, a mensalidade da clínica passará de ${atual} para ${proximo}/mês a partir da próxima cobrança.`
+          : `Confirmar convite para ${inviteNome.trim()}?\n\nOs 14 dias grátis valem apenas uma vez para a clínica toda (sem teste novo por convidado).\nNo modo compartilhado, este acesso pagará ${unitario}/mês diretamente.`
+      if (!window.confirm(msg)) return
+    }
     setInviting(true)
     try {
       const res = await convidarMembroClinica({
@@ -392,8 +402,10 @@ export function ClinicaEquipePage() {
                 nunca entra na mensalidade.
               </p>
               <p>
-                <strong>4. R$ 49/mês por psicólogo ativo:</strong> 14 dias grátis valem uma vez
-                para a clínica toda. Quem entra depois entra na próxima cobrança.
+                <strong>4. R$ 49/mês por psicólogo ativo:</strong> os 14 dias grátis valem para a
+                clínica toda uma única vez, quando a conta principal entra. Psicólogo convidado
+                depois do teste já entra contando na mensalidade a partir da próxima cobrança, sem
+                teste novo por pessoa.
               </p>
               <p>
                 <strong>5. Se alguém sair da clínica:</strong> perde o acesso da clínica na hora,
@@ -563,11 +575,13 @@ export function ClinicaEquipePage() {
                   </p>
                 ) : (
                   <p>
-                    <strong>Transparência na mensalidade:</strong> ao aceitar este convite, o novo
-                    psicólogo entra na próxima cobrança (sem novo teste de 14 dias).{' '}
+                    <strong>Transparência na mensalidade (sem teste novo por convidado):</strong> os
+                    14 dias grátis valem para a clínica toda uma única vez, quando a conta principal
+                    entra. Psicólogo convidado depois do teste já entra contando na mensalidade a
+                    partir da próxima cobrança.{' '}
                     {clinica.modo_cobranca === 'centralizada' ? (
                       <>
-                        Sua cobrança centralizada passará de{' '}
+                        Com este novo acesso, o valor mensal total da clínica passa de{' '}
                         <strong>{formatCurrency(resumo.valor_mensal_final ?? 49)}</strong> para{' '}
                         <strong>{formatCurrency(resumo.valor_se_adicionar_um ?? 98)}/mês</strong> a
                         partir da próxima cobrança.
@@ -576,7 +590,7 @@ export function ClinicaEquipePage() {
                       <>
                         No modo compartilhado, este acesso pagará{' '}
                         <strong>{formatCurrency(resumo.valor_novo_acesso ?? 49)}/mês</strong>{' '}
-                        diretamente.
+                        diretamente (sem teste grátis separado).
                       </>
                     )}
                   </p>
@@ -586,7 +600,7 @@ export function ClinicaEquipePage() {
               {lastInviteLink && (
                 <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2.5">
                   <p className="text-xs font-semibold text-emerald-950">
-                    Link exclusivo do convite (válido por 7 dias, uso único):
+                    Link exclusivo do convite (pessoal e de uso único):
                   </p>
                   <div className="flex flex-col gap-2 sm:flex-row">
                     <Input value={lastInviteLink} readOnly className="bg-white text-xs font-mono" />

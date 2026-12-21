@@ -217,7 +217,7 @@ export function ConviteClinicaPage() {
               <span>
                 {convite.papel === 'secretaria'
                   ? 'Você verá apenas agenda para marcar, remarcar e confirmar presença, nome/telefone dos pacientes e pagamentos — nunca prontuários ou anotações clínicas.'
-                  : 'Sigilo absoluto: só você vê seus pacientes, prontuários, evoluções e financeiro. A clínica e colegas nunca veem seus prontuários.'}
+                  : 'Sigilo absoluto: só você vê seus pacientes, prontuários, evoluções e financeiro. A clínica e colegas nunca veem seus prontuários. Os 14 dias grátis valem uma vez para a clínica na entrada da conta principal (sem teste grátis separado por convidado).'}
               </span>
             </div>
           </div>

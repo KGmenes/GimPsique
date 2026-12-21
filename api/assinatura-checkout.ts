@@ -443,7 +443,7 @@ async function sendClinicInviteEmail(params: {
         </a>
       </p>
       <p style="font-size: 12px; color: #64748b; line-height: 1.5;">
-        Este link é pessoal, de uso único e vale por ${INVITE_VALID_DAYS} dias. Caso não reconheça este convite, pode ignorar este e-mail.
+        Este link é pessoal, de uso único e expira automaticamente se não for aceito. Os 14 dias grátis valem uma única vez para a clínica na entrada da conta principal — não há novo período de teste por convidado. Caso não reconheça este convite, pode ignorar este e-mail.
       </p>
     </div>
   `
@@ -1309,13 +1309,25 @@ async function handleClinicActions(params: {
           [clinica.id, clinica.nome, actor.id],
         )
       } else {
+        // Os 14 dias grátis valem UMA VEZ para a clínica toda (quando a conta principal entra).
+        // Se o teste da clínica já acabou (ou se owner.trial_ends_at for nulo), o convidado NUNCA ganha
+        // um novo teste grátis de 14 dias nem de 7 dias — entra direto na regra de cobrança da clínica.
         const ownerTrialEnds = owner?.trial_ends_at ?? null
         const ownerTrialAte = owner?.trial_ate ?? null
+        const clinicStillInTrial =
+          Boolean(ownerTrialEnds && new Date(ownerTrialEnds).getTime() > Date.now()) &&
+          !owner?.paid_until
+        const effectiveTrialEnds = clinicStillInTrial
+          ? ownerTrialEnds
+          : ownerTrialEnds || new Date(Date.now() - 60_000).toISOString()
+        const effectiveTrialAte = clinicStillInTrial
+          ? ownerTrialAte
+          : ownerTrialAte || new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
         const inheritPaidUntil = clinica.modo_cobranca === 'centralizada' ? owner?.paid_until ?? null : null
         const nextStatusAssinatura =
           clinica.modo_cobranca === 'centralizada'
-            ? owner?.status_assinatura || 'trial'
-            : ownerTrialEnds && new Date(ownerTrialEnds).getTime() > Date.now()
+            ? owner?.status_assinatura || (clinicStillInTrial ? 'trial' : 'ativa')
+            : clinicStillInTrial
               ? 'trial'
               : 'atrasada'
 
@@ -1325,8 +1337,8 @@ async function handleClinicActions(params: {
                clinica_id = $1,
                clinica_papel = 'psicologo_afiliado',
                status_conta = 'ativo',
-               trial_ends_at = COALESCE($2::timestamptz, trial_ends_at),
-               trial_ate = COALESCE($3::date, trial_ate),
+               trial_ends_at = $2::timestamptz,
+               trial_ate = $3::date,
                paid_until = COALESCE($4::timestamptz, paid_until),
                status_assinatura = $5,
                clinica_nome = COALESCE(NULLIF(clinica_nome, ''), $6),
@@ -1334,8 +1346,8 @@ async function handleClinicActions(params: {
            WHERE id = $7`,
           [
             clinica.id,
-            ownerTrialEnds,
-            ownerTrialAte,
+            effectiveTrialEnds,
+            effectiveTrialAte,
             inheritPaidUntil,
             nextStatusAssinatura,
             clinica.nome,
