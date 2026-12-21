@@ -30,6 +30,7 @@ import {
 } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { DocumentacaoUpdateBanner } from '@/components/configuracoes/DocumentacaoUpdateBanner'
+import { PrimeiroAcessoTutorial } from '@/components/onboarding/PrimeiroAcessoTutorial'
 import { FeedbackModal } from '@/components/suporte/FeedbackModal'
 import { ThamiSupportChat } from '@/components/suporte/ThamiSupportChat'
 import { Button } from '@/components/ui/button'
@@ -1128,6 +1129,9 @@ export function AppShell() {
 
       {/* Modal discreto de Sugestões e reclamações */}
       <FeedbackModal open={feedbackModalOpen} onClose={() => setFeedbackModalOpen(false)} />
+
+      {/* Tutorial guiado do primeiro acesso (ancorado à esquerda, sem brigar com a Thami) */}
+      <PrimeiroAcessoTutorial psicologo={psicologo} />
 
       {/* Assistente de Suporte Thami — acessível em todas as telas */}
       <ThamiSupportChat pageTitle={pageMeta.title} />

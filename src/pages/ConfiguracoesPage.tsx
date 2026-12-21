@@ -10,6 +10,7 @@ import {
   CalendarCheck2,
   Check,
   Clock,
+  Compass,
   Copy,
   CreditCard,
   Database,
@@ -50,6 +51,7 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
+import { triggerReopenTutorial } from '@/lib/onboarding'
 import { useThemePreferences } from '@/contexts/ThemeContext'
 import {
   BACKUP_INTERVALO_OPTIONS,
@@ -1323,6 +1325,26 @@ export function ConfiguracoesPage() {
         </Alert>
       )}
 
+      {/* Atalho discreto para rever o tutorial do primeiro acesso quando quiser */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-xs">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Compass className="h-4.5 w-4.5 shrink-0 text-blue-700" />
+          <p className="text-xs sm:text-sm text-slate-600">
+            Quer rever o passo a passo de configuração do seu consultório no GimPsique?
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => triggerReopenTutorial(true)}
+          className="shrink-0"
+        >
+          <Compass className="h-3.5 w-3.5" />
+          Ver o tutorial de novo
+        </Button>
+      </div>
+
       {/* 1. SEÇÃO PERFIL */}
       <SettingsAccordionSection
         id="perfil"
@@ -1750,6 +1772,34 @@ export function ConfiguracoesPage() {
                     </span>
                   </div>
                 </label>
+
+                {agendamentoOnlineAtivo &&
+                  (diasAtendimento.length === 0 || !horarioInicio || !horarioFim) && (
+                    <Alert
+                      tone="warning"
+                      title="Defina seus dias e horários para o link funcionar"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          A página de agendamento online precisa de pelo menos 1 dia e um horário de
+                          início e fim para mostrar horários livres aos pacientes.
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            document
+                              .getElementById('config-sec-agenda')
+                              ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                          }}
+                          className="bg-white"
+                        >
+                          Ajustar horários acima
+                        </Button>
+                      </div>
+                    </Alert>
+                  )}
 
                 <div className="space-y-2">
                   <Label htmlFor="cfg-agendamento-slug">Seu endereço exclusivo</Label>

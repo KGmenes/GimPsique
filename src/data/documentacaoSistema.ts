@@ -1,6 +1,6 @@
 /**
  * DOCUMENTAÇÃO COMPLETA DO SISTEMA — GIMPSIQUE
- * Versão: 1.5 | Data: 20/12/2026
+ * Versão: 1.6 | Data: 21/12/2026
  *
  * REGRAS INEGOCIÁVEIS:
  * - Visível APENAS para o administrador principal (Kevin) e colaboradores expressamente autorizados.
@@ -9,8 +9,8 @@
  * - Sempre atualizar JUNTO com o Manual da Thami (src/data/thamiManual.mjs) e o Cartão de Novidades.
  */
 
-export const DOC_VERSION = '1.5'
-export const DOC_DATE = '20/12/2026'
+export const DOC_VERSION = '1.6'
+export const DOC_DATE = '21/12/2026'
 
 export interface DocHistoricoItem {
   versao: string
@@ -35,6 +35,14 @@ export interface DocAssunto {
 }
 
 export const DOC_HISTORICO: DocHistoricoItem[] = [
+  {
+    versao: '1.6',
+    data: '21/12/2026',
+    titulo: 'Tutorial do primeiro acesso e progresso do cadastro',
+    resumo:
+      'Guia curto de 8 passos no primeiro login (com pular, voltar, progresso salvo por conta e botão "Ver o tutorial de novo" em Configurações) + cartão discreto de progresso do cadastro no Dashboard e avisos contextuais.',
+    assuntoId: 'onboarding-tutorial',
+  },
   {
     versao: '1.5',
     data: '20/12/2026',
@@ -519,6 +527,32 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
       'Criar um 13º arquivo dentro de api/ enquanto estiver no plano Hobby da Vercel.',
     ],
     palavrasChave: ['arquitetura', 'vercel', 'neon', 'resend', 'asaas', 'gemini', 'onde fica', 'como funciona'],
+  },
+  {
+    id: 'onboarding-tutorial',
+    numero: '19',
+    categoria: 'Experiência Inicial',
+    titulo: 'Tutorial do primeiro acesso e avisos gentis de cadastro',
+    resumo: 'Guia de 8 passos no primeiro login, progresso salvo por psicólogo, barra de cadastro pronto no Dashboard e avisos contextuais.',
+    oQueE:
+      'Acompanha o profissional nos primeiros minutos no GimPsique sem vídeo pesado, sem travar a tela e sem bloquear nenhuma função.',
+    comoFunciona: [
+      'No primeiro login, abre um cartão guiado de 8 passos apontando para as telas reais (cadastro, consultório/endereços, horários e agendamento online, primeiro paciente, primeira sessão e confirmação de presença, financeiro e cobrança gentil, Cantinho Lúdico, Thami e Mundo da Psicologia).',
+      'O progresso (status e passo atual) fica salvo por psicólogo na tabela psicologo_onboarding (RLS por dono), permitindo pular e continuar depois mesmo trocando de aparelho.',
+      'Em Configurações existe o botão "Ver o tutorial de novo" para reabrir o guia a qualquer momento.',
+      'No Dashboard, um cartão fixo e discreto calcula o percentual pronto do cadastro em 6 itens reais (perfil básico, consultório/endereço, horários e valor padrão, Chave Pix, primeiro paciente e primeira sessão), mostrando por que cada item importa e botão direto para resolver.',
+      'Ao chegar em 100%, mostra uma confirmação curta e some após ser dispensada.',
+      'Se faltar algo que impede uma função (ex.: dias/horários para o agendamento online ou Chave Pix na cobrança gentil), o aviso aparece na hora e no lugar certo.',
+    ],
+    logicaPorTras:
+      'Reduz abandono nos primeiros dias de teste grátis mostrando valor rápido sem interromper o trabalho com pop-ups invasivos.',
+    nuncaPodeAcontecer: [
+      'Bloquear o uso do sistema ou abrir janela a cada clique.',
+      'Cobrir o botão da Thami ou aparecer no meio de um jogo do Cantinho Lúdico.',
+      'Prometer envio automático oficial de WhatsApp em qualquer passo do tutorial.',
+      'Misturar o progresso de onboarding entre contas de psicólogos.',
+    ],
+    palavrasChave: ['tutorial', 'primeiro acesso', 'onboarding', 'progresso', 'cadastro', 'pular', 'rever'],
   },
 ]
 

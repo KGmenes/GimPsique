@@ -1,7 +1,7 @@
 /**
  * MANUAL ÚNICO DA THAMI — FONTE DE VERDADE DO SUPORTE DO GIMPSIQUE
- * Versão: 1.5
- * Data: 20/12/2026
+ * Versão: 1.6
+ * Data: 21/12/2026
  *
  * REGRA DE MANUTENÇÃO:
  * - Todo texto de suporte da Thami (respostas, sugestões e orientações) vem deste arquivo.
@@ -11,8 +11,8 @@
  * - Nunca escreva chaves, senhas ou detalhes internos de infraestrutura neste arquivo.
  */
 
-export const THAMI_MANUAL_VERSION = '1.5'
-export const THAMI_MANUAL_DATE = '20/12/2026'
+export const THAMI_MANUAL_VERSION = '1.6'
+export const THAMI_MANUAL_DATE = '21/12/2026'
 export const THAMI_DEFAULT_DAILY_LIMIT = 20
 export const DOCS_IA_DEFAULT_MONTHLY_LIMIT = 10
 export const THAMI_SUPPORT_WHATSAPP_NUMBER = '5511917115620'
@@ -273,9 +273,11 @@ Versão do manual: ${THAMI_MANUAL_VERSION} | Data: ${THAMI_MANUAL_DATE}
 - **Erros mais comuns:** clicar duas vezes (o botão fica desabilitado enquanto gera); erro da API não desconta do limite mensal.
 - **Limite:** a IA **nunca** salva nem envia nada sem a revisão e aprovação do psicólogo.
 
-### 4.11 Personalização e Menu Recolhível
-- **O que é:** ajustes visuais da sua conta e organização da barra lateral.
-- **Pra que serve:** deixar o sistema mais confortável e com a identidade do seu consultório.
+### 4.11 Personalização, Tutorial do Primeiro Acesso e Menu Recolhível
+- **O que é:** ajustes visuais da sua conta, guia rápido de 8 passos do primeiro login, avisos gentis de progresso do cadastro e organização da barra lateral.
+- **Pra que serve:** deixar o consultório pronto sem travar o uso e adaptar a identidade visual.
+- **Tutorial do primeiro acesso:** abre no primeiro login em 8 passos curtos (cadastro, consultório/endereços, horários e link de agendamento, primeiro paciente, primeira sessão e confirmação de presença, financeiro e cobrança gentil, Cantinho Lúdico, Thami e Mundo da Psicologia). Dá para **pular e voltar depois** (progresso salvo na sua conta) e rever quando quiser em **Configurações > Ver o tutorial de novo**.
+- **Progresso do cadastro:** cartão discreto no **Dashboard** mostra o percentual pronto (ex.: "Seu cadastro está 70% pronto") e exatamente o que falta com botão direto; some com uma confirmação curta ao chegar em 100%.
 - **Onde clicar:** **Configurações > Perfil / Personalização** (cor principal entre 6 paletas, tema claro/escuro dentro do sistema, tamanho da letra, logo e nome da clínica). Para recolher o menu no computador, use o botão no topo da barra lateral (lembra após recarregar). No celular, use o botão de menu no topo esquerdo ou arraste da borda esquerda.
 - **Limite:** a marca discreta do GimPsique continua visível no sistema e no rodapé dos PDFs.
 

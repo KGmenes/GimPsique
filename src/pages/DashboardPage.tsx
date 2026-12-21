@@ -34,6 +34,7 @@ import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { ListaEsperaAlertsPanel } from '@/components/agenda/ListaEsperaAlertsPanel'
 import { NovidadesVersaoCard } from '@/components/dashboard/NovidadesVersaoCard'
+import { CadastroProgressoCard } from '@/components/onboarding/CadastroProgressoCard'
 import { CobrancaGentilPanel } from '@/components/financeiro/CobrancaGentilPanel'
 import { getFraseDoDia } from '@/lib/frasesDoDia'
 import { Alert } from '@/components/ui/alert'
@@ -606,6 +607,13 @@ export function DashboardPage() {
 
       {/* Card calmo de novidades da versão (aparece 1x por versão apenas no Dashboard) */}
       <NovidadesVersaoCard />
+
+      <CadastroProgressoCard
+        psicologo={psicologo}
+        totalEnderecos={consultorioEnderecos.length}
+        totalPacientes={pacientes.length}
+        totalSessoes={sessoes.length}
+      />
 
       {/* Card discreto: Frase do dia (psicologia e psicanálise) */}
       <Card className="border-slate-200/80 bg-gradient-to-r from-slate-50/90 via-white to-blue-50/40 shadow-2xs">
