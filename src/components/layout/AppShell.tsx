@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type TouchEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   AlertTriangle,
+  Building2,
   CalendarDays,
   CreditCard,
   Crown,
@@ -29,6 +30,7 @@ import {
   X,
 } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
+import { isSecretaryProfile } from '@/components/auth/RouteGuards'
 import { DocumentacaoUpdateBanner } from '@/components/configuracoes/DocumentacaoUpdateBanner'
 import { PrimeiroAcessoTutorial } from '@/components/onboarding/PrimeiroAcessoTutorial'
 import { FeedbackModal } from '@/components/suporte/FeedbackModal'
@@ -64,7 +66,14 @@ const navItems = [
   { label: 'Agenda', to: '/agenda', icon: CalendarDays, end: false },
   { label: 'Pacientes', to: '/pacientes', icon: Users, end: false },
   { label: 'Financeiro', to: '/financeiro', icon: Wallet, end: false },
+  { label: 'Clínica / Equipe', to: '/clinica', icon: Building2, end: false },
   { label: 'Configurações', to: '/configuracoes', icon: Settings, end: false },
+]
+
+const secretaryNavItems = [
+  { label: 'Agenda da Clínica', to: '/', icon: CalendarDays, end: true },
+  { label: 'Pagamentos', to: '/financeiro', icon: Wallet, end: false },
+  { label: 'Segurança', to: '/configuracoes', icon: Shield, end: false },
 ]
 
 function getPageMeta(pathname: string): { title: string; subtitle: string } {
@@ -102,6 +111,12 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
     return {
       title: 'Financeiro',
       subtitle: 'Receitas de sessões, pendências, cobrança gentil e Receita Saúde',
+    }
+  }
+  if (pathname.startsWith('/clinica')) {
+    return {
+      title: 'Clínica e Equipe',
+      subtitle: 'Acessos individuais, secretária grátis, agenda compartilhada e cobrança',
     }
   }
   if (pathname.startsWith('/configuracoes')) {
@@ -194,6 +209,8 @@ export function AppShell() {
     canonicalPath: location.pathname || '/',
     robots: 'noindex, nofollow',
   })
+  const isSecretaria = isSecretaryProfile(psicologo)
+  const effectiveNavItems = isSecretaria ? secretaryNavItems : navItems
   const normalizedEmail = (psicologo?.email || user?.email || '').trim().toLowerCase()
   const isSuperAdmin =
     psicologo?.role === 'super_admin' || normalizedEmail === 'gimeneskevin@gmail.com'
@@ -497,7 +514,7 @@ export function AppShell() {
             </p>
           )}
 
-          {navItems.map(({ label, to, icon: Icon, end }) => (
+          {effectiveNavItems.map(({ label, to, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
@@ -528,6 +545,8 @@ export function AppShell() {
             </NavLink>
           ))}
 
+          {!isSecretaria && (
+          <>
           {/* Item Cantinho Lúdico com selo discreto "Novo" */}
           <NavLink
             to="/cantinho-ludico"
@@ -718,6 +737,8 @@ export function AppShell() {
               )}
             </NavLink>
           </div>
+          </>
+          )}
 
           {canAccessAdmin && (
             <div className="pt-4 mt-3 border-t border-slate-100">
@@ -984,25 +1005,30 @@ export function AppShell() {
               </span>
             </Button>
 
-            <Link to="/pacientes/novo" className="hidden sm:inline-flex">
-              <Button variant="outline" size="sm">
-                <UserPlus className="h-4 w-4" />
-                <span className="hidden xl:inline">Novo Paciente</span>
-              </Button>
-            </Link>
+            {!isSecretaria && (
+              <>
+                <Link to="/pacientes/novo" className="hidden sm:inline-flex">
+                  <Button variant="outline" size="sm">
+                    <UserPlus className="h-4 w-4" />
+                    <span className="hidden xl:inline">Novo Paciente</span>
+                  </Button>
+                </Link>
 
-            <Link to="/agenda?nova=1">
-              <Button size="sm">
-                <Plus className="h-4 w-4" />
-                <span className="hidden sm:inline">Nova Sessão</span>
-              </Button>
-            </Link>
+                <Link to="/agenda?nova=1">
+                  <Button size="sm">
+                    <Plus className="h-4 w-4" />
+                    <span className="hidden sm:inline">Nova Sessão</span>
+                  </Button>
+                </Link>
+              </>
+            )}
           </div>
         </header>
 
         {/* Aviso discreto de período de teste ou janela de tolerância de 3 dias */}
-        {(subscriptionAccess.state === 'active_trial' ||
-          subscriptionAccess.state === 'grace_period') && (
+        {!isSecretaria &&
+          (subscriptionAccess.state === 'active_trial' ||
+            subscriptionAccess.state === 'grace_period') && (
           <div
             className={cn(
               'border-b px-4 py-2.5 sm:px-7 lg:px-10',
@@ -1131,10 +1157,10 @@ export function AppShell() {
       <FeedbackModal open={feedbackModalOpen} onClose={() => setFeedbackModalOpen(false)} />
 
       {/* Tutorial guiado do primeiro acesso (ancorado à esquerda, sem brigar com a Thami) */}
-      <PrimeiroAcessoTutorial psicologo={psicologo} />
+      {!isSecretaria && <PrimeiroAcessoTutorial psicologo={psicologo} />}
 
       {/* Assistente de Suporte Thami — acessível em todas as telas */}
-      <ThamiSupportChat pageTitle={pageMeta.title} />
+      {!isSecretaria && <ThamiSupportChat pageTitle={pageMeta.title} />}
     </div>
   )
 }

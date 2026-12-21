@@ -374,6 +374,13 @@ export async function executarAdminAction(params: {
            p.trial_ends_at,
            p.paid_until,
            p.desconto_proxima_fatura_percent,
+           p.desconto_valor_fixo,
+           p.desconto_motivo,
+           p.desconto_inicio,
+           p.desconto_fim,
+           COALESCE(p.tipo_acesso, 'psicologo') AS tipo_acesso,
+           p.clinica_id,
+           p.clinica_papel,
            p.asaas_customer_id,
            p.ia_limite_mensal,
            p.thami_limite_diario,
@@ -448,6 +455,7 @@ export async function executarAdminAction(params: {
       let jogosPersonalizadosPedidos: unknown[] = []
       let versoesNovidades: unknown[] = []
       let adminLoginLogs: unknown[] = []
+      let clinicasAdmin: unknown[] = []
 
       if (actorIsSuperAdmin) {
         const colabRes = await pool.query(
@@ -633,6 +641,166 @@ export async function executarAdminAction(params: {
            LIMIT 50`,
         )
         adminLoginLogs = loginLogsRes.rows
+
+        // Clínicas e afiliados (Prompt 32: agrupamento limpo na dona da clínica + valor total já com desconto)
+        const clinicasRes = await pool.query<{
+          id: string
+          nome: string
+          dono_psicologo_id: string
+          modo_cobranca: 'centralizada' | 'compartilhada'
+          proximo_modo_cobranca: 'centralizada' | 'compartilhada' | null
+          agenda_compartilhada_nivel_padrao: string
+          desconto_valor_fixo_acesso: string | number | null
+          desconto_percent: string | number | null
+          desconto_motivo: string | null
+          desconto_inicio: string | null
+          desconto_fim: string | null
+          aviso_pagamento_falho_em: string | null
+          created_at: string
+        }>(
+          `SELECT id, nome, dono_psicologo_id, modo_cobranca, proximo_modo_cobranca,
+                  agenda_compartilhada_nivel_padrao, desconto_valor_fixo_acesso, desconto_percent,
+                  desconto_motivo, desconto_inicio, desconto_fim, aviso_pagamento_falho_em, created_at
+           FROM public.clinicas
+           ORDER BY created_at DESC`,
+        )
+        const membrosRes = await pool.query<{
+          id: string
+          clinica_id: string
+          psicologo_id: string
+          papel: 'conta_principal' | 'psicologo_afiliado' | 'secretaria'
+          status: 'ativo' | 'pausado' | 'desligado'
+          compartilhar_agenda_nivel: string
+          valor_acesso_personalizado: string | number | null
+          desconto_percent: string | number | null
+          desconto_motivo: string | null
+          desconto_inicio: string | null
+          desconto_fim: string | null
+          adicionado_em: string
+          nome: string
+          email: string
+          crp: string | null
+          status_conta: string
+          status_assinatura: string | null
+          paid_until: string | null
+          trial_ends_at: string | null
+          desconto_valor_fixo: string | number | null
+          desconto_proxima_fatura_percent: string | number | null
+        }>(
+          `SELECT m.id, m.clinica_id, m.psicologo_id, m.papel, m.status, m.compartilhar_agenda_nivel,
+                  m.valor_acesso_personalizado, m.desconto_percent, m.desconto_motivo,
+                  m.desconto_inicio, m.desconto_fim, m.adicionado_em,
+                  p.nome, p.email, p.crp, p.status_conta, p.status_assinatura,
+                  p.paid_until, p.trial_ends_at, p.desconto_valor_fixo, p.desconto_proxima_fatura_percent
+           FROM public.clinica_membros m
+           JOIN public.psicologos p ON p.id = m.psicologo_id
+           WHERE m.status IN ('ativo', 'pausado')
+           ORDER BY CASE m.papel WHEN 'conta_principal' THEN 0 WHEN 'psicologo_afiliado' THEN 1 ELSE 2 END,
+                    m.adicionado_em ASC`,
+        )
+
+        const isDateActive = (ini: string | null, fim: string | null) => {
+          const s = ini ? String(ini).slice(0, 10) : null
+          const e = fim ? String(fim).slice(0, 10) : null
+          if (s && hojeSpIso < s) return false
+          if (e && hojeSpIso > e) return false
+          return true
+        }
+
+        const membrosByClinica = new Map<string, typeof membrosRes.rows>()
+        for (const m of membrosRes.rows) {
+          const list = membrosByClinica.get(m.clinica_id) ?? []
+          list.push(m)
+          membrosByClinica.set(m.clinica_id, list)
+        }
+
+        clinicasAdmin = clinicasRes.rows.map((cl) => {
+          const mList = membrosByClinica.get(cl.id) ?? []
+          const clinicDiscOk = isDateActive(cl.desconto_inicio, cl.desconto_fim)
+          const clFixed =
+            clinicDiscOk && cl.desconto_valor_fixo_acesso !== null
+              ? Number(cl.desconto_valor_fixo_acesso)
+              : NaN
+          const clPct = clinicDiscOk ? Number(cl.desconto_percent ?? 0) : 0
+
+          let acessosPagantes = 0
+          let temSecretariaGratis = false
+          let valorTotalMensal = 0
+
+          const membrosDetalhes = mList.map((m) => {
+            let valorFinal = 49
+            let descontoOrigem: 'nenhum' | 'acesso' | 'clinica' = 'nenhum'
+            let descontoMotivo: string | null = null
+            let descontoInicio: string | null = null
+            let descontoFim: string | null = null
+
+            if (m.papel === 'secretaria') {
+              valorFinal = 0
+              descontoMotivo = 'Secretária gratuita (1 por clínica)'
+            } else {
+              const mOk = isDateActive(m.desconto_inicio, m.desconto_fim)
+              const mFixed =
+                mOk && m.valor_acesso_personalizado !== null
+                  ? Number(m.valor_acesso_personalizado)
+                  : NaN
+              const mPct = mOk ? Number(m.desconto_percent ?? 0) : 0
+
+              if (Number.isFinite(mFixed) && mFixed >= 0 && mFixed < 49) {
+                valorFinal = Math.round(mFixed * 100) / 100
+                descontoOrigem = 'acesso'
+                descontoMotivo = m.desconto_motivo
+                descontoInicio = m.desconto_inicio ? String(m.desconto_inicio).slice(0, 10) : null
+                descontoFim = m.desconto_fim ? String(m.desconto_fim).slice(0, 10) : null
+              } else if (mPct > 0 && mPct <= 100) {
+                valorFinal = mPct >= 100 ? 0 : Math.max(5, Math.round(49 * (1 - mPct / 100) * 100) / 100)
+                descontoOrigem = 'acesso'
+                descontoMotivo = m.desconto_motivo
+                descontoInicio = m.desconto_inicio ? String(m.desconto_inicio).slice(0, 10) : null
+                descontoFim = m.desconto_fim ? String(m.desconto_fim).slice(0, 10) : null
+              } else if (Number.isFinite(clFixed) && clFixed >= 0 && clFixed < 49) {
+                valorFinal = Math.round(clFixed * 100) / 100
+                descontoOrigem = 'clinica'
+                descontoMotivo = cl.desconto_motivo
+                descontoInicio = cl.desconto_inicio ? String(cl.desconto_inicio).slice(0, 10) : null
+                descontoFim = cl.desconto_fim ? String(cl.desconto_fim).slice(0, 10) : null
+              } else if (clPct > 0 && clPct <= 100) {
+                valorFinal = clPct >= 100 ? 0 : Math.max(5, Math.round(49 * (1 - clPct / 100) * 100) / 100)
+                descontoOrigem = 'clinica'
+                descontoMotivo = cl.desconto_motivo
+                descontoInicio = cl.desconto_inicio ? String(cl.desconto_inicio).slice(0, 10) : null
+                descontoFim = cl.desconto_fim ? String(cl.desconto_fim).slice(0, 10) : null
+              }
+            }
+
+            if (m.papel === 'secretaria' && m.status === 'ativo') {
+              temSecretariaGratis = true
+            }
+            if (m.papel !== 'secretaria' && m.status === 'ativo') {
+              acessosPagantes += 1
+              valorTotalMensal = Math.round((valorTotalMensal + valorFinal) * 100) / 100
+            }
+
+            return {
+              ...m,
+              valor_final_acesso: valorFinal,
+              desconto_origem: descontoOrigem,
+              desconto_motivo_efetivo: descontoMotivo,
+              desconto_inicio_efetivo: descontoInicio,
+              desconto_fim_efetivo: descontoFim,
+            }
+          })
+
+          const afiliados = membrosDetalhes.filter((m) => m.papel !== 'conta_principal')
+          return {
+            ...cl,
+            acessos_pagantes: acessosPagantes,
+            total_afiliados: afiliados.length,
+            tem_secretaria_gratis: temSecretariaGratis,
+            valor_total_mensal: valorTotalMensal,
+            membros: membrosDetalhes,
+            afiliados,
+          }
+        })
       }
 
       return {
@@ -667,6 +835,7 @@ export async function executarAdminAction(params: {
           jogosPersonalizadosPedidos,
           versoesNovidades,
           adminLoginLogs,
+          clinicas: clinicasAdmin,
           emailServiceConfigured: actorIsSuperAdmin ? Boolean(process.env.RESEND_API_KEY?.trim()) : undefined,
         },
       }
@@ -2059,6 +2228,30 @@ export async function executarAdminAction(params: {
           [target.auth_user_id],
         )
 
+        // Se for conta principal de clínica centralizada, estende também os psicólogos afiliados ativos
+        if (newPaidUntil) {
+          await client.query(
+            `UPDATE public.psicologos p
+             SET paid_until = GREATEST(COALESCE(p.paid_until, $1::timestamptz), $1::timestamptz),
+                 status_assinatura = 'ativa',
+                 status_conta = 'ativo',
+                 updated_at = NOW()
+             FROM public.clinicas c
+             JOIN public.clinica_membros m ON m.clinica_id = c.id
+             WHERE c.dono_psicologo_id = $2
+               AND c.modo_cobranca = 'centralizada'
+               AND m.psicologo_id = p.id
+               AND m.status = 'ativo'
+               AND m.papel = 'psicologo_afiliado'`,
+            [newPaidUntil, target.id],
+          )
+          await client.query(
+            `UPDATE public.clinicas SET aviso_pagamento_falho_em = NULL, updated_at = NOW()
+             WHERE dono_psicologo_id = $1`,
+            [target.id],
+          )
+        }
+
         await client.query(
           `INSERT INTO public.assinatura_eventos
              (psicologo_id, tipo, descricao, dias_adicionados, ator_email, metadata)
@@ -2799,6 +2992,412 @@ export async function executarAdminAction(params: {
         sendEmails: true,
       })
       return { status: 200, payload: summary as unknown as Record<string, unknown> }
+    }
+
+    // ------------------------------------------------------------------------
+    // PROMPT 32: DESCONTO DO KEVIN NA CLÍNICA TODA OU NUM ACESSO ESPECÍFICO
+    // ------------------------------------------------------------------------
+    if (acao === 'definir_desconto_clinica_ou_acesso') {
+      if (!actorIsSuperAdmin) {
+        return { status: 403, payload: { error: 'Somente o administrador principal pode conceder descontos.' } }
+      }
+
+      const escopo = asTrimmed(reqData.escopo, 20) // 'clinica' | 'acesso'
+      const clinicaId = asTrimmed(reqData.clinicaId, 80)
+      const psicologoId = asTrimmed(reqData.psicologoId, 80)
+      const limpar = Boolean(reqData.limpar)
+      const motivo = asTrimmed(reqData.motivo, 240)
+      const dataInicio = asTrimmed(reqData.dataInicio, 10) || null
+      const dataFim = asTrimmed(reqData.dataFim, 10) || null
+      const valorFixoRaw =
+        reqData.valorFixo !== null && reqData.valorFixo !== undefined && reqData.valorFixo !== ''
+          ? Number(String(reqData.valorFixo).replace(',', '.'))
+          : null
+      const percentRaw =
+        reqData.percentual !== null && reqData.percentual !== undefined && reqData.percentual !== ''
+          ? Number(String(reqData.percentual).replace(',', '.'))
+          : 0
+
+      if (!limpar && !motivo) {
+        return {
+          status: 400,
+          payload: { error: 'Informe o motivo do desconto (ex.: desconto por volume de acessos).' },
+        }
+      }
+      if (dataInicio && !/^\d{4}-\d{2}-\d{2}$/.test(dataInicio)) {
+        return { status: 400, payload: { error: 'Data de início inválida (use AAAA-MM-DD).' } }
+      }
+      if (dataFim && !/^\d{4}-\d{2}-\d{2}$/.test(dataFim)) {
+        return { status: 400, payload: { error: 'Data de fim inválida (use AAAA-MM-DD).' } }
+      }
+      if (dataInicio && dataFim && dataFim < dataInicio) {
+        return { status: 400, payload: { error: 'A data de fim não pode ser anterior à data de início.' } }
+      }
+      if (!limpar && valorFixoRaw !== null && (!Number.isFinite(valorFixoRaw) || valorFixoRaw < 0 || valorFixoRaw >= 49)) {
+        return { status: 400, payload: { error: 'Informe um valor por acesso menor que R$ 49,00 (ex.: 45 ou 40).' } }
+      }
+      if (!limpar && (valorFixoRaw === null) && (!Number.isFinite(percentRaw) || percentRaw <= 0 || percentRaw > 100)) {
+        return { status: 400, payload: { error: 'Informe um valor fixo por acesso (ex.: R$ 40) ou percentual de desconto (1% a 100%).' } }
+      }
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        if (escopo === 'clinica') {
+          if (!clinicaId) {
+            await client.query('ROLLBACK')
+            return { status: 400, payload: { error: 'Informe a clínica.' } }
+          }
+          const cRes = await client.query<{ id: string; nome: string; dono_psicologo_id: string }>(
+            `UPDATE public.clinicas
+             SET desconto_valor_fixo_acesso = $1,
+                 desconto_percent = $2,
+                 desconto_motivo = $3,
+                 desconto_inicio = $4::date,
+                 desconto_fim = $5::date,
+                 updated_at = NOW()
+             WHERE id = $6
+             RETURNING id, nome, dono_psicologo_id`,
+            [
+              limpar ? null : valorFixoRaw,
+              limpar ? 0 : valorFixoRaw !== null ? 0 : Math.round(percentRaw * 100) / 100,
+              limpar ? null : motivo,
+              limpar ? null : dataInicio,
+              limpar ? null : dataFim,
+              clinicaId,
+            ],
+          )
+          if (cRes.rows.length === 0) {
+            await client.query('ROLLBACK')
+            return { status: 404, payload: { error: 'Clínica não encontrada.' } }
+          }
+          await client.query(
+            `INSERT INTO public.clinica_auditoria (clinica_id, ator_psicologo_id, ator_nome, acao, alvo_nome, detalhes)
+             VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+            [
+              clinicaId,
+              actor.id,
+              actor.nome,
+              limpar ? 'desconto_clinica_removido' : 'desconto_clinica_aplicado',
+              cRes.rows[0].nome,
+              JSON.stringify({ valor_fixo: valorFixoRaw, percentual: percentRaw, motivo, dataInicio, dataFim }),
+            ],
+          )
+          await logAudit(
+            client,
+            actor,
+            'definir_desconto_clinica',
+            { id: cRes.rows[0].dono_psicologo_id, email: cRes.rows[0].nome },
+            { clinicaId, limpar, valorFixo: valorFixoRaw, percentual: percentRaw, motivo, dataInicio, dataFim },
+          )
+          await client.query('COMMIT')
+          return { status: 200, payload: { ok: true } }
+        }
+
+        // escopo === 'acesso'
+        if (!psicologoId) {
+          await client.query('ROLLBACK')
+          return { status: 400, payload: { error: 'Informe o psicólogo.' } }
+        }
+        const pRes = await client.query<{ id: string; nome: string; email: string; clinica_id: string | null }>(
+          `SELECT id, nome, email, clinica_id FROM public.psicologos WHERE id = $1 LIMIT 1`,
+          [psicologoId],
+        )
+        const target = pRes.rows[0]
+        if (!target) {
+          await client.query('ROLLBACK')
+          return { status: 404, payload: { error: 'Acesso não encontrado.' } }
+        }
+
+        const fixedToSave = limpar ? null : valorFixoRaw
+        const pctToSave = limpar ? 0 : valorFixoRaw !== null ? 0 : Math.round(percentRaw * 100) / 100
+
+        await client.query(
+          `UPDATE public.psicologos
+           SET desconto_valor_fixo = $1,
+               desconto_motivo = $2,
+               desconto_inicio = $3::date,
+               desconto_fim = $4::date,
+               desconto_proxima_fatura_percent = CASE WHEN $5::boolean THEN 0 ELSE desconto_proxima_fatura_percent END,
+               updated_at = NOW()
+           WHERE id = $6`,
+          [fixedToSave, limpar ? null : motivo, limpar ? null : dataInicio, limpar ? null : dataFim, limpar, target.id],
+        )
+
+        const targetClinicaId = clinicaId || target.clinica_id
+        if (targetClinicaId) {
+          await client.query(
+            `UPDATE public.clinica_membros
+             SET valor_acesso_personalizado = $1,
+                 desconto_percent = $2,
+                 desconto_motivo = $3,
+                 desconto_inicio = $4::date,
+                 desconto_fim = $5::date,
+                 updated_at = NOW()
+             WHERE clinica_id = $6 AND psicologo_id = $7 AND status IN ('ativo', 'pausado')`,
+            [
+              fixedToSave,
+              pctToSave,
+              limpar ? null : motivo,
+              limpar ? null : dataInicio,
+              limpar ? null : dataFim,
+              targetClinicaId,
+              target.id,
+            ],
+          )
+          await client.query(
+            `INSERT INTO public.clinica_auditoria (clinica_id, ator_psicologo_id, ator_nome, acao, alvo_psicologo_id, alvo_nome, detalhes)
+             VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+            [
+              targetClinicaId,
+              actor.id,
+              actor.nome,
+              limpar ? 'desconto_acesso_removido' : 'desconto_acesso_aplicado',
+              target.id,
+              target.nome,
+              JSON.stringify({ valor_fixo: fixedToSave, percentual: pctToSave, motivo, dataInicio, dataFim }),
+            ],
+          )
+        }
+
+        await logAudit(
+          client,
+          actor,
+          'definir_desconto_acesso',
+          { id: target.id, email: target.email },
+          { clinicaId: targetClinicaId, limpar, valorFixo: fixedToSave, percentual: pctToSave, motivo, dataInicio, dataFim },
+        )
+        await client.query('COMMIT')
+        return { status: 200, payload: { ok: true } }
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {})
+        console.error('[GimPsique definir_desconto_clinica_ou_acesso]', err)
+        return { status: 500, payload: { error: 'Não foi possível salvar o desconto agora.' } }
+      } finally {
+        client.release()
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // PROMPT 32: PAUSAR, REATIVAR OU DESLIGAR AFILIADO DE CLÍNICA NO ADMIN
+    // ------------------------------------------------------------------------
+    if (acao === 'alterar_status_membro_clinica') {
+      if (!actorIsSuperAdmin) {
+        return { status: 403, payload: { error: 'Somente o administrador principal pode alterar vínculos de clínica.' } }
+      }
+      const clinicaId = asTrimmed(reqData.clinicaId, 80)
+      const psicologoId = asTrimmed(reqData.psicologoId, 80)
+      const operacao = asTrimmed(reqData.operacao, 20) // 'pausar' | 'reativar' | 'desligar'
+
+      if (!clinicaId || !psicologoId || !operacao || !['pausar', 'reativar', 'desligar'].includes(operacao)) {
+        return { status: 400, payload: { error: 'Informe clínica, afiliado e operação válida.' } }
+      }
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        const mRes = await client.query<{
+          id: string
+          papel: string
+          auth_user_id: string
+          nome: string
+          email: string
+        }>(
+          `SELECT m.id, m.papel, p.auth_user_id, p.nome, p.email
+           FROM public.clinica_membros m
+           JOIN public.psicologos p ON p.id = m.psicologo_id
+           WHERE m.clinica_id = $1 AND m.psicologo_id = $2 AND m.papel <> 'conta_principal' AND m.status IN ('ativo', 'pausado')
+           FOR UPDATE`,
+          [clinicaId, psicologoId],
+        )
+        const target = mRes.rows[0]
+        if (!target) {
+          await client.query('ROLLBACK')
+          return { status: 404, payload: { error: 'Afiliado ativo ou pausado não encontrado nesta clínica.' } }
+        }
+
+        if (operacao === 'pausar') {
+          await client.query(
+            `UPDATE public.clinica_membros SET status = 'pausado', updated_at = NOW() WHERE id = $1`,
+            [target.id],
+          )
+          await client.query(
+            `UPDATE public.psicologos SET status_conta = 'bloqueado', updated_at = NOW() WHERE id = $1`,
+            [psicologoId],
+          )
+          await client.query(`DELETE FROM neon_auth.session WHERE "userId" = $1::uuid`, [target.auth_user_id])
+        } else if (operacao === 'reativar') {
+          await client.query(
+            `UPDATE public.clinica_membros SET status = 'ativo', updated_at = NOW() WHERE id = $1`,
+            [target.id],
+          )
+          await client.query(
+            `UPDATE public.psicologos SET status_conta = 'ativo', updated_at = NOW() WHERE id = $1`,
+            [psicologoId],
+          )
+        } else {
+          // desligar: secretária perde acesso; psicólogo mantém todos os pacientes/prontuários e vira autônomo!
+          await client.query(
+            `UPDATE public.clinica_membros
+             SET status = 'desligado', desligado_em = NOW(), desligado_por_psicologo_id = $1,
+                 sai_na_proxima_cobranca = TRUE, updated_at = NOW()
+             WHERE id = $2`,
+            [actor.id, target.id],
+          )
+          if (target.papel === 'secretaria') {
+            await client.query(
+              `UPDATE public.psicologos SET clinica_id = NULL, clinica_papel = NULL, status_conta = 'bloqueado', updated_at = NOW() WHERE id = $1`,
+              [psicologoId],
+            )
+          } else {
+            await client.query(
+              `UPDATE public.psicologos SET clinica_id = NULL, clinica_papel = NULL, valor_mensalidade = 49, updated_at = NOW() WHERE id = $1`,
+              [psicologoId],
+            )
+          }
+          await client.query(`DELETE FROM neon_auth.session WHERE "userId" = $1::uuid`, [target.auth_user_id])
+        }
+
+        await client.query(
+          `INSERT INTO public.clinica_auditoria (clinica_id, ator_psicologo_id, ator_nome, acao, alvo_psicologo_id, alvo_nome, detalhes)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+          [clinicaId, actor.id, actor.nome, `admin_${operacao}_membro`, psicologoId, target.nome, JSON.stringify({ papel: target.papel })],
+        )
+        await logAudit(
+          client,
+          actor,
+          `admin_${operacao}_membro_clinica`,
+          { id: psicologoId, email: target.email },
+          { clinicaId, papel: target.papel },
+        )
+        await client.query('COMMIT')
+        return { status: 200, payload: { ok: true } }
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {})
+        console.error('[GimPsique alterar_status_membro_clinica]', err)
+        return { status: 500, payload: { error: 'Não foi possível atualizar o status do afiliado agora.' } }
+      } finally {
+        client.release()
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // PROMPT 32: ENVIAR LINK PARA REDEFINIR A SENHA (NUNCA VER/TROCAR SENHA NA MÃO!)
+    // ------------------------------------------------------------------------
+    if (acao === 'enviar_link_redefinir_senha') {
+      if (!hasColabPermission(actor, 'pode_resetar_senhas')) {
+        return { status: 403, payload: { error: 'Você não tem permissão para enviar link de redefinição de senha.' } }
+      }
+      const targetId = asTrimmed(reqData.targetId, 80)
+      if (!targetId) {
+        return { status: 400, payload: { error: 'Informe o usuário alvo.' } }
+      }
+
+      const { rows: targetRows } = await pool.query<ActorRecord>(
+        `SELECT id, auth_user_id, nome, email, role, status_conta FROM public.psicologos WHERE id = $1`,
+        [targetId],
+      )
+      const target = targetRows[0]
+      if (!target) {
+        return { status: 404, payload: { error: 'Usuário não encontrado.' } }
+      }
+      if (target.role === 'super_admin' || target.email.toLowerCase() === SUPER_ADMIN_EMAIL) {
+        return { status: 403, payload: { error: 'A conta principal do administrador não usa esta rota.' } }
+      }
+
+      const resendApiKey = process.env.RESEND_API_KEY?.trim()
+      if (!resendApiKey) {
+        return {
+          status: 503,
+          payload: {
+            error:
+              'O serviço de e-mail (Resend) não está configurado na Vercel para enviar o link de redefinição.',
+          },
+        }
+      }
+
+      const rawToken = randomBytes(32).toString('hex')
+      const tokenHash = createHash('sha256').update(rawToken, 'utf8').digest('hex')
+      const baseOrigin = (process.env.APP_URL?.trim() || 'https://www.gimpsique.com.br').replace(/\/+$/, '')
+      const resetUrl = `${baseOrigin}/redefinir-senha?token=${rawToken}`
+      const emailFrom = process.env.EMAIL_FROM?.trim() || 'GimPsique <nao-responder@gimpsique.com.br>'
+
+      // Invalida links anteriores não usados do mesmo usuário
+      await pool.query(
+        `UPDATE public.password_reset_links
+         SET usado_em = NOW()
+         WHERE psicologo_id = $1 AND usado_em IS NULL`,
+        [target.id],
+      )
+
+      await pool.query(
+        `INSERT INTO public.password_reset_links
+           (psicologo_id, auth_user_id, token_hash, solicitado_por_psicologo_id, expires_at)
+         VALUES ($1, $2::uuid, $3, $4, NOW() + INTERVAL '1 hour')`,
+        [target.id, target.auth_user_id, tokenHash, actor.id],
+      )
+
+      const html = `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #0f172a;">
+          <p style="font-size: 18px; font-weight: 700; color: #1d4ed8; margin: 0 0 2px;">GimPsique</p>
+          <p style="font-size: 10px; letter-spacing: 0.16em; color: #64748b; text-transform: uppercase; margin: 0 0 20px;">SISTEMA PARA PSICÓLOGOS</p>
+          <h1 style="font-size: 20px; margin: 0 0 12px;">Link para redefinir sua senha</h1>
+          <p style="font-size: 14px; line-height: 1.6; color: #334155;">
+            Olá, ${target.nome}! O suporte do GimPsique enviou este link seguro para você escolher uma nova senha pessoal. Ninguém do suporte vê ou escolhe sua senha por você.
+          </p>
+          <p style="margin: 24px 0;">
+            <a href="${resetUrl}" style="display: inline-block; background: #1d4ed8; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 22px; border-radius: 10px;">
+              Escolher minha nova senha
+            </a>
+          </p>
+          <p style="font-size: 12px; color: #64748b; line-height: 1.5;">
+            Este link é de uso único e expira em 1 hora. Se você não pediu ajuda com sua senha, basta ignorar este e-mail.
+          </p>
+        </div>
+      `
+
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: emailFrom,
+          to: [target.email],
+          subject: 'GimPsique — Link para redefinir sua senha',
+          html,
+        }),
+      })
+
+      if (!resp.ok) {
+        return {
+          status: 502,
+          payload: { error: 'Não foi possível enviar o e-mail de redefinição agora. Tente novamente.' },
+        }
+      }
+
+      const client = await pool.connect()
+      try {
+        await logAudit(
+          client,
+          actor,
+          'enviar_link_redefinir_senha',
+          { id: target.id, email: target.email },
+          { canal: 'email', expira_em_minutos: 60 },
+        )
+      } finally {
+        client.release()
+      }
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          email: target.email,
+          mensagem: `Link de redefinição de senha enviado para ${target.email} (válido por 1 hora, uso único).`,
+        },
+      }
     }
 
     return { status: 400, payload: { error: `Ação administrativa inválida: ${acao}` } }

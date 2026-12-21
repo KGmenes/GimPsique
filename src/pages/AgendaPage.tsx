@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
+  Building2,
   CalendarClock,
   CalendarDays,
   CalendarPlus,
@@ -19,6 +20,7 @@ import {
   Users,
   Video,
 } from 'lucide-react'
+import { AgendaEquipePanel } from '@/components/agenda/AgendaEquipePanel'
 import { ListaEsperaAlertsPanel } from '@/components/agenda/ListaEsperaAlertsPanel'
 import { ListaEsperaManagerSection } from '@/components/agenda/ListaEsperaManagerSection'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
@@ -137,8 +139,12 @@ export function AgendaPage() {
   const { privacyMode } = usePrivacy()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const [activeTab, setActiveTab] = useState<'agenda' | 'espera'>(() =>
-    searchParams.get('aba') === 'espera' ? 'espera' : 'agenda',
+  const [activeTab, setActiveTab] = useState<'agenda' | 'espera' | 'equipe'>(() =>
+    searchParams.get('aba') === 'espera'
+      ? 'espera'
+      : searchParams.get('aba') === 'equipe'
+        ? 'equipe'
+        : 'agenda',
   )
   const [viewMode, setViewMode] = useState<ViewMode>('semana')
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date())
@@ -472,6 +478,22 @@ export function AgendaPage() {
           <Users className="h-4 w-4" />
           Lista de Espera ({waitlist.length})
         </button>
+
+        {psicologo?.clinica_id && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('equipe')}
+            className={cn(
+              'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+              activeTab === 'equipe'
+                ? 'bg-blue-700 text-white shadow-xs'
+                : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-800',
+            )}
+          >
+            <Building2 className="h-4 w-4" />
+            Agenda da Equipe
+          </button>
+        )}
       </div>
 
       {/* Alerta inteligente: vagas liberadas que combinam com a lista de espera */}
@@ -486,7 +508,9 @@ export function AgendaPage() {
         />
       )}
 
-      {activeTab === 'espera' ? (
+      {activeTab === 'equipe' ? (
+        <AgendaEquipePanel />
+      ) : activeTab === 'espera' ? (
         <ListaEsperaManagerSection
           waitlist={waitlist}
           pacientes={pacientes}

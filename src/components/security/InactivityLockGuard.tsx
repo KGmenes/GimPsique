@@ -30,6 +30,7 @@ const PUBLIC_PREFIXES = [
   '/redefinir-senha',
   '/agendar/',
   '/confirmar/',
+  '/convite-clinica/',
   '/jogos',
 ]
 

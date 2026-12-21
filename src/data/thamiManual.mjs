@@ -1,6 +1,6 @@
 /**
  * MANUAL ÚNICO DA THAMI — FONTE DE VERDADE DO SUPORTE DO GIMPSIQUE
- * Versão: 1.7
+ * Versão: 1.8
  * Data: 21/12/2026
  *
  * REGRA DE MANUTENÇÃO:
@@ -11,7 +11,7 @@
  * - Nunca escreva chaves, senhas ou detalhes internos de infraestrutura neste arquivo.
  */
 
-export const THAMI_MANUAL_VERSION = '1.7'
+export const THAMI_MANUAL_VERSION = '1.8'
 export const THAMI_MANUAL_DATE = '21/12/2026'
 export const THAMI_DEFAULT_DAILY_LIMIT = 20
 export const DOCS_IA_DEFAULT_MONTHLY_LIMIT = 10
@@ -132,7 +132,7 @@ Versão do manual: ${THAMI_MANUAL_VERSION} | Data: ${THAMI_MANUAL_DATE}
 - **Tratamento, diagnóstico, melhora ou cura** pelos jogos do Cantinho Lúdico ou por IA.
 
 ## 3. O QUE FUNCIONA HOJE NO GIMPSIQUE (FATOS ATUAIS)
-- **Plano e preço:** plano único de **R$ 49,00/mês**, com tudo liberado e **14 dias grátis sem cartão**.
+- **Plano e preço:** plano único de **R$ 49,00/mês por acesso ativo**, com tudo liberado e **14 dias grátis sem cartão** (para clínicas, os 14 dias valem uma vez para a clínica toda e há **1 acesso de secretária gratuito por clínica**).
 - **Pagamento:** Pix, cartão de crédito ou boleto pelo **Asaas**, sem guardar cartão de ninguém.
 - **Cancelamento:** sem fidelidade e sem multa; a pessoa pode exportar todos os dados antes de sair.
 - **Público:** cada psicólogo só vê os próprios pacientes e registros (isolamento por conta / RLS no banco). Nem o dono do sistema vê o prontuário de ninguém.
@@ -308,6 +308,19 @@ Versão do manual: ${THAMI_MANUAL_VERSION} | Data: ${THAMI_MANUAL_DATE}
 - **Como funciona:** mostra carrossel com as principais no topo, filtros simples por assunto (só os que têm notícia) e cartões abaixo. Ao clicar, abre o resumo curto entregue pela própria fonte com data e um botão único para ler a matéria completa no site original. Matérias da APA mantêm título e resumo em inglês, com aviso de que o texto completo está no idioma original.
 - **Pontinho vermelho:** acende só quando existe notícia publicada depois da última vez que você abriu a aba (as notícias da carga inicial não acendem para ninguém). Ao abrir o **Mundo da Psicologia**, ele apaga e fica salvo na sua conta.
 - **Limite:** **não** usamos IA para resumir nem traduzir notícias (não gasta seu limite de IA), não copiamos matéria inteira, não misturamos nenhum dado de paciente e **nunca** prometemos tratamento, cura ou resultado. Se uma fonte sair do ar, as outras continuam funcionando normalmente.
+
+### 4.16 Clínica com Vários Psicólogos e Secretária Grátis
+- **O que é:** gestão de clínica com vários psicólogos no menu **Clínica / Equipe**, cada profissional com **login e senha próprios** (nunca senha compartilhada), mais **1 acesso de secretária gratuito por clínica**.
+- **Onde clicar:** menu **Clínica / Equipe** (e aba **Agenda da Equipe** dentro de **Agenda** quando vinculado a uma clínica).
+- **Preço e teste grátis:** **R$ 49,00/mês por psicólogo ativo** (ex.: 5 psicólogos = 5 acessos). Os **14 dias grátis** valem uma vez para a clínica toda quando a conta principal entra; quem entra depois conta na próxima cobrança (sem novo teste de 14 dias por pessoa). Antes de confirmar o convite, a tela mostra exatamente o novo valor mensal. Descontos por volume ou por acesso só podem ser concedidos pelo administrador do GimPsique.
+- **Cobrança (escolha da conta principal):**
+  - **Centralizada (padrão):** a conta principal paga todos os acessos numa cobrança só pelo Asaas (se falhar, avisa a conta principal antes de pausar qualquer acesso).
+  - **Compartilhada:** cada psicólogo paga o próprio acesso; se um atrasar, só o acesso dele pausa.
+  - Trocar entre centralizada e compartilhada vale a partir da **próxima cobrança**, sem cobrar duas vezes no mesmo mês.
+- **Sigilo absoluto (CFP):** cada psicólogo vê **só os próprios pacientes, prontuários e financeiro**. Nenhum colega, nem a conta principal, nem a secretária consegue ver prontuário, anotação privada ou indicador emocional alheio.
+- **Agenda compartilhada só se quiser:** a conta principal define o limite (não compartilhar, só horários ocupados e livres, ou agenda completa sem prontuário) e cada psicólogo também escolhe se quer liberar a própria agenda. Sem liberação, ninguém vê a agenda de ninguém.
+- **Secretária / Recepção (1 grátis por clínica):** vê a agenda da equipe para marcar, remarcar e confirmar presença, vê nome e telefone do paciente para contato e acompanha pagamentos e cobranças prontas. **Nunca** vê prontuário, anotação clínica ou indicador emocional e **não** mexe em preço, desconto nem assinatura.
+- **Sair ou ser desligado da clínica:** a conta principal pode desligar um acesso na hora (e o psicólogo também pode sair por conta própria). O vínculo com a clínica acaba imediatamente e para de contar na próxima cobrança, mas **todos os pacientes, prontuários e financeiro continuam 100% com o psicólogo**, que pode exportar tudo e continuar usando como conta própria por R$ 49/mês, sem a clínica ver mais nada depois da saída.
 
 ---
 

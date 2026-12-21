@@ -2,10 +2,16 @@ import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import {
   AdminRoute,
+  isSecretaryProfile,
   PrivateRoute,
+  PsychologistOnlyRoute,
   PublicOnlyRoute,
   RootHomeGate,
 } from '@/components/auth/RouteGuards'
+import { useAuth } from '@/contexts/AuthContext'
+import { ClinicaEquipePage } from '@/pages/ClinicaEquipePage'
+import { ConviteClinicaPage } from '@/pages/ConviteClinicaPage'
+import { RecepcaoSecretariaPage } from '@/pages/RecepcaoSecretariaPage'
 import { AppShell } from '@/components/layout/AppShell'
 import { InactivityLockGuard } from '@/components/security/InactivityLockGuard'
 import { AuthProvider } from '@/contexts/AuthContext'
@@ -66,6 +72,30 @@ function NonIndexableRouteSeoGuard() {
   return null
 }
 
+function RoleAwareHomePage() {
+  const { psicologo } = useAuth()
+  if (isSecretaryProfile(psicologo)) {
+    return <RecepcaoSecretariaPage initialTab="agenda" />
+  }
+  return <DashboardPage />
+}
+
+function RoleAwareAgendaPage() {
+  const { psicologo } = useAuth()
+  if (isSecretaryProfile(psicologo)) {
+    return <RecepcaoSecretariaPage initialTab="agenda" />
+  }
+  return <AgendaPage />
+}
+
+function RoleAwareFinanceiroPage() {
+  const { psicologo } = useAuth()
+  if (isSecretaryProfile(psicologo)) {
+    return <RecepcaoSecretariaPage initialTab="pagamentos" />
+  }
+  return <FinanceiroPage />
+}
+
 export function App() {
   return (
     <BrowserRouter>
@@ -75,10 +105,10 @@ export function App() {
           <PrivacyProvider>
             <InactivityLockGuard>
               <Routes>
-            {/* Raiz "/": página de vendas para visitantes deslogados; Dashboard para quem está logado */}
+            {/* Raiz "/": página de vendas para visitantes deslogados; Dashboard ou Recepção para quem está logado */}
             <Route element={<RootHomeGate publicElement={<LandingPage />} />}>
               <Route element={<AppShell />}>
-                <Route path="/" element={<DashboardPage />} />
+                <Route path="/" element={<RoleAwareHomePage />} />
               </Route>
             </Route>
 
@@ -105,6 +135,9 @@ export function App() {
 
             {/* Página pública de confirmação de presença em 1 clique por sessão */}
             <Route path="/confirmar/:codigo" element={<ConfirmarPresencaPage />} />
+
+            {/* Página pública de convite individual para equipe de clínica */}
+            <Route path="/convite-clinica/:token" element={<ConviteClinicaPage />} />
 
             {/* Rotas públicas exatas dos 3 jogos calmos do Cantinho Lúdico (sem login e sem dados clínicos) */}
             <Route
@@ -134,21 +167,28 @@ export function App() {
 
             <Route element={<PrivateRoute />}>
               {/* Modo tela limpa do jogo durante a sessão (sem sidebar distraindo a criança) */}
-              <Route path="/cantinho-ludico/:slug" element={<JogoInternoPage />} />
+              <Route element={<PsychologistOnlyRoute />}>
+                <Route path="/cantinho-ludico/:slug" element={<JogoInternoPage />} />
+              </Route>
 
               <Route element={<AppShell />}>
-                <Route path="/agenda" element={<AgendaPage />} />
-                <Route path="/pacientes" element={<PacientesPage />} />
-                <Route path="/pacientes/novo" element={<NovoPacientePage />} />
-                <Route path="/pacientes/:id" element={<PacienteDetalhesPage />} />
-                <Route path="/financeiro" element={<FinanceiroPage />} />
+                <Route path="/agenda" element={<RoleAwareAgendaPage />} />
+                <Route path="/financeiro" element={<RoleAwareFinanceiroPage />} />
                 <Route path="/configuracoes" element={<ConfiguracoesPage />} />
-                <Route path="/cantinho-ludico" element={<CantinhoLudicoPage />} />
-                <Route path="/mundo-da-psicologia" element={<MundoPsicologiaPage />} />
-                <Route path="/seedmkt" element={<SeedMktPage />} />
-                <Route path="/vitrine-digital" element={<VitrineDigitalPage />} />
-                <Route element={<AdminRoute />}>
-                  <Route path="/admin" element={<AdminPage />} />
+
+                {/* Rotas clínicas e de gestão exclusivas para psicólogos (secretária nunca acessa prontuários!) */}
+                <Route element={<PsychologistOnlyRoute />}>
+                  <Route path="/pacientes" element={<PacientesPage />} />
+                  <Route path="/pacientes/novo" element={<NovoPacientePage />} />
+                  <Route path="/pacientes/:id" element={<PacienteDetalhesPage />} />
+                  <Route path="/clinica" element={<ClinicaEquipePage />} />
+                  <Route path="/cantinho-ludico" element={<CantinhoLudicoPage />} />
+                  <Route path="/mundo-da-psicologia" element={<MundoPsicologiaPage />} />
+                  <Route path="/seedmkt" element={<SeedMktPage />} />
+                  <Route path="/vitrine-digital" element={<VitrineDigitalPage />} />
+                  <Route element={<AdminRoute />}>
+                    <Route path="/admin" element={<AdminPage />} />
+                  </Route>
                 </Route>
               </Route>
             </Route>

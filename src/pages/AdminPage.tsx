@@ -37,6 +37,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
+import { ClinicaAdminCard } from '@/components/admin/ClinicaAdminCard'
 import { FinanceiroSaasSection } from '@/components/admin/FinanceiroSaasSection'
 import { MundoPsicologiaAdminSection } from '@/components/admin/MundoPsicologiaAdminSection'
 import { RedundanciaAdminSection } from '@/components/admin/RedundanciaAdminSection'
@@ -65,6 +66,7 @@ import {
   criarColaborador,
   definirDescontoProximaFatura,
   editarPerfilSuporte,
+  enviarLinkRedefinirSenhaAdmin,
   fetchAdminPainel,
   liberarAcessoDias,
   listarHistoricoConta,
@@ -74,6 +76,7 @@ import {
   salvarNovidadesVersao,
   type AdminActorInfo,
   type AdminAuditLogRow,
+  type AdminClinicaRow,
   type AdminCobrancaAssinaturaRow,
   type AdminColaboradorRow,
   type AdminFeedbackUsuarioRow,
@@ -147,6 +150,12 @@ const auditActionLabels: Record<string, string> = {
   confirmar_email_manual: 'Confirmou e-mail manualmente',
   publicar_novidades_versao: 'Publicou novidades de versão',
   reset_emergencia_2fa: 'Reset de emergência do 2FA detectado',
+  definir_desconto_clinica: 'Definiu desconto na clínica',
+  definir_desconto_acesso: 'Definiu desconto no acesso',
+  admin_pausar_membro_clinica: 'Pausou afiliado da clínica',
+  admin_reativar_membro_clinica: 'Reativou afiliado da clínica',
+  admin_desligar_membro_clinica: 'Desligou afiliado da clínica',
+  enviar_link_redefinir_senha: 'Enviou link de redefinição de senha por e-mail',
 }
 
 const adminLoginEventMeta: Record<
@@ -199,6 +208,8 @@ export function AdminPage() {
 
   const [actor, setActor] = useState<AdminActorInfo | null>(null)
   const [psicologos, setPsicologos] = useState<AdminPsicologoRow[]>([])
+  const [clinicas, setClinicas] = useState<AdminClinicaRow[]>([])
+  const [expandedClinicaIds, setExpandedClinicaIds] = useState<Record<string, boolean>>({})
   const [colaboradores, setColaboradores] = useState<AdminColaboradorRow[]>([])
   const [cobrancasAssinatura, setCobrancasAssinatura] = useState<AdminCobrancaAssinaturaRow[]>([])
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogRow[]>([])
@@ -312,6 +323,7 @@ export function AdminPage() {
       const data = await fetchAdminPainel()
       setActor(data.actor)
       setPsicologos(data.psicologos)
+      setClinicas(data.clinicas ?? [])
       setColaboradores(data.colaboradores)
       setCobrancasAssinatura(data.cobrancasAssinatura ?? [])
       setAuditLogs(data.auditLogs)
@@ -369,9 +381,67 @@ export function AdminPage() {
     [psicologos],
   )
 
+  const psicologoById = useMemo(
+    () => new Map(psicologos.map((p) => [p.id, p])),
+    [psicologos],
+  )
+
+  // IDs de usuários que já aparecem agrupados dentro de um cartão de clínica (dona + afiliados)
+  const clinicGroupedUserIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const cl of clinicas) {
+      ids.add(cl.dono_psicologo_id)
+      for (const m of cl.membros) {
+        ids.add(m.psicologo_id)
+      }
+    }
+    return ids
+  }, [clinicas])
+
+  const filteredClinicas = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return clinicas.filter((cl) => {
+      const ownerRow = psicologoById.get(cl.dono_psicologo_id)
+      if (!ownerRow) return false
+      const access = evaluateSubscriptionAccess(ownerRow, ownerRow.email)
+      if (accessFilter === 'trial' && access.state !== 'active_trial') return false
+      if (accessFilter === 'pago' && access.state !== 'active_paid') return false
+      if (
+        accessFilter === 'vencendo' &&
+        !access.expiringSoon &&
+        access.state !== 'grace_period'
+      ) {
+        return false
+      }
+      if (
+        accessFilter === 'bloqueado' &&
+        access.state !== 'blocked_manual' &&
+        access.state !== 'expired_blocked'
+      ) {
+        return false
+      }
+      if (!q) return true
+      if (cl.nome.toLowerCase().includes(q)) return true
+      if (
+        ownerRow.nome.toLowerCase().includes(q) ||
+        ownerRow.email.toLowerCase().includes(q) ||
+        (ownerRow.crp ?? '').toLowerCase().includes(q)
+      ) {
+        return true
+      }
+      return cl.membros.some(
+        (m) =>
+          m.nome.toLowerCase().includes(q) ||
+          m.email.toLowerCase().includes(q) ||
+          (m.crp ?? '').toLowerCase().includes(q),
+      )
+    })
+  }, [clinicas, psicologoById, search, accessFilter])
+
   const filteredPsicologos = useMemo(() => {
     const q = search.trim().toLowerCase()
     return psicologosWithAccess.filter(({ item, access }) => {
+      if (clinicGroupedUserIds.has(item.id)) return false
       if (accessFilter === 'trial' && access.state !== 'active_trial') return false
       if (accessFilter === 'pago' && access.state !== 'active_paid') return false
       if (
@@ -392,10 +462,43 @@ export function AdminPage() {
       return (
         item.nome.toLowerCase().includes(q) ||
         item.email.toLowerCase().includes(q) ||
-        (item.crp ?? '').toLowerCase().includes(q)
+        (item.crp ?? '').toLowerCase().includes(q) ||
+        (item.clinica_nome ?? '').toLowerCase().includes(q)
       )
     })
-  }, [psicologosWithAccess, search, accessFilter])
+  }, [psicologosWithAccess, clinicGroupedUserIds, search, accessFilter])
+
+  function toggleClinicaExpanded(id: string) {
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 1024
+    setExpandedClinicaIds((prev) => {
+      const nextOpen = !prev[id]
+      if (isMobile) {
+        return nextOpen ? { [id]: true } : {}
+      }
+      return { ...prev, [id]: nextOpen }
+    })
+  }
+
+  async function handleEnviarLinkRedefinirSenha(item: AdminPsicologoRow) {
+    const ok = window.confirm(
+      `Enviar link de redefinição de senha para o e-mail ${item.email} (${item.nome})?\n\nA pessoa escolhe a própria nova senha pelo link — ninguém do suporte vê ou digita a senha dela.`,
+    )
+    if (!ok) return
+    setError(null)
+    setSuccess(null)
+    setBusyId(item.id)
+    try {
+      const res = await enviarLinkRedefinirSenhaAdmin(item.id)
+      setSuccess(res.mensagem)
+      await loadPainel()
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Não foi possível enviar o link de redefinição agora.',
+      )
+    } finally {
+      setBusyId(null)
+    }
+  }
 
   const counts = useMemo(() => {
     let emTeste = 0
@@ -1325,10 +1428,10 @@ export function AdminPage() {
                   cadastrais (mantendo sigilo clínico CFP).
                 </CardDescription>
               </div>
-              <div className="relative w-full sm:w-72">
+              <div className="relative w-full sm:w-80">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <Input
-                  placeholder="Buscar por nome, e-mail ou CRP..."
+                  placeholder="Buscar por clínica, psicólogo, e-mail ou CRP..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="pl-9 h-9 text-xs"
@@ -1363,13 +1466,55 @@ export function AdminPage() {
             </div>
           </CardHeader>
 
-          <CardContent className="pt-5">
-            {filteredPsicologos.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 py-10 text-center text-sm text-slate-500">
-                Nenhum psicólogo encontrado neste filtro.
-              </div>
-            ) : (
+          <CardContent className="pt-5 space-y-5">
+            {isSuperAdmin && filteredClinicas.length > 0 && (
               <div className="space-y-3">
+                <p className="text-xs font-bold uppercase tracking-wider text-blue-800">
+                  Clínicas e afiliados ({filteredClinicas.length})
+                </p>
+                {filteredClinicas.map((cl) => {
+                  const ownerRow = psicologoById.get(cl.dono_psicologo_id)
+                  if (!ownerRow) return null
+                  const q = search.trim().toLowerCase()
+                  const autoExpandBySearch =
+                    q.length > 0 &&
+                    cl.afiliados.some(
+                      (af) =>
+                        af.nome.toLowerCase().includes(q) || af.email.toLowerCase().includes(q),
+                    )
+                  return (
+                    <ClinicaAdminCard
+                      key={cl.id}
+                      clinica={cl}
+                      ownerRow={ownerRow}
+                      expanded={Boolean(expandedClinicaIds[cl.id]) || autoExpandBySearch}
+                      onToggleExpand={() => toggleClinicaExpanded(cl.id)}
+                      onUpdated={loadPainel}
+                      onSuccessMessage={(msg) => {
+                        setError(null)
+                        setSuccess(msg)
+                      }}
+                      onErrorMessage={(msg) => {
+                        setSuccess(null)
+                        setError(msg)
+                      }}
+                    />
+                  )
+                })}
+              </div>
+            )}
+
+            {filteredClinicas.length === 0 && filteredPsicologos.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 py-10 text-center text-sm text-slate-500">
+                Nenhuma clínica ou psicólogo encontrado neste filtro.
+              </div>
+            ) : filteredPsicologos.length > 0 ? (
+              <div className="space-y-3">
+                {isSuperAdmin && filteredClinicas.length > 0 && (
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500 pt-2">
+                    Psicólogos individuais ({filteredPsicologos.length})
+                  </p>
+                )}
                 {filteredPsicologos.map(({ item, access }) => {
                   const st = statusLabels[item.status_conta]
                   const isBusy = busyId === item.id
@@ -1634,13 +1779,10 @@ export function AdminPage() {
                               size="sm"
                               variant="outline"
                               disabled={isBusy}
-                              onClick={() => {
-                                setCustomPassword('')
-                                setResetTarget({ id: item.id, nome: item.nome, email: item.email })
-                              }}
+                              onClick={() => void handleEnviarLinkRedefinirSenha(item)}
                             >
                               <KeyRound className="h-3.5 w-3.5" />
-                              Resetar senha
+                              Enviar link pra redefinir a senha
                             </Button>
                           )}
 
@@ -1830,7 +1972,7 @@ export function AdminPage() {
                   )
                 })}
               </div>
-            )}
+            ) : null}
           </CardContent>
         </Card>
       )}

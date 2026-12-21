@@ -39,6 +39,9 @@ export interface AdminPsicologoRow {
   clinica_nome: string | null
   cidade_uf: string | null
   role: 'psicologo'
+  tipo_acesso?: 'psicologo' | 'secretaria'
+  clinica_id?: string | null
+  clinica_papel?: 'conta_principal' | 'psicologo_afiliado' | 'secretaria' | null
   status_conta: StatusConta
   aprovado_em: string | null
   observacao_admin: string | null
@@ -50,6 +53,10 @@ export interface AdminPsicologoRow {
   trial_ends_at: string | null
   paid_until: string | null
   desconto_proxima_fatura_percent: number | string | null
+  desconto_valor_fixo?: number | string | null
+  desconto_motivo?: string | null
+  desconto_inicio?: string | null
+  desconto_fim?: string | null
   asaas_customer_id: string | null
   ia_limite_mensal: number | null
   thami_limite_diario: number | null
@@ -187,10 +194,60 @@ export interface AdminThamiUsoMensalRow {
   ultima_mensagem_em: string | null
 }
 
+export interface AdminClinicaMembroRow {
+  id: string
+  clinica_id: string
+  psicologo_id: string
+  papel: 'conta_principal' | 'psicologo_afiliado' | 'secretaria'
+  status: 'ativo' | 'pausado' | 'desligado'
+  compartilhar_agenda_nivel: string
+  valor_acesso_personalizado: number | string | null
+  desconto_percent: number | string | null
+  desconto_motivo: string | null
+  desconto_inicio: string | null
+  desconto_fim: string | null
+  adicionado_em: string
+  nome: string
+  email: string
+  crp: string | null
+  status_conta: StatusConta
+  status_assinatura: StatusAssinatura | null
+  paid_until: string | null
+  trial_ends_at: string | null
+  valor_final_acesso: number
+  desconto_origem: 'nenhum' | 'acesso' | 'clinica'
+  desconto_motivo_efetivo: string | null
+  desconto_inicio_efetivo: string | null
+  desconto_fim_efetivo: string | null
+}
+
+export interface AdminClinicaRow {
+  id: string
+  nome: string
+  dono_psicologo_id: string
+  modo_cobranca: 'centralizada' | 'compartilhada'
+  proximo_modo_cobranca: 'centralizada' | 'compartilhada' | null
+  agenda_compartilhada_nivel_padrao: string
+  desconto_valor_fixo_acesso: number | string | null
+  desconto_percent: number | string | null
+  desconto_motivo: string | null
+  desconto_inicio: string | null
+  desconto_fim: string | null
+  aviso_pagamento_falho_em: string | null
+  created_at: string
+  acessos_pagantes: number
+  total_afiliados: number
+  tem_secretaria_gratis: boolean
+  valor_total_mensal: number
+  membros: AdminClinicaMembroRow[]
+  afiliados: AdminClinicaMembroRow[]
+}
+
 export interface AdminPainelResponse {
   ok: true
   actor: AdminActorInfo
   psicologos: AdminPsicologoRow[]
+  clinicas?: AdminClinicaRow[]
   colaboradores: AdminColaboradorRow[]
   cobrancasAssinatura: AdminCobrancaAssinaturaRow[]
   auditLogs: AdminAuditLogRow[]
@@ -580,4 +637,39 @@ export function checarVigiaAgoraAdmin() {
     timestamp: string
     services: Record<string, { ok: boolean; ms: number; detalhe: string }>
   }>({ acao: 'checar_vigia_agora' })
+}
+
+export function definirDescontoClinicaOuAcesso(params: {
+  escopo: 'clinica' | 'acesso'
+  clinicaId?: string
+  psicologoId?: string
+  valorFixo?: number | null
+  percentual?: number | null
+  motivo?: string
+  dataInicio?: string | null
+  dataFim?: string | null
+  limpar?: boolean
+}) {
+  return callAdminApi<{ ok: true }>({
+    acao: 'definir_desconto_clinica_ou_acesso',
+    ...params,
+  })
+}
+
+export function alterarStatusMembroClinica(params: {
+  clinicaId: string
+  psicologoId: string
+  operacao: 'pausar' | 'reativar' | 'desligar'
+}) {
+  return callAdminApi<{ ok: true }>({
+    acao: 'alterar_status_membro_clinica',
+    ...params,
+  })
+}
+
+export function enviarLinkRedefinirSenhaAdmin(targetId: string) {
+  return callAdminApi<{ ok: true; email: string; mensagem: string }>({
+    acao: 'enviar_link_redefinir_senha',
+    targetId,
+  })
 }

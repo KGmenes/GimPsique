@@ -718,6 +718,21 @@ export function AdminRoute() {
   return <Outlet />
 }
 
+export function isSecretaryProfile(
+  psicologo: { tipo_acesso?: string; clinica_papel?: string | null } | null | undefined,
+): boolean {
+  return psicologo?.tipo_acesso === 'secretaria' || psicologo?.clinica_papel === 'secretaria'
+}
+
+export function PsychologistOnlyRoute() {
+  const { psicologo, loading } = useAuth()
+  if (loading) return <FullPageLoader />
+  if (isSecretaryProfile(psicologo)) {
+    return <Navigate to="/" replace />
+  }
+  return <Outlet />
+}
+
 export function PublicOnlyRoute() {
   const { user, psicologo, loading } = useAuth()
 

@@ -1,6 +1,6 @@
 /**
  * DOCUMENTAÇÃO COMPLETA DO SISTEMA — GIMPSIQUE
- * Versão: 1.7 | Data: 21/12/2026
+ * Versão: 1.8 | Data: 21/12/2026
  *
  * REGRAS INEGOCIÁVEIS:
  * - Visível APENAS para o administrador principal (Kevin) e colaboradores expressamente autorizados.
@@ -9,7 +9,7 @@
  * - Sempre atualizar JUNTO com o Manual da Thami (src/data/thamiManual.mjs) e o Cartão de Novidades.
  */
 
-export const DOC_VERSION = '1.7'
+export const DOC_VERSION = '1.8'
 export const DOC_DATE = '21/12/2026'
 
 export interface DocHistoricoItem {
@@ -35,6 +35,14 @@ export interface DocAssunto {
 }
 
 export const DOC_HISTORICO: DocHistoricoItem[] = [
+  {
+    versao: '1.8',
+    data: '21/12/2026',
+    titulo: 'Clínica com vários psicólogos (R$ 49/acesso) e 1 secretária grátis',
+    resumo:
+      'Menu Clínica / Equipe com convites individuais (login próprio), sigilo absoluto de prontuários, agenda compartilhada opcional, 1 secretária gratuita por clínica (agenda + pagamentos, zero prontuário), cobrança centralizada ou compartilhada, saída preservando 100% dos dados do psicólogo e Admin com cartões de clínica + botão Afiliados (+) + link de redefinição de senha.',
+    assuntoId: 'clinicas-multiplos-acessos',
+  },
   {
     versao: '1.7',
     data: '21/12/2026',
@@ -496,7 +504,7 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
     oQueE:
       'Área restrita ao administrador principal (e colaboradores limitados apenas às permissões concedidas) para gerenciar contas, cobranças SaaS, limites de IA, suporte e operação.',
     comoFunciona: [
-      'Psicólogos: cards recolhíveis (status, teste/pago/vencendo/bloqueado), liberar X dias de acesso, definir desconto %, ajustar limite mensal de IA/diário da Thami, confirmar e-mail manualmente, resetar senha, suspender ou remover conta.',
+      'Psicólogos e Clínicas: clínicas aparecem agrupadas no cartão da dona da clínica (com quantidade de afiliados, valor total já com desconto, situação do pagamento e botão "Afiliados (+)" abrindo cada acesso com desconto por clínica ou por acesso, pausar, desligar e "Enviar link pra redefinir a senha" sem nunca ver/trocar a senha na mão). Psicólogos individuais continuam aparecendo como antes, com busca por clínica ou psicólogo no topo.',
       'Financeiro SaaS: mensalidades, baixas manuais e recibos das assinaturas pagas ao GimPsique.',
       'Uso de IA & Thami: limites padrão globais e contadores de uso mensal por conta.',
       'Sugestões / Pedidos de Jogos / SeedMKT / Vitrine Digital: leitura e atualização de status das solicitações enviadas pelos psicólogos.',
@@ -563,6 +571,47 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
       'Misturar o progresso de onboarding entre contas de psicólogos.',
     ],
     palavrasChave: ['tutorial', 'primeiro acesso', 'onboarding', 'progresso', 'cadastro', 'pular', 'rever'],
+  },
+  {
+    id: 'clinicas-multiplos-acessos',
+    numero: '20',
+    categoria: 'Clínicas e Equipes',
+    titulo: 'Clínica com vários psicólogos (R$ 49/acesso) e secretária grátis',
+    resumo:
+      'Conta principal + psicólogos afiliados com login individual, sigilo absoluto de prontuários, 1 secretária gratuita, agenda compartilhada opcional, cobrança centralizada/compartilhada e gestão no Admin.',
+    oQueE:
+      'Permite que clínicas com vários psicólogos trabalhem juntas no GimPsique pagando R$ 49,00/mês por psicólogo ativo (com 1 secretária gratuita por clínica), mantendo sigilo clínico absoluto e total portabilidade dos dados de cada profissional.',
+    comoFunciona: [
+      'A conta principal ativa a clínica em Clínica / Equipe e envia convites de uso único (link /convite-clinica/:token) para cada psicólogo ou para 1 secretária gratuita criar o próprio login e senha — nunca há senha compartilhada.',
+      'Sigilo absoluto: cada psicólogo vê apenas os próprios pacientes, prontuários e financeiro (RLS preservado nas tabelas clínicas). A conta principal vê apenas números agregados e agendas liberadas; nunca vê prontuário alheio.',
+      'Agenda compartilhada só se quiser: exige liberação da clínica e escolha individual de cada psicólogo (não compartilhar, só horários ocupados e livres, ou agenda completa sem prontuário).',
+      'Secretária / Recepção (1 acesso grátis por clínica, não entra na mensalidade): acessa tela própria de Recepção para marcar, remarcar e confirmar presença, consultar nome e telefone de pacientes e acompanhar pagamentos/cobranças prontas no WhatsApp — nunca acessa prontuários, indicadores emocionais, preços, descontos ou assinatura.',
+      'Cobrança: padrão centralizada (conta principal paga todos os acessos numa cobrança só no Asaas; em falha, a conta principal é avisada antes de pausar qualquer acesso), podendo alternar para compartilhada (cada um paga o seu, valendo na próxima cobrança sem cobrar duas vezes). Os 14 dias grátis valem uma vez para a clínica toda.',
+      'Descontos por volume ou por acesso (valor fixo por acesso ou %) são concedidos exclusivamente pelo Kevin no Admin, com motivo registrado e vigência opcional; a clínica só enxerga o valor final.',
+      'Desligamento ou saída da clínica: vínculo encerra na hora e para de contar na próxima cobrança; o psicólogo mantém 100% dos próprios pacientes, prontuários e financeiro, pode exportar tudo e seguir como conta própria por R$ 49/mês sem a clínica enxergar mais nada.',
+      'Todas as liberações, mudanças de regra e desligamentos ficam registradas em clinica_auditoria (quem fez, quando e o quê).',
+    ],
+    logicaPorTras:
+      'Manter as tabelas clínicas com RLS individual por psicologo_id e servir a agenda compartilhada e a recepção exclusivamente por projeção restrita no servidor garante que nenhuma mudança de tela jamais vaze um prontuário.',
+    nuncaPodeAcontecer: [
+      'Conta principal, colega psicólogo ou secretária visualizar prontuário, evolução, anotação privada ou indicador emocional de paciente de outro psicólogo.',
+      'Compartilhar senha entre profissionais ou o admin ver/trocar a senha na mão em vez de enviar link de redefinição.',
+      'Cobrar pela 1ª secretária da clínica ou permitir que psicólogo/clínica altere o próprio preço ou desconto.',
+      'Apagar pacientes ou prontuários de um psicólogo quando ele sai ou é desligado da clínica.',
+      'Cobrar duas vezes no mesmo mês ao trocar entre cobrança centralizada e compartilhada.',
+    ],
+    palavrasChave: [
+      'clinica',
+      'equipe',
+      'afiliados',
+      'secretaria',
+      'recepcao',
+      'agenda compartilhada',
+      'centralizada',
+      'compartilhada',
+      'desconto clinica',
+      'sair da clinica',
+    ],
   },
 ]
 

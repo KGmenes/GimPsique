@@ -1602,6 +1602,64 @@ export async function executarAuthSecurityAction(params: {
         return { status: 400, payload: { error: weakReason } }
       }
 
+      // 1. Verifica link temporário de uso único enviado pelo Admin (public.password_reset_links)
+      if (pool) {
+        const tokenHash = sha256(token)
+        const linkClient = await pool.connect()
+        try {
+          await linkClient.query('BEGIN')
+          const linkRes = await linkClient.query<{
+            id: string
+            psicologo_id: string
+            auth_user_id: string
+          }>(
+            `SELECT id, psicologo_id, auth_user_id
+             FROM public.password_reset_links
+             WHERE token_hash = $1
+               AND usado_em IS NULL
+               AND expires_at > NOW()
+             FOR UPDATE`,
+            [tokenHash],
+          )
+          if (linkRes.rows[0]) {
+            const resetLink = linkRes.rows[0]
+            const hashedPassword = hashBetterAuthPassword(newPassword)
+            const upd = await linkClient.query(
+              `UPDATE neon_auth.account
+               SET password = $1, "updatedAt" = NOW()
+               WHERE "userId" = $2::uuid AND "providerId" = 'credential'`,
+              [hashedPassword, resetLink.auth_user_id],
+            )
+            if (upd.rowCount === 0) {
+              await linkClient.query(
+                `INSERT INTO neon_auth.account (id, "accountId", "providerId", "userId", password, "createdAt", "updatedAt")
+                 VALUES (gen_random_uuid(), $1, 'credential', $1::uuid, $2, NOW(), NOW())`,
+                [resetLink.auth_user_id, hashedPassword],
+              )
+            }
+            await linkClient.query(`DELETE FROM neon_auth.session WHERE "userId" = $1::uuid`, [
+              resetLink.auth_user_id,
+            ])
+            await linkClient.query(
+              `UPDATE public.password_reset_links SET usado_em = NOW() WHERE id = $1`,
+              [resetLink.id],
+            )
+            await linkClient.query('COMMIT')
+            return { status: 200, payload: { ok: true } }
+          }
+          await linkClient.query('ROLLBACK')
+        } catch (err) {
+          await linkClient.query('ROLLBACK').catch(() => {})
+          console.error('[GimPsique redefinir_senha link]', err)
+          return {
+            status: 500,
+            payload: { error: 'Não foi possível redefinir sua senha agora. Tente novamente.' },
+          }
+        } finally {
+          linkClient.release()
+        }
+      }
+
       const authBase = neonAuthUrl?.trim().replace(/\/+$/, '')
       if (!authBase) {
         return {

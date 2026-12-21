@@ -93,6 +93,9 @@ export interface Psicologo {
   duracao_sessao_padrao: number | null
   bio_assinatura: string | null
   role: UserRole
+  tipo_acesso?: 'psicologo' | 'secretaria'
+  clinica_id?: string | null
+  clinica_papel?: 'conta_principal' | 'psicologo_afiliado' | 'secretaria' | null
   status_conta: StatusConta
   permissoes_colaborador?: Partial<PermissoesColaborador> | null
   aprovado_em?: string | null
@@ -104,6 +107,10 @@ export interface Psicologo {
   trial_ends_at?: string | null
   paid_until?: string | null
   desconto_proxima_fatura_percent?: number | string | null
+  desconto_valor_fixo?: number | string | null
+  desconto_motivo?: string | null
+  desconto_inicio?: string | null
+  desconto_fim?: string | null
   asaas_customer_id?: string | null
   backup_email_ativo?: boolean
   backup_email_destino?: string | null

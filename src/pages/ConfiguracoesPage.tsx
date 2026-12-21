@@ -33,6 +33,8 @@ import {
   User,
 } from 'lucide-react'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
+import { isSecretaryProfile } from '@/components/auth/RouteGuards'
+import { obterEstadoClinica, type ClinicaEstadoResponse } from '@/lib/clinicaApi'
 import { ConsultorioEnderecosSection } from '@/components/configuracoes/ConsultorioEnderecosSection'
 import { canAccessDocumentacaoSistema } from '@/components/configuracoes/DocumentacaoUpdateBanner'
 import {
@@ -519,6 +521,22 @@ export function ConfiguracoesPage() {
       active = false
     }
   }, [psicologo?.id])
+
+  const [clinicState, setClinicState] = useState<ClinicaEstadoResponse | null>(null)
+  const isSecretaria = isSecretaryProfile(psicologo)
+
+  useEffect(() => {
+    if (!psicologo?.id || isSecretaria) return
+    let active = true
+    void obterEstadoClinica()
+      .then((res) => {
+        if (active) setClinicState(res)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [psicologo?.id, isSecretaria])
 
   // Aplica prévia ao vivo da cor, tema e tamanho da fonte enquanto edita nas Configurações
   useEffect(() => {
@@ -1284,6 +1302,14 @@ export function ConfiguracoesPage() {
     } finally {
       setSaving(false)
     }
+  }
+
+  if (isSecretaria) {
+    return (
+      <div className="space-y-6 max-w-4xl">
+        <SegurancaContaSection />
+      </div>
+    )
   }
 
   return (
@@ -2463,7 +2489,60 @@ export function ConfiguracoesPage() {
                             : 'Período de teste grátis'}
                   </p>
                   <p className="text-xs text-slate-600">
-                    {subscriptionAccess.discountPercent > 0 ? (
+                    {clinicState?.papel_atual === 'conta_principal' &&
+                    clinicState.clinica?.modo_cobranca === 'centralizada' &&
+                    clinicState.resumo_cobranca ? (
+                      <>
+                        Clínica <strong>{clinicState.clinica.nome}</strong> •{' '}
+                        <strong>
+                          {clinicState.resumo_cobranca.acessos_pagantes ?? 1} acesso(s) ativo(s)
+                        </strong>
+                        {clinicState.resumo_cobranca.tem_secretaria_gratis
+                          ? ' + 1 secretária grátis'
+                          : ''}{' '}
+                        • Valor mensal total:{' '}
+                        <strong className="text-blue-900">
+                          {formatCurrency(clinicState.resumo_cobranca.valor_mensal_final ?? 49)}/mês
+                        </strong>
+                        {clinicState.resumo_cobranca.desconto_clinica_ativo && (
+                          <span className="ml-1 font-semibold text-emerald-700">
+                            (desconto aplicado: {clinicState.resumo_cobranca.desconto_clinica_motivo})
+                          </span>
+                        )}
+                      </>
+                    ) : clinicState?.papel_atual === 'psicologo_afiliado' &&
+                      clinicState.clinica?.modo_cobranca === 'centralizada' ? (
+                      <>
+                        Sua assinatura está coberta pela cobrança centralizada da clínica{' '}
+                        <strong>{clinicState.clinica.nome}</strong> (paga pela conta principal).
+                      </>
+                    ) : clinicState?.meu_membro?.pricing?.descontoAplicado ? (
+                      <>
+                        Valor padrão {formatCurrency(clinicState.meu_membro.pricing.valorBase)}/mês •{' '}
+                        <strong className="text-emerald-700">
+                          Valor final com desconto:{' '}
+                          {formatCurrency(clinicState.meu_membro.pricing.valorFinal)}/mês
+                        </strong>{' '}
+                        ({clinicState.meu_membro.pricing.descontoMotivo}
+                        {clinicState.meu_membro.pricing.descontoFim
+                          ? ` até ${formatShortDatePtBr(clinicState.meu_membro.pricing.descontoFim)}`
+                          : ''}
+                        )
+                      </>
+                    ) : clinicState?.meu_preco?.descontoAplicado ? (
+                      <>
+                        Valor padrão {formatCurrency(clinicState.meu_preco.valorBase)}/mês •{' '}
+                        <strong className="text-emerald-700">
+                          Valor final com desconto:{' '}
+                          {formatCurrency(clinicState.meu_preco.valorFinal)}/mês
+                        </strong>{' '}
+                        ({clinicState.meu_preco.descontoMotivo}
+                        {clinicState.meu_preco.descontoFim
+                          ? ` até ${formatShortDatePtBr(clinicState.meu_preco.descontoFim)}`
+                          : ''}
+                        )
+                      </>
+                    ) : subscriptionAccess.discountPercent > 0 ? (
                       <>
                         Valor normal {formatCurrency(subscriptionAccess.basePrice)}/mês •{' '}
                         <strong className="text-emerald-700">
@@ -2474,13 +2553,17 @@ export function ConfiguracoesPage() {
                     ) : (
                       <>
                         Plano mensal:{' '}
-                        <strong>{formatCurrency(subscriptionAccess.basePrice)}/mês</strong> •
+                        <strong>{formatCurrency(subscriptionAccess.basePrice)}/mês por acesso</strong> •
                         Pagamento hospedado no Asaas (o GimPsique nunca guarda dados de cartão).
                       </>
                     )}
                   </p>
                 </div>
 
+                {!(
+                  clinicState?.papel_atual === 'psicologo_afiliado' &&
+                  clinicState.clinica?.modo_cobranca === 'centralizada'
+                ) && (
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <Button
                     type="button"
@@ -2502,6 +2585,7 @@ export function ConfiguracoesPage() {
                     )}
                   </Button>
                 </div>
+                )}
               </div>
 
               {subscriptionAccess.discountPercent > 0 && (

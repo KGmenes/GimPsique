@@ -4,6 +4,7 @@ import { Pool } from 'pg'
 
 const MAX_BODY_BYTES = 128 * 1024
 const CONFIRMED_EVENTS = new Set(['PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED'])
+const OVERDUE_EVENTS = new Set(['PAYMENT_OVERDUE', 'PAYMENT_REPROVED_BY_RISK_ANALYSIS'])
 const UUID_REF_REGEX = /^gimpsique:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
 
 interface VercelLikeRequest extends IncomingMessage {
@@ -107,7 +108,7 @@ export async function executarAsaasWebhook(params: {
   const payload = body as AsaasWebhookBody
   const eventName = typeof payload.event === 'string' ? payload.event.trim().toUpperCase() : ''
 
-  if (!CONFIRMED_EVENTS.has(eventName)) {
+  if (!CONFIRMED_EVENTS.has(eventName) && !OVERDUE_EVENTS.has(eventName)) {
     return { status: 200, payload: { ok: true, ignored: true, event: eventName } }
   }
 
@@ -214,6 +215,32 @@ export async function executarAsaasWebhook(params: {
       return { status: 200, payload: { ok: true, matched: false } }
     }
 
+    // 1B. Se for aviso de pagamento atrasado/falho em clínica centralizada, avisa a conta principal
+    //     antes de pausar qualquer acesso da equipe!
+    if (OVERDUE_EVENTS.has(eventName)) {
+      await client.query(
+        `UPDATE public.clinicas
+         SET aviso_pagamento_falho_em = NOW(), updated_at = NOW()
+         WHERE dono_psicologo_id = $1 AND modo_cobranca = 'centralizada'`,
+        [prof.id],
+      )
+      await client.query(
+        `INSERT INTO public.assinatura_eventos
+           (psicologo_id, tipo, descricao, valor, external_event_id, metadata)
+         VALUES ($1, 'pagamento_pendente', $2, $3, $4, $5::jsonb)
+         ON CONFLICT (external_event_id) DO NOTHING`,
+        [
+          prof.id,
+          'Pagamento pendente/falho no Asaas. A conta principal foi avisada antes de pausar qualquer acesso.',
+          paymentValue,
+          `asaas:overdue:${paymentId}`,
+          JSON.stringify({ asaas_event: eventName, asaas_payment_id: paymentId }),
+        ],
+      )
+      await client.query('COMMIT')
+      return { status: 200, payload: { ok: true, overdue_notified: true, psicologoId: prof.id } }
+    }
+
     // 2. Idempotência garantida por UNIQUE(external_event_id) baseado no payment.id do Asaas:
     //    mesmo que o Asaas envie PAYMENT_CONFIRMED e depois PAYMENT_RECEIVED (ou reenvie o webhook),
     //    o acesso só é estendido UMA única vez por pagamento!
@@ -268,6 +295,48 @@ export async function executarAsaasWebhook(params: {
     )
 
     const newPaidUntil = updateRes.rows[0]?.paid_until ?? null
+
+    // 3B. Se o pagador é conta principal de clínica em modo centralizado, estende paid_until de todos
+    //     os psicólogos afiliados ativos e aplica eventual troca agendada de modo na virada de ciclo!
+    const clinicOwned = await client.query<{
+      id: string
+      modo_cobranca: string
+      proximo_modo_cobranca: string | null
+    }>(
+      `SELECT id, modo_cobranca, proximo_modo_cobranca
+       FROM public.clinicas
+       WHERE dono_psicologo_id = $1
+       FOR UPDATE`,
+      [prof.id],
+    )
+    if (clinicOwned.rows[0]) {
+      const cl = clinicOwned.rows[0]
+      if (cl.modo_cobranca === 'centralizada' && newPaidUntil) {
+        await client.query(
+          `UPDATE public.psicologos p
+           SET paid_until = GREATEST(COALESCE(p.paid_until, $1::timestamptz), $1::timestamptz),
+               status_assinatura = 'ativa',
+               status_conta = 'ativo',
+               updated_at = NOW()
+           FROM public.clinica_membros m
+           WHERE m.clinica_id = $2
+             AND m.psicologo_id = p.id
+             AND m.status = 'ativo'
+             AND m.papel = 'psicologo_afiliado'`,
+          [newPaidUntil, cl.id],
+        )
+      }
+      await client.query(
+        `UPDATE public.clinicas
+         SET aviso_pagamento_falho_em = NULL,
+             modo_cobranca = COALESCE(proximo_modo_cobranca, modo_cobranca),
+             proximo_modo_cobranca = NULL,
+             proximo_modo_vigencia_em = NULL,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [cl.id],
+      )
+    }
 
     // 4. Consome desconto de uso único, se havia desconto ativo/aplicado nesta fatura
     const linkDiscount = Number(matchedCheckoutLink?.desconto_percent_aplicado ?? 0)
