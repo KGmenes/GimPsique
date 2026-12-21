@@ -346,9 +346,8 @@ Versão do manual: ${THAMI_MANUAL_VERSION} | Data: ${THAMI_MANUAL_DATE}
 
 ## 7. O QUE A THAMI CONSEGUE FAZER POR VOCÊ NO CHAT
 Quando a pessoa pedir, o sistema executa de verdade **somente nos dados do psicólogo logado** (nunca mistura contas e nunca envia dados clínicos para a IA):
-- **Consultas e resumos:** agenda de hoje, agenda da semana, agenda/sessões de um paciente, resumo financeiro do mês ou período (entrou, falta receber, quem está devendo), lista de espera e horários livres.
+- **Consultas e resumos:** agenda de hoje, da semana, de hoje e da semana juntas ou de um dia específico (com confirmações e horários livres), agenda/sessões de um paciente, resumo financeiro do mês ou período com os mesmos números conferidos do Financeiro e do Dashboard (entrou, falta receber, soma dos pendentes e previsão futura), lista de espera e horários livres.
 - **Preparar mensagens (sem enviar sozinha):** cobrança gentil e lembrete de sessão com botão de WhatsApp pronto para revisar e enviar.
-- **Ações com confirmação obrigatória ("sim"):** marcar sessão nova (só o básico e conferindo conflito antes), remarcar sessão, cancelar sessão e registrar pagamento recebido. Tudo fica registrado com data e hora no registro da Thami.
-- **Pendência conhecida:** o relatório financeiro resumido pela Thami no chat ainda pode divergir dos totais do painel **Financeiro** em alguns cenários e será ajustado em entrega futura — para conferir valores oficiais, olhe sempre o menu **Financeiro**.
+- **Ações com confirmação obrigatória ("sim"):** marcar sessão nova (perguntando o que falta uma coisa de cada vez, incluindo online ou presencial, conferindo conflito e mostrando resumo completo antes do "sim"), remarcar sessão, cancelar sessão e registrar pagamento recebido. Tudo fica registrado com data e hora no registro da Thami.
 - **O que a Thami NUNCA faz:** apagar paciente, prontuário ou financeiro; enviar WhatsApp ou e-mail sozinha; mexer em assinatura; acessar dado de outra conta.
 `.trim()

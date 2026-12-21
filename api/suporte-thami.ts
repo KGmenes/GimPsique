@@ -645,9 +645,9 @@ function extractDateIsoFromMessage(text: string): string | null {
   const norm = normalizeText(text)
   const today = getSaoPauloNowParts()
 
-  if (/\bhoje\b/.test(norm)) return today.dateIso
-  if (/\bamanha\b/.test(norm)) return addDaysToIso(today.dateIso, 1)
   if (/\bdepois de amanha\b/.test(norm)) return addDaysToIso(today.dateIso, 2)
+  if (/\bamanha\b/.test(norm)) return addDaysToIso(today.dateIso, 1)
+  if (/\bhoje\b/.test(norm)) return today.dateIso
 
   // dd/mm/aaaa ou dd/mm
   const brMatch = norm.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\b/)
@@ -773,11 +773,195 @@ function extractPaymentMethod(text: string): string {
   return 'pix'
 }
 
-function extractModalidade(text: string): 'presencial' | 'online' | null {
+function extractModalidade(
+  text: string,
+  savedDefault?: 'presencial' | 'online' | null,
+): 'presencial' | 'online' | null {
   const norm = normalizeText(text)
-  if (/\bpresencial\b|\bconsultorio\b/.test(norm)) return 'presencial'
-  if (/\bonline\b|\bteleconsulta\b|\bvideo\b/.test(norm)) return 'online'
+  if (/\bpresencial\b|\bconsultorio\b|\bna clinica\b|\bpessoalmente\b/.test(norm)) return 'presencial'
+  if (/\bonline\b|\bteleconsulta\b|\bvideo\b|\bremoto\b|\bmeet\b|\bzoom\b/.test(norm)) return 'online'
+  if (savedDefault && /\b(padrao|meu padrao|o padrao|tanto faz)\b/.test(norm)) {
+    return savedDefault
+  }
   return null
+}
+
+function extractDurationMinutes(text: string, allowBareNumber = false): number | null {
+  const norm = normalizeText(text)
+  const hm = norm.match(/\b(\d)\s*h(?:ora)?s?\s*(?:e\s*)?([1-5]\d)\b/)
+  if (hm) {
+    const mins = Number(hm[1]) * 60 + Number(hm[2])
+    if (mins >= 15 && mins <= 240) return mins
+  }
+  if (/\b1\s*hora\s*e\s*meia\b|\b1h30\b/.test(norm)) return 90
+  const hoursOnly = norm.match(/\b([1-3])\s*horas?\b/)
+  if (hoursOnly) {
+    const mins = Number(hoursOnly[1]) * 60
+    if (mins >= 15 && mins <= 240) return mins
+  }
+  const minsMatch = norm.match(/\b(\d{2,3})\s*(?:min|mins|minutos?)\b/)
+  if (minsMatch) {
+    const mins = Number(minsMatch[1])
+    if (mins >= 15 && mins <= 240) return mins
+  }
+  if (allowBareNumber) {
+    const bare = norm.match(/^\s*(\d{2,3})\s*$/)
+    if (bare) {
+      const mins = Number(bare[1])
+      if (mins >= 15 && mins <= 240) return mins
+    }
+  }
+  return null
+}
+
+function normalizeDateOnlyIso(value: unknown): string | null {
+  if (!value) return null
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10)
+  }
+  const m = String(value).trim().match(/^(\d{4}-\d{2}-\d{2})/)
+  return m ? m[1] : null
+}
+
+function roundMoney2(v: number): number {
+  return Math.round(v * 100) / 100
+}
+
+// Regras de cálculo 100% espelhadas de src/lib/sessionBilling.ts e FinanceiroPage.tsx / DashboardPage.tsx
+function isAbsenceStatusThami(status: string): boolean {
+  return status === 'falta' || status === 'falta_justificada'
+}
+
+function isNonBillableStatusThami(status: string): boolean {
+  return status === 'cancelada' || status === 'remarcada' || status === 'aguardando_confirmacao'
+}
+
+function isSessaoCobravelThami(s: { status: string; cobrar_falta: boolean | null }): boolean {
+  if (isNonBillableStatusThami(s.status)) return false
+  if (isAbsenceStatusThami(s.status)) return Boolean(s.cobrar_falta)
+  return true
+}
+
+function getEffectivePaymentStatusThami(s: {
+  status_pagamento: string | null
+  valor: number | string | null
+}): string {
+  const st = s.status_pagamento || 'pendente'
+  if (st === 'isento' || st === 'parcial') return st
+  if (st === 'pendente' && s.valor !== null && s.valor !== undefined && Number(s.valor) <= 0) {
+    return 'isento'
+  }
+  return st
+}
+
+function getSessionReceivedAmountThami(s: {
+  status: string
+  status_pagamento: string | null
+  valor: number | string | null
+  valor_recebido: number | string | null
+  tratamento_cancelamento: string | null
+}): number {
+  if (s.tratamento_cancelamento === 'estorno' || s.tratamento_cancelamento === 'credito') {
+    return 0
+  }
+  const effective = getEffectivePaymentStatusThami(s)
+  const total = Math.max(0, Number(s.valor ?? 0))
+  if (effective === 'pago') {
+    if (s.valor_recebido !== null && s.valor_recebido !== undefined && Number.isFinite(Number(s.valor_recebido))) {
+      return Math.max(0, Number(s.valor_recebido))
+    }
+    return total
+  }
+  if (effective === 'parcial') {
+    const rec = Number(s.valor_recebido ?? 0)
+    return Number.isFinite(rec) ? Math.max(0, Math.min(rec, total || rec)) : 0
+  }
+  return 0
+}
+
+function shouldCountSessionAsRecebidoThami(s: {
+  status: string
+  status_pagamento: string | null
+  valor: number | string | null
+  valor_recebido: number | string | null
+  tratamento_cancelamento: string | null
+}): boolean {
+  if (s.tratamento_cancelamento === 'estorno' || s.tratamento_cancelamento === 'credito') {
+    return false
+  }
+  const effective = getEffectivePaymentStatusThami(s)
+  if (effective !== 'pago' && effective !== 'parcial') return false
+  if (s.status === 'cancelada' && s.tratamento_cancelamento !== 'manter_receita') {
+    return false
+  }
+  return getSessionReceivedAmountThami(s) > 0
+}
+
+function getSessionPendingAmountThami(s: {
+  status: string
+  cobrar_falta: boolean | null
+  status_pagamento: string | null
+  valor: number | string | null
+  valor_recebido: number | string | null
+  tratamento_cancelamento: string | null
+}): number {
+  if (!isSessaoCobravelThami(s)) return 0
+  const effective = getEffectivePaymentStatusThami(s)
+  const total = Math.max(0, Number(s.valor ?? 0))
+  if (effective === 'pendente') return total
+  if (effective === 'parcial') {
+    return Math.max(0, roundMoney2(total - getSessionReceivedAmountThami(s)))
+  }
+  return 0
+}
+
+function shouldIncludeSessionInFinanceiroThami(s: {
+  status: string
+  cobrar_falta: boolean | null
+  status_pagamento: string | null
+  valor: number | string | null
+  valor_recebido: number | string | null
+  tratamento_cancelamento: string | null
+}): boolean {
+  if (s.tratamento_cancelamento === 'manter_receita') return true
+  if (s.tratamento_cancelamento === 'estorno' || s.tratamento_cancelamento === 'credito') return true
+  if (s.status === 'cancelada') return false
+  if (isSessaoCobravelThami(s)) return true
+  return shouldCountSessionAsRecebidoThami(s)
+}
+
+function isBookingFollowUpAssistantText(text: string): boolean {
+  const norm = normalizeText(text)
+  return (
+    norm.includes('qual e o nome do paciente') ||
+    norm.includes('com qual deles voce quer marcar') ||
+    norm.includes('para qual dia') ||
+    norm.includes('qual horario') ||
+    norm.includes('sera online ou presencial') ||
+    norm.includes('qual a duracao da consulta') ||
+    norm.includes('qual outro horario voce prefere')
+  )
+}
+
+function getCurrentBookingUserMessages(historico: ChatHistoryItem[], currentMessage: string): string[] {
+  // Percorre de trás para frente apenas o fio atual de agendamento para não misturar conversas antigas
+  const thread: string[] = [currentMessage]
+  for (let i = historico.length - 1; i >= 0; i -= 1) {
+    const item = historico[i]
+    if (item.role === 'user') {
+      thread.unshift(item.text)
+      const n = normalizeText(item.text)
+      if (/(marc|agend)\w*/.test(n) && i > 0) {
+        const prev = historico[i - 1]
+        if (prev.role !== 'assistant' || !isBookingFollowUpAssistantText(prev.text)) {
+          break
+        }
+      }
+    } else if (!isBookingFollowUpAssistantText(item.text) && !normalizeText(item.text).includes('confere antes de eu gravar')) {
+      break
+    }
+  }
+  return thread
 }
 
 interface PatientSummaryRow {
@@ -871,249 +1055,25 @@ function findConflictsInRows(
 // ============================================================================
 // HANDLERS DETERMINÍSTICOS (ZERO VAZAMENTO PARA A IA, 100% SQL POR DONO)
 // ============================================================================
-async function handleResumoAgenda(
+async function computeFreeSlotsForDate(
   pool: Pool,
   psi: AuthenticatedPsicologo,
-  mode: 'hoje' | 'semana',
-): Promise<string> {
+  targetDateIso: string,
+): Promise<{ isWorkday: boolean; livres: string[]; iniStr: string; fimStr: string }> {
   const today = getSaoPauloNowParts()
-  const endDateIso = mode === 'hoje' ? today.dateIso : addDaysToIso(today.dateIso, 6)
-  const startTs = `${today.dateIso}T00:00:00-03:00`
-  const endTs = `${endDateIso}T23:59:59-03:00`
-
-  const res = await pool.query<{
-    id: string
-    data_hora: string
-    duracao_minutos: number | null
-    modalidade: string | null
-    status: string
-    confirmacao_paciente_status: string | null
-    paciente_nome: string
-  }>(
-    `SELECT s.id, s.data_hora, s.duracao_minutos, s.modalidade, s.status,
-            s.confirmacao_paciente_status, p.nome AS paciente_nome
-     FROM public.sessoes s
-     JOIN public.pacientes p ON p.id = s.paciente_id
-     WHERE s.psicologo_id = $1
-       AND s.data_hora >= $2::timestamptz
-       AND s.data_hora <= $3::timestamptz
-     ORDER BY s.data_hora ASC`,
-    [psi.id, startTs, endTs],
-  )
-
-  const rows = res.rows
-  const ativas = rows.filter((r) => !['cancelada', 'remarcada'].includes(r.status))
-  const confirmadas = ativas.filter(
-    (r) => r.confirmacao_paciente_status === 'confirmada' || r.status === 'confirmada',
-  )
-  const pediuRemarcar = ativas.filter(
-    (r) => r.confirmacao_paciente_status === 'remarcacao_solicitada',
-  )
-  const semResposta = ativas.filter(
-    (r) =>
-      ['agendada', 'aguardando_confirmacao'].includes(r.status) &&
-      !r.confirmacao_paciente_status,
-  )
-  const conflitos = findConflictsInRows(ativas)
-
-  const titulo =
-    mode === 'hoje'
-      ? `Resumo da sua agenda de hoje (${formatDateBrFromIso(today.dateIso)}):`
-      : `Resumo da sua agenda da semana (${formatDateBrFromIso(today.dateIso)} a ${formatDateBrFromIso(endDateIso)}):`
-
-  if (rows.length === 0) {
-    return `**${titulo}**\n\nVocê não tem sessões marcadas nesse período.\n\nQuer que eu mostre seus horários livres ou marque uma consulta?`
-  }
-
-  const lines: string[] = [
-    `**${titulo}**`,
-    `- Total de sessões ativas: **${ativas.length}** (confirmadas: **${confirmadas.length}**, sem resposta ainda: **${semResposta.length}**${pediuRemarcar.length > 0 ? `, pediram remarcação: **${pediuRemarcar.length}**` : ''}).`,
-  ]
-
-  if (conflitos.length > 0) {
-    lines.push('', '⚠️ **Atenção — conflito de horário:**')
-    conflitos.slice(0, 3).forEach((c) => lines.push(`- ${c}`))
-  }
-
-  lines.push('')
-  const preview = ativas.slice(0, 8)
-  for (const s of preview) {
-    const tag =
-      s.confirmacao_paciente_status === 'remarcacao_solicitada'
-        ? ' • pediu remarcação'
-        : s.confirmacao_paciente_status === 'confirmada' || s.status === 'confirmada'
-          ? ' • confirmada'
-          : s.status === 'realizada'
-            ? ' • realizada'
-            : s.status === 'aguardando_confirmacao'
-              ? ' • aguardando confirmação'
-              : ' • sem resposta'
-    lines.push(`- ${formatDateTimeBrFromSp(s.data_hora)} — **${s.paciente_nome}** (${s.modalidade || 'online'})${tag}`)
-  }
-  if (ativas.length > preview.length) {
-    lines.push(`- ... e mais ${ativas.length - preview.length} sessão(ões) em **Agenda**.`)
-  }
-
-  lines.push('', 'Quer que eu prepare lembrete de WhatsApp para alguém ou mostre horários livres?')
-  return lines.join('\n')
-}
-
-async function handleResumoFinanceiro(
-  pool: Pool,
-  psi: AuthenticatedPsicologo,
-  message: string,
-): Promise<string> {
-  const { year, month, label } = extractMonthYearFromMessage(message)
-  const monthStr = String(month).padStart(2, '0')
-  const lastDay = new Date(year, month, 0).getDate()
-  const startIso = `${year}-${monthStr}-01`
-  const endIso = `${year}-${monthStr}-${String(lastDay).padStart(2, '0')}`
-  const todayIso = getSaoPauloNowParts().dateIso
-
-  const [sesRes, txRes, cadRes] = await Promise.all([
-    pool.query<{
-      id: string
-      data_hora: string
-      status: string
-      status_pagamento: string | null
-      cobrar_falta: boolean | null
-      valor: number | null
-      valor_recebido: number | null
-      data_pagamento: string | null
-      ultima_cobranca_em: string | null
-      paciente_nome: string
-    }>(
-      `SELECT s.id, s.data_hora, s.status, s.status_pagamento, s.cobrar_falta,
-              s.valor, s.valor_recebido, s.data_pagamento, s.ultima_cobranca_em,
-              p.nome AS paciente_nome
-       FROM public.sessoes s
-       JOIN public.pacientes p ON p.id = s.paciente_id
-       WHERE s.psicologo_id = $1
-         AND (
-           (s.data_hora >= $2::timestamptz AND s.data_hora <= $3::timestamptz)
-           OR (s.data_pagamento >= $4::date AND s.data_pagamento <= $5::date)
-         )
-       ORDER BY s.data_hora ASC`,
-      [psi.id, `${startIso}T00:00:00-03:00`, `${endIso}T23:59:59-03:00`, startIso, endIso],
-    ),
-    pool.query<{ tipo: string; status: string; valor: number; data_vencimento: string }>(
-      `SELECT tipo, status, valor, data_vencimento
-       FROM public.transacoes_financeiras
-       WHERE psicologo_id = $1
-         AND data_vencimento >= $2::date
-         AND data_vencimento <= $3::date`,
-      [psi.id, startIso, endIso],
-    ),
-    pool.query<{ sem_cpf: number }>(
-      `SELECT count(*)::int AS sem_cpf
-       FROM public.pacientes
-       WHERE psicologo_id = $1 AND status = 'ativo' AND (cpf IS NULL OR btrim(cpf) = '')`,
-      [psi.id],
-    ),
-  ])
-
-  let recebido = 0
-  let pendenteRealizado = 0
-  let previsaoFutura = 0
-  let semCobrancaEnviada = 0
-  const devedores = new Map<string, number>()
-
-  for (const s of sesRes.rows) {
-    const val = Number(s.valor ?? 0)
-    const pago = s.status_pagamento === 'pago'
-    const isento = s.status_pagamento === 'isento' || val === 0
-    const sesDateIso = toSpDateIso(s.data_hora)
-    const inPeriod = sesDateIso >= startIso && sesDateIso <= endIso
-    const paidInPeriod =
-      s.data_pagamento && String(s.data_pagamento).slice(0, 10) >= startIso && String(s.data_pagamento).slice(0, 10) <= endIso
-
-    if (pago && (paidInPeriod || (!s.data_pagamento && inPeriod))) {
-      recebido += Number(s.valor_recebido ?? val)
-      continue
-    }
-
-    if (!inPeriod || isento) continue
-    if (s.status === 'cancelada') continue
-    if ((s.status === 'falta' || s.status === 'falta_justificada') && !s.cobrar_falta) continue
-
-    const isDoneOrCharged = s.status === 'realizada' || Boolean(s.cobrar_falta) || sesDateIso <= todayIso
-    if (isDoneOrCharged) {
-      pendenteRealizado += val
-      devedores.set(s.paciente_nome, (devedores.get(s.paciente_nome) ?? 0) + val)
-      if (!s.ultima_cobranca_em) semCobrancaEnviada += 1
-    } else {
-      previsaoFutura += val
-    }
-  }
-
-  let despesas = 0
-  for (const t of txRes.rows) {
-    if (t.status === 'cancelado') continue
-    const val = Number(t.valor ?? 0)
-    if (t.tipo === 'receita' && t.status === 'pago') recebido += val
-    if (t.tipo === 'despesa' && t.status === 'pago') despesas += val
-  }
-
-  const lines: string[] = [
-    `**Resumo financeiro de ${label} (números conferidos):**`,
-    `- **Entrou (recebido):** ${formatBrl(recebido)}`,
-    `- **Falta receber (sessões realizadas/cobradas):** ${formatBrl(pendenteRealizado)}`,
-    `- **Previsão de sessões futuras:** ${formatBrl(previsaoFutura)}`,
-  ]
-  if (despesas > 0) {
-    lines.push(`- **Despesas pagas no período:** ${formatBrl(despesas)}`)
-  }
-
-  if (devedores.size > 0) {
-    const ordered = [...devedores.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6)
-    lines.push('', '**Quem está com pagamento pendente:**')
-    for (const [nome, total] of ordered) {
-      lines.push(`- ${nome}: **${formatBrl(total)}**`)
-    }
-  } else {
-    lines.push('', 'Nenhum paciente está com pagamento pendente de sessão realizada nesse período.')
-  }
-
-  const avisos: string[] = []
-  if (semCobrancaEnviada > 0) {
-    avisos.push(
-      `${semCobrancaEnviada} sessão(ões) pendente(s) ainda estão sem cobrança enviada.`,
-    )
-  }
-  const semCpf = cadRes.rows[0]?.sem_cpf ?? 0
-  if (semCpf > 0) {
-    avisos.push(
-      `${semCpf} paciente(s) ativo(s) estão sem CPF cadastrado (precisa de CPF para o Receita Saúde).`,
-    )
-  }
-  if (avisos.length > 0) {
-    lines.push('', '⚠️ **Avisos úteis:**')
-    avisos.forEach((a) => lines.push(`- ${a}`))
-  }
-
-  lines.push('', 'Quer que eu prepare uma cobrança gentil ou registre algum pagamento recebido?')
-  return lines.join('\n')
-}
-
-async function handleHorariosLivres(
-  pool: Pool,
-  psi: AuthenticatedPsicologo,
-  message: string,
-): Promise<string> {
-  const today = getSaoPauloNowParts()
-  const targetDateIso = extractDateIsoFromMessage(message) ?? today.dateIso
   const dt = new Date(`${targetDateIso}T12:00:00-03:00`)
   const dow = dt.getUTCDay()
-  const diasAtend = Array.isArray(psi.dias_atendimento) && psi.dias_atendimento.length > 0
-    ? psi.dias_atendimento
-    : [1, 2, 3, 4, 5]
-
-  if (!diasAtend.includes(dow)) {
-    return `No seu expediente configurado, **${getWeekdayNamePtBr(targetDateIso)} (${formatDateBrFromIso(targetDateIso)})** não está marcado como dia de atendimento.\n\nQuer consultar outro dia ou ajustar seus horários em **Configurações > Agenda**?`
-  }
+  const diasAtend =
+    Array.isArray(psi.dias_atendimento) && psi.dias_atendimento.length > 0
+      ? psi.dias_atendimento
+      : [1, 2, 3, 4, 5]
 
   const iniStr = psi.horario_atendimento_inicio || '08:00'
   const fimStr = psi.horario_atendimento_fim || '18:00'
+  if (!diasAtend.includes(dow)) {
+    return { isWorkday: false, livres: [], iniStr, fimStr }
+  }
+
   const [ih, im] = iniStr.split(':').map((n) => Number(n) || 0)
   const [fh, fm] = fimStr.split(':').map((n) => Number(n) || 0)
   const startMins = ih * 60 + im
@@ -1146,12 +1106,392 @@ async function handleHorariosLivres(
       livres.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`)
     }
   }
+  return { isWorkday: true, livres, iniStr, fimStr }
+}
 
-  if (livres.length === 0) {
-    return `Não há horários livres em **${getWeekdayNamePtBr(targetDateIso)} (${formatDateBrFromIso(targetDateIso)})** dentro do seu expediente (${iniStr} às ${fimStr}).\n\nQuer que eu olhe o dia seguinte?`
+function formatAgendaSessionTag(s: {
+  status: string
+  confirmacao_paciente_status: string | null
+}): string {
+  if (s.confirmacao_paciente_status === 'remarcacao_solicitada') return ' • pediu remarcação'
+  if (s.confirmacao_paciente_status === 'confirmada' || s.status === 'confirmada') {
+    return ' • confirmada'
+  }
+  if (s.status === 'realizada') return ' • realizada'
+  if (s.status === 'falta' || s.status === 'falta_justificada') return ' • falta'
+  if (s.status === 'aguardando_confirmacao') return ' • aguardando confirmação'
+  return ' • sem resposta'
+}
+
+async function handleResumoAgenda(
+  pool: Pool,
+  psi: AuthenticatedPsicologo,
+  options: {
+    mode: 'hoje' | 'semana' | 'hoje_e_semana' | 'dia'
+    targetDateIso?: string
+    includeFreeSlots?: boolean
+  },
+): Promise<string> {
+  const { mode, targetDateIso, includeFreeSlots } = options
+  const today = getSaoPauloNowParts()
+  const baseDateIso = mode === 'dia' && targetDateIso ? targetDateIso : today.dateIso
+  const endDateIso =
+    mode === 'semana' || mode === 'hoje_e_semana' ? addDaysToIso(today.dateIso, 6) : baseDateIso
+  const startTs = `${baseDateIso}T00:00:00-03:00`
+  const endTs = `${endDateIso}T23:59:59-03:00`
+
+  const res = await pool.query<{
+    id: string
+    data_hora: string
+    duracao_minutos: number | null
+    modalidade: string | null
+    status: string
+    confirmacao_paciente_status: string | null
+    paciente_nome: string
+  }>(
+    `SELECT s.id, s.data_hora, s.duracao_minutos, s.modalidade, s.status,
+            s.confirmacao_paciente_status, p.nome AS paciente_nome
+     FROM public.sessoes s
+     JOIN public.pacientes p ON p.id = s.paciente_id
+     WHERE s.psicologo_id = $1
+       AND s.data_hora >= $2::timestamptz
+       AND s.data_hora <= $3::timestamptz
+     ORDER BY s.data_hora ASC`,
+    [psi.id, startTs, endTs],
+  )
+
+  const allAtivas = res.rows.filter((r) => !['cancelada', 'remarcada'].includes(r.status))
+
+  const buildSection = (tituloSecao: string, list: typeof allAtivas, maxItems: number): string[] => {
+    const confirmadas = list.filter(
+      (r) => r.confirmacao_paciente_status === 'confirmada' || r.status === 'confirmada',
+    )
+    const pediuRemarcar = list.filter(
+      (r) => r.confirmacao_paciente_status === 'remarcacao_solicitada',
+    )
+    const semResposta = list.filter(
+      (r) =>
+        ['agendada', 'aguardando_confirmacao'].includes(r.status) && !r.confirmacao_paciente_status,
+    )
+    const conflitos = findConflictsInRows(list)
+
+    const out: string[] = [`**${tituloSecao}**`]
+    if (list.length === 0) {
+      out.push('Nenhuma sessão ativa marcada nesse período.')
+      return out
+    }
+    out.push(
+      `- Total de sessões ativas: **${list.length}** (confirmadas: **${confirmadas.length}**, sem resposta ainda: **${semResposta.length}**${pediuRemarcar.length > 0 ? `, pediram remarcação: **${pediuRemarcar.length}**` : ''}).`,
+    )
+    if (conflitos.length > 0) {
+      out.push('⚠️ **Conflito de horário:**')
+      conflitos.slice(0, 3).forEach((c) => out.push(`- ${c}`))
+    }
+    const preview = list.slice(0, maxItems)
+    for (const s of preview) {
+      out.push(
+        `- ${formatDateTimeBrFromSp(s.data_hora)} — **${s.paciente_nome}** (${s.modalidade || 'online'})${formatAgendaSessionTag(s)}`,
+      )
+    }
+    if (list.length > preview.length) {
+      out.push(`- ... e mais ${list.length - preview.length} sessão(ões) em **Agenda**.`)
+    }
+    return out
   }
 
-  return `**Horários livres em ${getWeekdayNamePtBr(targetDateIso)} (${formatDateBrFromIso(targetDateIso)}):**\n${livres.map((h) => `- ${h}`).join('\n')}\n\nQuer que eu marque uma consulta em algum desses horários?`
+  const lines: string[] = []
+  if (mode === 'hoje_e_semana') {
+    const hojeList = allAtivas.filter((r) => toSpDateIso(r.data_hora) === today.dateIso)
+    const restoSemanaList = allAtivas.filter((r) => toSpDateIso(r.data_hora) > today.dateIso)
+    lines.push(
+      ...buildSection(
+        `1) Agenda de hoje (${getWeekdayNamePtBr(today.dateIso)}, ${formatDateBrFromIso(today.dateIso)}):`,
+        hojeList,
+        12,
+      ),
+      '',
+      ...buildSection(
+        `2) Restante da semana (${formatDateBrFromIso(addDaysToIso(today.dateIso, 1))} a ${formatDateBrFromIso(endDateIso)}) — total na semana inteira: ${allAtivas.length}:`,
+        restoSemanaList,
+        12,
+      ),
+    )
+  } else if (mode === 'dia') {
+    lines.push(
+      ...buildSection(
+        `Resumo da sua agenda em ${getWeekdayNamePtBr(baseDateIso)} (${formatDateBrFromIso(baseDateIso)}):`,
+        allAtivas,
+        15,
+      ),
+    )
+  } else if (mode === 'semana') {
+    lines.push(
+      ...buildSection(
+        `Resumo da sua agenda da semana (${formatDateBrFromIso(today.dateIso)} a ${formatDateBrFromIso(endDateIso)}):`,
+        allAtivas,
+        15,
+      ),
+    )
+  } else {
+    lines.push(
+      ...buildSection(
+        `Resumo da sua agenda de hoje (${getWeekdayNamePtBr(today.dateIso)}, ${formatDateBrFromIso(today.dateIso)}):`,
+        allAtivas,
+        15,
+      ),
+    )
+  }
+
+  if (includeFreeSlots) {
+    const slotsInfo = await computeFreeSlotsForDate(pool, psi, baseDateIso)
+    lines.push('')
+    if (!slotsInfo.isWorkday) {
+      lines.push(
+        `**Horários livres (${formatDateBrFromIso(baseDateIso)}):** fora do seu expediente configurado.`,
+      )
+    } else if (slotsInfo.livres.length === 0) {
+      lines.push(
+        `**Horários livres (${formatDateBrFromIso(baseDateIso)}):** agenda cheia no expediente (${slotsInfo.iniStr} às ${slotsInfo.fimStr}).`,
+      )
+    } else {
+      lines.push(
+        `**Horários livres em ${formatDateBrFromIso(baseDateIso)}:** ${slotsInfo.livres.join(', ')}.`,
+      )
+    }
+  }
+
+  lines.push('', 'Quer que eu prepare lembrete de WhatsApp para alguém, consulte outro dia ou marque uma consulta?')
+  return lines.join('\n')
+}
+
+async function handleResumoFinanceiro(
+  pool: Pool,
+  psi: AuthenticatedPsicologo,
+  message: string,
+): Promise<string> {
+  const { year, month, label } = extractMonthYearFromMessage(message)
+  const monthStr = String(month).padStart(2, '0')
+  const lastDay = new Date(year, month, 0).getDate()
+  const startIso = `${year}-${monthStr}-01`
+  const endIso = `${year}-${monthStr}-${String(lastDay).padStart(2, '0')}`
+  const nowMs = Date.now()
+
+  // Mesmas fontes e regras exatas do Dashboard e da tela Financeiro (src/lib/sessionBilling.ts)
+  const [sesRes, txRes, cadRes] = await Promise.all([
+    pool.query<{
+      id: string
+      data_hora: string
+      status: string
+      status_pagamento: string | null
+      tratamento_cancelamento: string | null
+      cobrar_falta: boolean | null
+      valor: number | string | null
+      valor_recebido: number | string | null
+      data_pagamento: unknown
+      ultima_cobranca_em: string | null
+      paciente_nome: string
+    }>(
+      `SELECT s.id, s.data_hora, s.status, s.status_pagamento, s.tratamento_cancelamento,
+              s.cobrar_falta, s.valor, s.valor_recebido, s.data_pagamento, s.ultima_cobranca_em,
+              p.nome AS paciente_nome
+       FROM public.sessoes s
+       JOIN public.pacientes p ON p.id = s.paciente_id
+       WHERE s.psicologo_id = $1
+         AND s.data_hora >= $2::timestamptz
+         AND s.data_hora <= $3::timestamptz
+       ORDER BY s.data_hora ASC`,
+      [psi.id, `${startIso}T00:00:00-03:00`, `${endIso}T23:59:59-03:00`],
+    ),
+    pool.query<{
+      id: string
+      tipo: string
+      status: string
+      valor: number | string | null
+      data_vencimento: unknown
+      sessao_id: string | null
+      paciente_nome: string | null
+      descricao: string | null
+    }>(
+      `SELECT t.id, t.tipo, t.status, t.valor, t.data_vencimento, t.sessao_id,
+              p.nome AS paciente_nome, t.descricao
+       FROM public.transacoes_financeiras t
+       LEFT JOIN public.pacientes p ON p.id = t.paciente_id
+       WHERE t.psicologo_id = $1`,
+      [psi.id],
+    ),
+    pool.query<{ sem_cpf: number }>(
+      `SELECT count(*)::int AS sem_cpf
+       FROM public.pacientes
+       WHERE psicologo_id = $1 AND status = 'ativo' AND (cpf IS NULL OR btrim(cpf) = '')`,
+      [psi.id],
+    ),
+  ])
+
+  // Igual ao FinanceiroPage.tsx e DashboardPage.tsx: evita duplicar sessões já vinculadas a transação
+  const linkedSessionIds = new Set(
+    txRes.rows.filter((t) => Boolean(t.sessao_id)).map((t) => t.sessao_id as string),
+  )
+
+  let recebido = 0
+  let recebidoAntecipado = 0
+  let aReceber = 0
+  let previsaoFutura = 0
+  let despesasPagas = 0
+  let aPagar = 0
+  let semCobrancaEnviada = 0
+  const devedores = new Map<string, number>()
+
+  for (const s of sesRes.rows) {
+    if (linkedSessionIds.has(s.id) || !shouldIncludeSessionInFinanceiroThami(s)) continue
+    const sesDateIso = toSpDateIso(s.data_hora)
+    if (sesDateIso < startIso || sesDateIso > endIso) continue
+
+    const future = new Date(s.data_hora).getTime() > nowMs
+
+    if (shouldCountSessionAsRecebidoThami(s)) {
+      const recVal = getSessionReceivedAmountThami(s)
+      if (future) recebidoAntecipado = roundMoney2(recebidoAntecipado + recVal)
+      else recebido = roundMoney2(recebido + recVal)
+    }
+
+    const pendVal = getSessionPendingAmountThami(s)
+    if (pendVal > 0) {
+      if (future) {
+        previsaoFutura = roundMoney2(previsaoFutura + pendVal)
+      } else {
+        aReceber = roundMoney2(aReceber + pendVal)
+        devedores.set(s.paciente_nome, roundMoney2((devedores.get(s.paciente_nome) ?? 0) + pendVal))
+        if (!s.ultima_cobranca_em) semCobrancaEnviada += 1
+      }
+    }
+  }
+
+  for (const t of txRes.rows) {
+    if (t.status === 'cancelado') continue
+    const vencIso = normalizeDateOnlyIso(t.data_vencimento)
+    if (!vencIso || vencIso < startIso || vencIso > endIso) continue
+    const val = Number(t.valor ?? 0)
+    if (!Number.isFinite(val) || val <= 0) continue
+
+    if (t.tipo === 'receita') {
+      if (t.status === 'pago') {
+        recebido = roundMoney2(recebido + val)
+      } else if (t.status === 'pendente' || t.status === 'atrasado') {
+        aReceber = roundMoney2(aReceber + val)
+        const key = t.paciente_nome || `Lançamento avulso (${t.descricao || 'Receita pendente'})`
+        devedores.set(key, roundMoney2((devedores.get(key) ?? 0) + val))
+      }
+    } else if (t.tipo === 'despesa') {
+      if (t.status === 'pago') despesasPagas = roundMoney2(despesasPagas + val)
+      else if (t.status === 'pendente' || t.status === 'atrasado') aPagar = roundMoney2(aPagar + val)
+    }
+  }
+
+  // Conferência obrigatória antes de responder (recebido + pendente = total; soma devedores = pendente)
+  const totalOcorrido = roundMoney2(recebido + aReceber)
+  const orderedDevedores = [...devedores.entries()].sort((a, b) => b[1] - a[1])
+  const somaDevedores = roundMoney2(orderedDevedores.reduce((acc, [, v]) => acc + v, 0))
+  const diffPendente = roundMoney2(Math.abs(somaDevedores - aReceber))
+  const saldoLiquido = roundMoney2(recebido - despesasPagas)
+
+  const lines: string[] = [
+    `**Resumo financeiro de ${label} (mesmos números do Financeiro e Dashboard):**`,
+    `- **Entrou (recebido):** ${formatBrl(recebido)}`,
+    `- **Falta receber (pendente de sessões já ocorridas):** ${formatBrl(aReceber)}`,
+    `- **Total do mês (entrou + falta receber):** ${formatBrl(totalOcorrido)}`,
+  ]
+  if (recebidoAntecipado > 0) {
+    lines.push(`- **Recebido antecipado (sessões futuras):** ${formatBrl(recebidoAntecipado)}`)
+  }
+  lines.push(`- **Previsão de sessões futuras (ainda não ocorridas):** ${formatBrl(previsaoFutura)}`)
+  if (despesasPagas > 0 || aPagar > 0) {
+    lines.push(
+      `- **Despesas pagas:** ${formatBrl(despesasPagas)}${aPagar > 0 ? ` • **A pagar:** ${formatBrl(aPagar)}` : ''} • **Saldo líquido:** ${formatBrl(saldoLiquido)}`,
+    )
+  }
+
+  if (orderedDevedores.length > 0) {
+    lines.push('', `**Quem está com pagamento pendente (${orderedDevedores.length} no total):**`)
+    const maxListed = orderedDevedores.length <= 12 ? orderedDevedores.length : 10
+    const shown = orderedDevedores.slice(0, maxListed)
+    for (const [nome, total] of shown) {
+      lines.push(`- ${nome}: **${formatBrl(total)}**`)
+    }
+    if (orderedDevedores.length > maxListed) {
+      const remaining = orderedDevedores.slice(maxListed)
+      const restSum = roundMoney2(remaining.reduce((acc, [, v]) => acc + v, 0))
+      lines.push(`- **Outros ${remaining.length} paciente(s) pendente(s):** **${formatBrl(restSum)}**`)
+    }
+    if (diffPendente >= 0.01) {
+      lines.push(
+        `- ⚠️ **Aviso de conferência:** a soma listada (${formatBrl(somaDevedores)}) tem diferença de ${formatBrl(diffPendente)} em relação ao pendente do Financeiro (${formatBrl(aReceber)}). Confira os lançamentos na aba **Financeiro**.`,
+      )
+    } else {
+      lines.push(`- **Soma conferida dos pendentes:** ${formatBrl(somaDevedores)} (bate com o Financeiro ✓)`)
+    }
+  } else {
+    lines.push('', 'Nenhum paciente está com pagamento pendente de sessão já ocorrida nesse período.')
+  }
+
+  const avisos: string[] = []
+  if (semCobrancaEnviada > 0) {
+    avisos.push(
+      `${semCobrancaEnviada} sessão(ões) pendente(s) ainda estão sem cobrança enviada.`,
+    )
+  }
+  const semCpf = cadRes.rows[0]?.sem_cpf ?? 0
+  if (semCpf > 0) {
+    avisos.push(
+      `${semCpf} paciente(s) ativo(s) estão sem CPF cadastrado (precisa de CPF para o Receita Saúde).`,
+    )
+  }
+  if (avisos.length > 0) {
+    lines.push('', '⚠️ **Avisos úteis:**')
+    avisos.forEach((a) => lines.push(`- ${a}`))
+  }
+
+  lines.push('', 'Quer que eu prepare uma cobrança gentil ou registre algum pagamento recebido?')
+  return lines.join('\n')
+}
+
+async function handleHorariosLivres(
+  pool: Pool,
+  psi: AuthenticatedPsicologo,
+  message: string,
+  forWeek = false,
+): Promise<string> {
+  const today = getSaoPauloNowParts()
+  if (forWeek) {
+    const lines: string[] = ['**Horários livres nos próximos dias da semana:**']
+    let foundAny = false
+    for (let offset = 0; offset < 7; offset += 1) {
+      const dateIso = addDaysToIso(today.dateIso, offset)
+      const info = await computeFreeSlotsForDate(pool, psi, dateIso)
+      if (!info.isWorkday || info.livres.length === 0) continue
+      foundAny = true
+      lines.push(
+        `- **${getWeekdayNamePtBr(dateIso)} (${formatDateBrFromIso(dateIso)}):** ${info.livres.slice(0, 6).join(', ')}${info.livres.length > 6 ? ` (+${info.livres.length - 6})` : ''}`,
+      )
+    }
+    if (!foundAny) {
+      return 'Não há horários livres nesta semana dentro do seu expediente configurado.\n\nQuer verificar outro dia ou ajustar seu expediente em **Configurações > Agenda**?'
+    }
+    lines.push('', 'Quer que eu marque uma consulta em algum desses horários?')
+    return lines.join('\n')
+  }
+
+  const targetDateIso = extractDateIsoFromMessage(message) ?? today.dateIso
+  const info = await computeFreeSlotsForDate(pool, psi, targetDateIso)
+
+  if (!info.isWorkday) {
+    return `No seu expediente configurado, **${getWeekdayNamePtBr(targetDateIso)} (${formatDateBrFromIso(targetDateIso)})** não está marcado como dia de atendimento.\n\nQuer consultar outro dia ou ajustar seus horários em **Configurações > Agenda**?`
+  }
+
+  if (info.livres.length === 0) {
+    return `Não há horários livres em **${getWeekdayNamePtBr(targetDateIso)} (${formatDateBrFromIso(targetDateIso)})** dentro do seu expediente (${info.iniStr} às ${info.fimStr}).\n\nQuer que eu olhe o dia seguinte?`
+  }
+
+  return `**Horários livres em ${getWeekdayNamePtBr(targetDateIso)} (${formatDateBrFromIso(targetDateIso)}):**\n${info.livres.map((h) => `- ${h}`).join('\n')}\n\nQuer que eu marque uma consulta em algum desses horários?`
 }
 
 async function handleListaEspera(
@@ -1395,14 +1735,20 @@ async function handlePlanMarcarSessao(
   message: string,
   historico: ChatHistoryItem[],
 ): Promise<{ reply: string; pendingAction?: ThamiPendingActionView }> {
-  const combined = [...historico.slice(-4).filter((m) => m.role === 'user').map((m) => m.text), message].join(' | ')
+  const threadMsgs = getCurrentBookingUserMessages(historico, message)
+  const combined = threadMsgs.join(' | ')
+  const lastAssistant = [...historico].reverse().find((m) => m.role === 'assistant')?.text ?? ''
+  const askingDurationNow = normalizeText(lastAssistant).includes('qual a duracao da consulta')
+
+  // 1. Paciente
   const matches = await findMatchingPatients(pool, psi.id, message)
   const pacList =
     matches.length > 0 ? matches : await findMatchingPatients(pool, psi.id, combined)
 
   if (pacList.length === 0) {
     return {
-      reply: 'Claro! Para marcar a sessão (só o básico, sem indicador emocional), **qual é o nome do paciente**?',
+      reply:
+        'Claro! Para marcar a sessão (só o básico, sem indicador emocional), **qual é o nome do paciente**?',
     }
   }
   if (pacList.length > 1) {
@@ -1412,6 +1758,7 @@ async function handlePlanMarcarSessao(
   }
   const pac = pacList[0]
 
+  // 2. Data
   const dateIso = extractDateIsoFromMessage(message) ?? extractDateIsoFromMessage(combined)
   if (!dateIso) {
     return {
@@ -1419,6 +1766,7 @@ async function handlePlanMarcarSessao(
     }
   }
 
+  // 3. Horário
   const time = extractTimeFromMessage(message) ?? extractTimeFromMessage(combined)
   if (!time) {
     return {
@@ -1426,25 +1774,61 @@ async function handlePlanMarcarSessao(
     }
   }
 
+  // 4. Modalidade: NUNCA assumir sem perguntar quando não foi informada!
+  const savedModDefault: 'presencial' | 'online' | null =
+    psi.modalidade_sessao_padrao === 'presencial' || psi.modalidade_sessao_padrao === 'online'
+      ? psi.modalidade_sessao_padrao
+      : null
+
+  const modalidade =
+    extractModalidade(message, savedModDefault) ?? extractModalidade(combined, savedModDefault)
+
+  if (!modalidade) {
+    const padraoHint = savedModDefault
+      ? ` (Seu padrão salvo nas Configurações é **${savedModDefault}** — você pode responder *online*, *presencial* ou *padrão*.)`
+      : ''
+    return {
+      reply: `Anotado: **${pac.nome}** em **${formatDateBrFromIso(dateIso)} (${getWeekdayNamePtBr(dateIso)}) às ${time.hhmm}**.\n\nEssa consulta será **online** ou **presencial**?${padraoHint}`,
+    }
+  }
+
+  // 5. Duração: usa a informada; só usa padrão se o psicólogo tiver salvo nas Configurações (e mostra claro no resumo!)
+  const explicitDuration =
+    extractDurationMinutes(message, askingDurationNow) ?? extractDurationMinutes(combined, false)
+  const savedDuration =
+    psi.duracao_sessao_padrao !== null &&
+    psi.duracao_sessao_padrao !== undefined &&
+    Number(psi.duracao_sessao_padrao) >= 15
+      ? Number(psi.duracao_sessao_padrao)
+      : null
+
+  if (!explicitDuration && !savedDuration) {
+    return {
+      reply: `Certo, **${modalidade}**. Qual a **duração da consulta** em minutos? (Ex.: 50 min ou 60 min)`,
+    }
+  }
+
+  const duracao = explicitDuration ?? savedDuration ?? 50
+  const usingSavedDuration = !explicitDuration && Boolean(savedDuration)
+
+  // 6. Checagem de conflito de horário
   const dataHoraIso = `${dateIso}T${time.hhmm}:00-03:00`
-  const duracao = Number(psi.duracao_sessao_padrao ?? 50)
   const conflicts = await checkScheduleConflict(pool, psi.id, dataHoraIso, duracao)
   if (conflicts.length > 0) {
-    const names = conflicts.map((c) => `${c.paciente_nome} (${formatDateTimeBrFromSp(c.data_hora)})`).join(', ')
+    const names = conflicts
+      .map((c) => `${c.paciente_nome} (${formatDateTimeBrFromSp(c.data_hora)})`)
+      .join(', ')
     return {
       reply: `⚠️ **Conflito de horário:** você já tem sessão marcada nesse horário com **${names}**.\n\nQual outro horário você prefere para **${pac.nome}**?`,
     }
   }
 
-  const modalidade =
-    extractModalidade(message) ??
-    extractModalidade(combined) ??
-    (pac.modalidade_preferida === 'presencial' || psi.modalidade_sessao_padrao === 'presencial'
-      ? 'presencial'
-      : 'online')
   const valor = pac.valor_sessao ?? psi.valor_sessao_padrao ?? null
+  const duracaoLabel = usingSavedDuration
+    ? `${duracao} min (seu padrão salvo nas Configurações)`
+    : `${duracao} min`
 
-  const resumo = `Marcar sessão com ${pac.nome} em ${formatDateBrFromIso(dateIso)} (${getWeekdayNamePtBr(dateIso)}) às ${time.hhmm}, ${modalidade}, ${valor !== null ? formatBrl(Number(valor)) : 'sem valor definido'}.`
+  const resumo = `Marcar sessão com ${pac.nome} em ${formatDateBrFromIso(dateIso)} (${getWeekdayNamePtBr(dateIso)}) às ${time.hhmm}, ${modalidade}, ${duracao} min, ${valor !== null ? formatBrl(Number(valor)) : 'sem valor definido'}.`
   const pending = await createPendingAction(
     pool,
     psi.id,
@@ -1461,7 +1845,7 @@ async function handlePlanMarcarSessao(
   )
 
   return {
-    reply: `Confere antes de eu gravar:\n- **Paciente:** ${pac.nome}\n- **Data e hora:** ${formatDateBrFromIso(dateIso)} (${getWeekdayNamePtBr(dateIso)}) às ${time.hhmm}\n- **Modalidade:** ${modalidade} (${duracao} min)\n- **Valor:** ${valor !== null ? formatBrl(Number(valor)) : 'não definido'}\n\nPosso confirmar e marcar? Responda **sim** ou toque no botão abaixo.`,
+    reply: `Confere antes de eu gravar:\n- **Paciente:** ${pac.nome}\n- **Data e hora:** ${formatDateBrFromIso(dateIso)} (${getWeekdayNamePtBr(dateIso)}) às ${time.hhmm}\n- **Modalidade:** ${modalidade}\n- **Duração:** ${duracaoLabel}\n- **Valor:** ${valor !== null ? formatBrl(Number(valor)) : 'não definido'}\n\nSe quiser mudar algum detalhe (como modalidade ou duração), é só me falar. Posso confirmar e marcar? Responda **sim** ou toque no botão abaixo.`,
     pendingAction: pending,
   }
 }
@@ -1761,11 +2145,31 @@ async function tryHandleStructuredIntent(
   }
 
   // 3. Ações de escrita (pedem confirmação obrigatória antes de gravar)
+  const lastAssistantText = [...historico].reverse().find((m) => m.role === 'assistant')?.text ?? ''
+  const continuingBooking = isBookingFollowUpAssistantText(lastAssistantText)
+
+  if (continuingBooking) {
+    if (isNegativeReply(norm)) {
+      return {
+        handled: true,
+        reply: 'Tudo bem, parei esse agendamento! Se quiser marcar depois, é só me chamar.',
+      }
+    }
+    const looksLikeNewTopic =
+      /(resumo|relatorio).*(financeir|agenda)|quem esta devendo|receita saude|lista de espera|\bcancelar\b.*\bsessao\b|\bcancelar consulta\b/.test(
+        norm,
+      )
+    if (!looksLikeNewTopic) {
+      const res = await handlePlanMarcarSessao(pool, psi, mensagem, historico)
+      return { handled: true, ...res }
+    }
+  }
+
   if (/^(remarc|reagend|adiar|muda.*horario)/.test(norm) || /\bremarcar\b|\breagendar\b/.test(norm)) {
     const res = await handlePlanRemarcarSessao(pool, psi, mensagem, historico)
     return { handled: true, ...res }
   }
-  if (/\b(cancelar|cancela)\b.*\bsessao\b|\bcancelar consulta\b|\bcancela a sessao\b/.test(norm)) {
+  if (/\b(cancelar|cancela)\b.*\bsessao\b|\bcancelar consulta\b|\bcancela a sessao\b|\bcancela consulta\b/.test(norm)) {
     const res = await handlePlanCancelarSessao(pool, psi, mensagem)
     return { handled: true, ...res }
   }
@@ -1798,10 +2202,6 @@ async function tryHandleStructuredIntent(
     const res = await handleListaEspera(pool, psi)
     return { handled: true, ...res }
   }
-  if (/horario.*livre|vaga.*livre|tem.*horario|agenda.*livre|quando.*livre/.test(norm)) {
-    const reply = await handleHorariosLivres(pool, psi, mensagem)
-    return { handled: true, reply }
-  }
   if (
     /(resumo|relatorio|quanto).*(financeir|entrou|recebi|fatur|devend|pendent|mes|novembro|dezembro|outubro|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro)/.test(
       norm,
@@ -1811,12 +2211,53 @@ async function tryHandleStructuredIntent(
     const reply = await handleResumoFinanceiro(pool, psi, mensagem)
     return { handled: true, reply }
   }
-  if (/(resumo|minha|como esta).*(agenda|sessoes).*(hoje)|agenda de hoje|sessoes de hoje/.test(norm)) {
-    const reply = await handleResumoAgenda(pool, psi, 'hoje')
+
+  // Agenda: responde exatamente o período pedido (hoje, semana, hoje + semana, dia específico e/ou horários livres)
+  const wantsHoje = /\bhoje\b/.test(norm)
+  const wantsSemana = /\b(semana|semanal|proximos?\s+7\s+dias|essa semana|esta semana|nesta semana)\b/.test(
+    norm,
+  )
+  const wantsFreeSlots =
+    /horario.*livre|vaga.*livre|tem.*horario|agenda.*livre|quando.*livre|horarios?\s+livres?/.test(
+      norm,
+    )
+  const explicitDay = !wantsHoje ? extractDateIsoFromMessage(mensagem) : null
+  const asksAgenda =
+    !/(como\s+funcion|o\s+que\s+e)/.test(norm) &&
+    (/\b(agenda|sessoes|consultas|atendimentos|compromissos)\b/.test(norm) ||
+      (/(o que|quais|tenho|tem)\b/.test(norm) && (wantsHoje || wantsSemana || Boolean(explicitDay))))
+
+  if (asksAgenda && wantsHoje && wantsSemana) {
+    const reply = await handleResumoAgenda(pool, psi, {
+      mode: 'hoje_e_semana',
+      includeFreeSlots: wantsFreeSlots,
+    })
     return { handled: true, reply }
   }
-  if (/(resumo|minha|como esta).*(agenda|sessoes).*(semana)|agenda da semana|sessoes da semana/.test(norm)) {
-    const reply = await handleResumoAgenda(pool, psi, 'semana')
+  if (asksAgenda && wantsSemana) {
+    const reply = await handleResumoAgenda(pool, psi, {
+      mode: 'semana',
+      includeFreeSlots: wantsFreeSlots,
+    })
+    return { handled: true, reply }
+  }
+  if (asksAgenda && explicitDay) {
+    const reply = await handleResumoAgenda(pool, psi, {
+      mode: 'dia',
+      targetDateIso: explicitDay,
+      includeFreeSlots: wantsFreeSlots,
+    })
+    return { handled: true, reply }
+  }
+  if (asksAgenda && wantsHoje) {
+    const reply = await handleResumoAgenda(pool, psi, {
+      mode: 'hoje',
+      includeFreeSlots: wantsFreeSlots,
+    })
+    return { handled: true, reply }
+  }
+  if (wantsFreeSlots) {
+    const reply = await handleHorariosLivres(pool, psi, mensagem, wantsSemana)
     return { handled: true, reply }
   }
   if (/(consult|ver|mostr|dados|sessoes)\s+.*(paciente|de|do|da)\s+[a-z]{3,}/.test(norm) && !/como\s+/.test(norm)) {
@@ -1971,6 +2412,28 @@ export async function executarSuporteThami(
             reply,
             usoDiario,
             pendingAction: null,
+            recentActions,
+          },
+        }
+      }
+      // Se havia um agendamento pendente e a pessoa pediu pra mudar modalidade/duração antes do "sim", atualiza o resumo
+      if (
+        existingPending.tipoAcao === 'marcar_sessao' &&
+        (extractModalidade(mensagem) !== null || extractDurationMinutes(mensagem, false) !== null)
+      ) {
+        await cancelPendingAction(pool, psi.id, existingPending.id)
+        const adjusted = await handlePlanMarcarSessao(pool, psi, mensagem, historico)
+        const [usoDiario, recentActions] = await Promise.all([
+          getDailyUsageInfo(pool, psi),
+          getRecentActionLogs(pool, psi.id),
+        ])
+        return {
+          status: 200,
+          payload: {
+            ok: true,
+            reply: adjusted.reply,
+            usoDiario,
+            pendingAction: adjusted.pendingAction ?? null,
             recentActions,
           },
         }

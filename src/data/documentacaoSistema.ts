@@ -310,22 +310,19 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
       'A Thami é a assistente feminina de suporte do GimPsique. Lê o manual único (src/data/thamiManual.mjs), tira dúvidas do sistema, consulta dados do próprio profissional e executa ações simples na agenda e no financeiro somente após confirmação explícita.',
     comoFunciona: [
       'Responde dúvidas de uso direto a partir do manual único, com passos curtos e sem inventar recursos.',
-      'Faz resumos diretos via SQL (sem enviar dados clínicos para a IA): agenda de hoje/semana, horários livres, lista de espera, resumo financeiro do mês e preparação de lembrete/cobrança.',
-      'Marca, remarca e cancela sessão (desambiguando data/hora quando há mais de uma ativa) e registra pagamento — sempre pedindo "sim" antes de gravar e registrando tudo no histórico.',
+      'Faz resumos diretos via SQL (sem enviar dados clínicos para a IA) usando as mesmas regras do Financeiro e do Dashboard (conferindo recebido + pendente e soma de devedores), agenda de hoje, da semana, de hoje e da semana juntas ou de dia específico, horários livres, lista de espera e preparação de lembrete/cobrança.',
+      'Marca (perguntando o que falta uma coisa de cada vez, incluindo online ou presencial, e mostrando o resumo completo antes do "sim"), remarca e cancela sessão (desambiguando data/hora quando há mais de uma ativa) e registra pagamento — sempre pedindo "sim" antes de gravar e registrando tudo no histórico.',
       'Possui limite diário por conta (padrão 20 mensagens/dia), editável e monitorado no painel do admin.',
     ],
     logicaPorTras:
-      'Centralizar todo o conhecimento da Thami em um único arquivo evita contradições. Resolver consultas e ações via SQL direto protege o sigilo e garante velocidade.',
+      'Centralizar todo o conhecimento da Thami em um único arquivo evita contradições. Resolver consultas e ações via SQL direto usando as mesmas regras do Financeiro protege o sigilo e garante números consistentes.',
     nuncaPodeAcontecer: [
       'Apagar paciente, prontuário ou registro financeiro pelo chat.',
       'Enviar WhatsApp ou e-mail sozinha.',
       'Acessar dado de outro psicólogo ou revelar segredos internos.',
       'Gravar sessão ou pagamento sem o "sim" explícito do profissional.',
     ],
-    pendenciasOuLimites: [
-      'Pendência conhecida: o relatório financeiro gerado pela Thami ainda pode divergir dos totais exibidos no painel Financeiro em alguns cenários (ex.: filtros de competência/pagamento) e será ajustado em entrega futura.',
-    ],
-    palavrasChave: ['thami', 'suporte', 'manual', 'limite diario', 'divergencia', 'pendencia', 'confirmacao', 'sim'],
+    palavrasChave: ['thami', 'suporte', 'manual', 'limite diario', 'confirmacao', 'sim'],
   },
   {
     id: 'personalizacao-menu',
