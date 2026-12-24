@@ -4,6 +4,10 @@ Allow: /agenda-para-psicologos
 Allow: /receita-saude-psicologos
 Allow: /prontuario-psicologico-online
 Allow: /cobranca-pacientes-psicologia
+Allow: /termos
+Allow: /privacidade
+Allow: /seguranca
+Allow: /quem-faz
 Allow: /brand/
 
 # Áreas logadas, administrativas, dados de pacientes e fluxos privados nunca são indexados
@@ -13,7 +17,9 @@ Disallow: /agenda
 Disallow: /pacientes
 Disallow: /financeiro
 Disallow: /configuracoes
+Disallow: /clinica
 Disallow: /cantinho-ludico
+Disallow: /mundo-da-psicologia
 Disallow: /seedmkt
 Disallow: /vitrine-digital
 Disallow: /login
@@ -23,6 +29,7 @@ Disallow: /redefinir-senha
 Disallow: /confirmar-email
 Disallow: /agendar/
 Disallow: /confirmar/
+Disallow: /convite-clinica/
 Disallow: /jogos/
 
 Sitemap: https://www.gimpsique.com.br/sitemap.xml

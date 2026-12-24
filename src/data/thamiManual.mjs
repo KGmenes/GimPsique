@@ -1,7 +1,7 @@
 /**
  * MANUAL ÚNICO DA THAMI — FONTE DE VERDADE DO SUPORTE DO GIMPSIQUE
- * Versão: 1.9
- * Data: 21/12/2026
+ * Versão: 1.10
+ * Data: 24/12/2026
  *
  * REGRA DE MANUTENÇÃO:
  * - Todo texto de suporte da Thami (respostas, sugestões e orientações) vem deste arquivo.
@@ -11,8 +11,8 @@
  * - Nunca escreva chaves, senhas ou detalhes internos de infraestrutura neste arquivo.
  */
 
-export const THAMI_MANUAL_VERSION = '1.9'
-export const THAMI_MANUAL_DATE = '21/12/2026'
+export const THAMI_MANUAL_VERSION = '1.10'
+export const THAMI_MANUAL_DATE = '24/12/2026'
 export const THAMI_DEFAULT_DAILY_LIMIT = 20
 export const DOCS_IA_DEFAULT_MONTHLY_LIMIT = 10
 export const THAMI_SUPPORT_WHATSAPP_NUMBER = '5511917115620'
@@ -144,6 +144,10 @@ Versão do manual: ${THAMI_MANUAL_VERSION} | Data: ${THAMI_MANUAL_DATE}
   - \`/receita-saude-psicologos\` (Receita Saúde sem digitar paciente por paciente)
   - \`/prontuario-psicologico-online\` (prontuário psicológico online com segurança e sigilo)
   - \`/cobranca-pacientes-psicologia\` (cobrar paciente sem constrangimento)
+  - \`/seguranca\` (como protegemos dados, senhas, 2FA, backups e sigilo)
+  - \`/quem-faz\` (quem cria e mantém o GimPsique em São Paulo — Kevin Gimenes)
+  - \`/privacidade\` (Política de Privacidade e Sigilo — LGPD)
+  - \`/termos\` (Termos de Uso completos)
 
 ---
 
@@ -295,12 +299,16 @@ Versão do manual: ${THAMI_MANUAL_VERSION} | Data: ${THAMI_MANUAL_DATE}
 - **Onde clicar:** menu **Vitrine Digital** (selo **Em breve**).
 - **Limite:** apenas registra interesse para conversa sem compromisso — **não** promete preço, prazo nem resultado.
 
-### 4.14 Páginas públicas de conteúdo (no ar)
+### 4.14 Páginas públicas de conteúdo e confiança (no ar)
 - Estão publicadas em \`www.gimpsique.com.br\`:
   - \`/agenda-para-psicologos\` — organizar agenda sem planilha
   - \`/receita-saude-psicologos\` — Receita Saúde sem digitar paciente por paciente
   - \`/prontuario-psicologico-online\` — prontuário psicológico online com segurança e sigilo
   - \`/cobranca-pacientes-psicologia\` — cobrar paciente sem constrangimento
+  - \`/seguranca\` — segurança e sigilo no GimPsique
+  - \`/quem-faz\` — quem faz o GimPsique (Kevin Gimenes, São Paulo/SP)
+  - \`/privacidade\` — Política de Privacidade completa (LGPD)
+  - \`/termos\` — Termos de Uso completos
 
 ### 4.15 Mundo da Psicologia (jornalzinho interno)
 - **O que é:** aba de notícias, notas oficiais e artigos científicos de psicologia e saúde mental dentro do sistema, logo abaixo do **Cantinho Lúdico**.

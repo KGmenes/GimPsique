@@ -6,17 +6,11 @@ import {
   Check,
   ChevronDown,
   FileSpreadsheet,
-  Lock,
-  Mail,
   Receipt,
   Send,
 } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
-import {
-  FacebookLogo,
-  InstagramLogo,
-  WhatsAppLogo,
-} from '@/components/brand/SocialIcons'
+import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import {
   AgendaSceneFrame,
   FinanceiroReceitaSceneFrame,
@@ -29,7 +23,7 @@ import {
   ScrollLinkedClinicalShowcase,
 } from '@/components/landing/EditorialFeatureVisuals'
 import { SynapseEdge, SynapseNetworkCanvas } from '@/components/landing/SynapseNetworkCanvas'
-import { LegalDocumentModal, type LegalDocKind } from '@/components/legal/LegalDocumentModal'
+import { PublicSiteFooter } from '@/components/public/PublicSiteChrome'
 import {
   SITE_CONFIG,
   formatPlanPriceBrl,
@@ -127,7 +121,6 @@ const FAQ_ITEMS = [
 
 export function LandingPage() {
   const [openFaq, setOpenFaq] = useState<number | null>(0)
-  const [legalModal, setLegalModal] = useState<LegalDocKind | null>(null)
   const [compactFab, setCompactFab] = useState(false)
 
   usePageSeo({
@@ -141,10 +134,6 @@ export function LandingPage() {
 
   const whatsAppUrl = getSupportWhatsAppUrl()
   const formattedPrice = formatPlanPriceBrl(SITE_CONFIG.planPriceBrl)
-  const currentYear = new Date().getFullYear()
-  const hasSocialLinks = Boolean(
-    SITE_CONFIG.socialLinks.instagram.trim() || SITE_CONFIG.socialLinks.facebook.trim(),
-  )
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -660,182 +649,35 @@ export function LandingPage() {
       </main>
 
       {/* =================================================================== */}
-      {/* 5. RODAPÉ COMPLETO (LOGO, CONTATO@GIMPSIQUE.COM.BR, WHATSAPP, LEGAL)*/}
+      {/* 5. RODAPÉ COMPLETO (LOGO, RESPONSÁVEL, CIDADE E PÁGINAS PÚBLICAS)   */}
       {/* =================================================================== */}
-      <footer className="bg-[#FAF8F4] pt-14 pb-32 sm:pb-24">
-        <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 space-y-10">
-          <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
-            <div className="md:col-span-4 space-y-3">
-              <GimPsiqueLogo size="md" showSubtitle />
-              <p className="max-w-sm text-xs sm:text-sm text-stone-600 leading-relaxed">
-                Gestão clínica pensada para psicólogos e psicólogas atenderem com organização,
-                sigilo e autonomia.
-              </p>
-
-              {hasSocialLinks && (
-                <div className="flex items-center gap-2.5 pt-1">
-                  {SITE_CONFIG.socialLinks.instagram.trim() && (
-                    <a
-                      href={SITE_CONFIG.socialLinks.instagram}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label="Instagram oficial do GimPsique"
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#DDD7CC] bg-white text-stone-600 transition-colors hover:border-pink-300 hover:text-pink-600"
-                    >
-                      <InstagramLogo className="h-4 w-4" />
-                    </a>
-                  )}
-                  {SITE_CONFIG.socialLinks.facebook.trim() && (
-                    <a
-                      href={SITE_CONFIG.socialLinks.facebook}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label="Facebook oficial do GimPsique"
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#DDD7CC] bg-white text-stone-600 transition-colors hover:border-blue-300 hover:text-[#2563EB]"
-                    >
-                      <FacebookLogo className="h-4 w-4" />
-                    </a>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="md:col-span-3 space-y-3">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#132E53]">
-                Guias práticos
-              </p>
-              <div className="flex flex-col gap-2 text-sm text-stone-600">
-                <Link
-                  to="/agenda-para-psicologos"
-                  className="hover:text-[#2563EB] transition-colors"
-                >
-                  Agenda sem planilha
-                </Link>
-                <Link
-                  to="/receita-saude-psicologos"
-                  className="hover:text-[#2563EB] transition-colors"
-                >
-                  Receita Saúde em lote
-                </Link>
-                <Link
-                  to="/prontuario-psicologico-online"
-                  className="hover:text-[#2563EB] transition-colors"
-                >
-                  Prontuário com sigilo
-                </Link>
-                <Link
-                  to="/cobranca-pacientes-psicologia"
-                  className="hover:text-[#2563EB] transition-colors"
-                >
-                  Cobrança sem constrangimento
-                </Link>
-              </div>
-            </div>
-
-            <div className="md:col-span-2 space-y-3">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#132E53]">Acesso</p>
-              <div className="flex flex-col gap-2 text-sm text-stone-600">
-                <Link to="/login" className="hover:text-[#2563EB] transition-colors">
-                  Entrar
-                </Link>
-                <Link to="/cadastro" className="hover:text-[#2563EB] transition-colors">
-                  Testar {SITE_CONFIG.trialDays} dias grátis
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setLegalModal('termos')}
-                  className="text-left hover:text-[#2563EB] transition-colors cursor-pointer"
-                >
-                  Termos de Uso
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLegalModal('privacidade')}
-                  className="text-left hover:text-[#2563EB] transition-colors cursor-pointer"
-                >
-                  Política de Privacidade
-                </button>
-              </div>
-            </div>
-
-            <div className="md:col-span-3 space-y-3">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#132E53]">
-                Contato e suporte humano
-              </p>
-              <div className="flex flex-col gap-2.5 text-sm text-stone-600">
-                <a
-                  href={whatsAppUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2.5 font-medium text-[#132E53] hover:text-emerald-700 transition-colors"
-                >
-                  <WhatsAppLogo variant="color" className="h-5 w-5 shrink-0" />
-                  <span>{SITE_CONFIG.supportWhatsAppDisplay} (WhatsApp)</span>
-                </a>
-                <a
-                  href={`mailto:${SITE_CONFIG.supportEmail}`}
-                  className="inline-flex items-center gap-2.5 font-medium text-[#132E53] hover:text-[#2563EB] transition-colors break-all"
-                >
-                  <Mail className="h-4.5 w-4.5 text-[#2563EB] shrink-0" />
-                  <span>{SITE_CONFIG.supportEmail}</span>
-                </a>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2 border-t border-[#E6E0D6] pt-6 pr-12 sm:pr-0 text-xs text-stone-500 sm:flex-row sm:items-center sm:justify-between">
-            <p>
-              © {currentYear} {SITE_CONFIG.brandName} •{' '}
-              <a
-                href={SITE_CONFIG.siteUrl}
-                className="font-medium text-stone-700 hover:text-[#2563EB] transition-colors"
-              >
-                {SITE_CONFIG.siteDomain}
-              </a>
-              . Todos os direitos reservados.
-            </p>
-            <p className="inline-flex items-center gap-1.5">
-              <Lock className="h-3.5 w-3.5 text-stone-400" />
-              Sigilo profissional • LGPD & Resolução CFP nº 001/2009
-            </p>
-          </div>
-        </div>
-      </footer>
+      <PublicSiteFooter extraBottomPadding />
 
       {/* =================================================================== */}
       {/* WHATSAPP FLUTUANTE COM LOGO OFICIAL (COMPACTO, SEM COBRIR CONTEÚDO) */}
       {/* =================================================================== */}
-      {!legalModal && (
-        <a
-          href={whatsAppUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Falar com o suporte do GimPsique no WhatsApp"
+      <a
+        href={whatsAppUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Falar com o suporte do GimPsique no WhatsApp"
+        className={cn(
+          'fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-2 sm:bottom-5 sm:right-5 z-20 inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] text-white shadow-md shadow-[#25D366]/20 ring-2 ring-white/95 transition-all duration-200 hover:bg-[#1ebe5d] hover:opacity-100 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300',
+          compactFab
+            ? 'h-8 w-8 p-0 opacity-75 sm:h-11 sm:w-11 sm:opacity-95'
+            : 'h-9 w-9 p-0 opacity-90 sm:h-11 sm:w-auto sm:px-4 sm:opacity-100',
+        )}
+      >
+        <WhatsAppLogo className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
+        <span
           className={cn(
-            'fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-2 sm:bottom-5 sm:right-5 z-20 inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] text-white shadow-md shadow-[#25D366]/20 ring-2 ring-white/95 transition-all duration-200 hover:bg-[#1ebe5d] hover:opacity-100 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300',
-            compactFab
-              ? 'h-8 w-8 p-0 opacity-75 sm:h-11 sm:w-11 sm:opacity-95'
-              : 'h-9 w-9 p-0 opacity-90 sm:h-11 sm:w-auto sm:px-4 sm:opacity-100',
+            'text-xs sm:text-sm font-bold',
+            compactFab ? 'hidden' : 'hidden sm:inline',
           )}
         >
-          <WhatsAppLogo className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
-          <span
-            className={cn(
-              'text-xs sm:text-sm font-bold',
-              compactFab ? 'hidden' : 'hidden sm:inline',
-            )}
-          >
-            WhatsApp
-          </span>
-        </a>
-      )}
-
-      {/* Modal completo para Termos de Uso e Política de Privacidade */}
-      <LegalDocumentModal
-        doc={legalModal}
-        onClose={() => setLegalModal(null)}
-        onSwitchDoc={(doc) => setLegalModal(doc)}
-      />
+          WhatsApp
+        </span>
+      </a>
     </div>
   )
 }

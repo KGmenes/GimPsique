@@ -37,8 +37,12 @@ import { MundoPsicologiaPage } from '@/pages/MundoPsicologiaPage'
 import { NovoPacientePage } from '@/pages/NovoPacientePage'
 import { PacienteDetalhesPage } from '@/pages/PacienteDetalhesPage'
 import { PacientesPage } from '@/pages/PacientesPage'
+import { PrivacidadePublicoPage } from '@/pages/PrivacidadePublicoPage'
+import { QuemFazPublicoPage } from '@/pages/QuemFazPublicoPage'
 import { RedefinirSenhaPage } from '@/pages/RedefinirSenhaPage'
 import { SeedMktPage } from '@/pages/SeedMktPage'
+import { SegurancaPublicoPage } from '@/pages/SegurancaPublicoPage'
+import { TermosPublicoPage } from '@/pages/TermosPublicoPage'
 import { VitrineDigitalPage } from '@/pages/VitrineDigitalPage'
 
 const PUBLIC_INDEXABLE_PATHS = new Set([
@@ -47,6 +51,10 @@ const PUBLIC_INDEXABLE_PATHS = new Set([
   '/receita-saude-psicologos',
   '/prontuario-psicologico-online',
   '/cobranca-pacientes-psicologia',
+  '/termos',
+  '/privacidade',
+  '/seguranca',
+  '/quem-faz',
 ])
 
 /**
@@ -129,6 +137,12 @@ export function App() {
               path="/cobranca-pacientes-psicologia"
               element={<GuiaPublicoPage slug="cobranca-pacientes-psicologia" />}
             />
+
+            {/* 4 páginas públicas de confiança e transparência (abertas sem login e indexáveis) */}
+            <Route path="/termos" element={<TermosPublicoPage />} />
+            <Route path="/privacidade" element={<PrivacidadePublicoPage />} />
+            <Route path="/seguranca" element={<SegurancaPublicoPage />} />
+            <Route path="/quem-faz" element={<QuemFazPublicoPage />} />
 
             {/* Página pública de agendamento online por psicólogo */}
             <Route path="/agendar/:slug" element={<AgendamentoPublicoPage />} />
