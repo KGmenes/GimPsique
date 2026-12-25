@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   Bell,
   CalendarCheck2,
   CalendarClock,
@@ -57,6 +58,11 @@ import {
   resolveSessionClinicAddress,
 } from '@/lib/personalizacao'
 import { maskCurrency, maskInitials, maskPatientName } from '@/lib/privacy'
+import {
+  checkHasUnreadClosedMonthlyReport,
+  marcarRelatorioMensalVisto,
+  type MonthlyReportPeriod,
+} from '@/lib/relatorioMensal'
 import {
   getSessionPendingAmount,
   getSessionReceivedAmount,
@@ -199,6 +205,10 @@ export function DashboardPage() {
   const [bookingActionId, setBookingActionId] = useState<string | null>(null)
   const [bookingFeedback, setBookingFeedback] = useState<string | null>(null)
   const [chartMetric, setChartMetric] = useState<'sessoes' | 'receita'>('sessoes')
+  const [unreadMonthlyReport, setUnreadMonthlyReport] = useState<{
+    period: MonthlyReportPeriod
+    periodLabel: string
+  } | null>(null)
 
   const loadDashboardData = useCallback(async (isRefresh = false) => {
     if (isRefresh) {
@@ -255,6 +265,40 @@ export function DashboardPage() {
     if (authLoading || (user && !psicologo)) return
     void loadDashboardData(false)
   }, [authLoading, user, psicologo, loadDashboardData])
+
+  useEffect(() => {
+    if (!psicologo?.id) {
+      setUnreadMonthlyReport(null)
+      return
+    }
+    let active = true
+    void checkHasUnreadClosedMonthlyReport(psicologo.id, psicologo.created_at)
+      .then((res) => {
+        if (!active) return
+        if (res.hasUnread) {
+          setUnreadMonthlyReport({ period: res.period, periodLabel: res.periodLabel })
+        } else {
+          setUnreadMonthlyReport(null)
+        }
+      })
+      .catch(() => {
+        // aviso discreto não bloqueia o painel
+      })
+    return () => {
+      active = false
+    }
+  }, [psicologo?.id, psicologo?.created_at])
+
+  async function handleDismissMonthlyReportNotice() {
+    if (!psicologo?.id || !unreadMonthlyReport) return
+    const target = unreadMonthlyReport.period
+    setUnreadMonthlyReport(null)
+    await marcarRelatorioMensalVisto({
+      psicologoId: psicologo.id,
+      year: target.year,
+      month: target.month,
+    })
+  }
 
   const pacientesById = useMemo(() => {
     const map = new Map<string, Paciente>()
@@ -607,6 +651,43 @@ export function DashboardPage() {
 
       {/* Card calmo de novidades da versão (aparece 1x por versão apenas no Dashboard) */}
       <NovidadesVersaoCard />
+
+      {/* Aviso discreto quando o relatório do último mês fechado está pronto */}
+      {unreadMonthlyReport && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-blue-200/80 bg-blue-50/50 px-4 py-3.5 text-xs sm:text-sm text-slate-700">
+          <div className="flex items-start gap-3 min-w-0">
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
+              <BarChart3 className="h-4 w-4" />
+            </span>
+            <div className="space-y-0.5 min-w-0">
+              <p className="font-semibold text-slate-900">
+                Seu relatório de {unreadMonthlyReport.periodLabel.toLowerCase()} está pronto
+              </p>
+              <p className="text-xs text-slate-600 leading-snug">
+                Resumo calmo do mês que fechou com sessões, faltas, cancelamentos e valores sempre
+                separados — visível só para você.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+            <Link to="/relatorio-mensal">
+              <Button type="button" size="sm">
+                Ver relatório
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </Link>
+            <button
+              type="button"
+              onClick={() => void handleDismissMonthlyReportNotice()}
+              aria-label="Dispensar aviso do relatório mensal"
+              title="Dispensar aviso"
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-100/70 hover:text-slate-700 transition-colors cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <CadastroProgressoCard
         psicologo={psicologo}

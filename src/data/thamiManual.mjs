@@ -66,6 +66,13 @@ export function getThamiContextualSuggestions(pathname) {
       'Como gerar o arquivo do Receita Saúde?',
     ]
   }
+  if (pathname.startsWith('/relatorio-mensal')) {
+    return [
+      'Como funciona o Relatório do Mês?',
+      'Por que recebido e vencido ficam separados?',
+      'Resumo financeiro deste mês',
+    ]
+  }
   if (pathname.startsWith('/configuracoes')) {
     return [
       'Como configurar tranca por inatividade?',
@@ -330,6 +337,14 @@ Versão do manual: ${THAMI_MANUAL_VERSION} | Data: ${THAMI_MANUAL_DATE}
 - **Agenda compartilhada só se quiser:** a conta principal define o limite (não compartilhar, só horários ocupados e livres, ou agenda completa sem prontuário) e cada psicólogo também escolhe se quer liberar a própria agenda. Sem liberação, ninguém vê a agenda de ninguém.
 - **Secretária / Recepção (1 grátis por clínica):** vê a agenda da equipe para marcar, remarcar e confirmar presença, vê nome e telefone do paciente para contato e acompanha pagamentos e cobranças prontas. **Nunca** vê prontuário, anotação clínica ou indicador emocional e **não** mexe em preço, desconto nem assinatura.
 - **Sair ou ser desligado da clínica:** a conta principal pode desligar um acesso na hora (e o psicólogo também pode sair por conta própria). O vínculo com a clínica acaba imediatamente e para de contar na próxima cobrança, mas **todos os pacientes, prontuários e financeiro continuam 100% com o psicólogo**, que pode exportar tudo e continuar usando como conta própria por R$ 49/mês, sem a clínica ver mais nada depois da saída.
+
+### 4.17 Relatório do Mês (resumo do mês fechado)
+- **O que é:** tela própria no menu lateral (**Relatório do Mês**) que reúne no começo de cada mês o resumo do mês que fechou — e permite consultar todos os meses anteriores já fechados.
+- **Onde clicar:** menu **Relatório do Mês** (ou pelo aviso discreto no **Dashboard** quando o novo mês fechar).
+- **O que mostra:** **sessões realizadas**, **pacientes novos**, **faltas** e **cancelamentos** (sempre separados), comparação simples com o mês anterior (somente quando há registros reais no mês anterior) e dinheiro sempre separado em **Recebido**, **A receber (no prazo)** e **Vencido (em atraso)** — nunca somando pendências como se já estivessem recebidas.
+- **Mesma fonte do Financeiro:** os cálculos seguem exatamente a mesma fonte e regras da aba **Financeiro**, sem IA para gerar e sem inventar ou arredondar números. Se algum lançamento antigo for corrigido depois que o mês fechou, o relatório mostra um aviso claro informando que foi atualizado e a data/hora do ajuste.
+- **Privacidade:** exibe **apenas números**, sem nenhum nome de paciente, respeita o **Modo Privacidade** e é visível **somente para o próprio psicólogo ou psicóloga** (não aparece para secretária nem para outras contas).
+- **Limite:** não promete crescimento nem resultado financeiro; dado inexistente aparece vazio ou não aparece.
 
 ---
 

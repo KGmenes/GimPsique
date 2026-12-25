@@ -1,6 +1,6 @@
 /**
  * DOCUMENTAÇÃO COMPLETA DO SISTEMA — GIMPSIQUE
- * Versão: 1.8 | Data: 21/12/2026
+ * Versão: 1.10 | Data: 24/12/2026
  *
  * REGRAS INEGOCIÁVEIS:
  * - Visível APENAS para o administrador principal (Kevin) e colaboradores expressamente autorizados.
@@ -9,8 +9,8 @@
  * - Sempre atualizar JUNTO com o Manual da Thami (src/data/thamiManual.mjs) e o Cartão de Novidades.
  */
 
-export const DOC_VERSION = '1.8'
-export const DOC_DATE = '21/12/2026'
+export const DOC_VERSION = '1.10'
+export const DOC_DATE = '24/12/2026'
 
 export interface DocHistoricoItem {
   versao: string
@@ -35,6 +35,14 @@ export interface DocAssunto {
 }
 
 export const DOC_HISTORICO: DocHistoricoItem[] = [
+  {
+    versao: '1.10',
+    data: '24/12/2026',
+    titulo: 'Relatório do Mês para o psicólogo e páginas públicas de confiança',
+    resumo:
+      'Nova tela Relatório do Mês (acesso a meses fechados, aviso discreto no começo do mês, sessões/faltas/cancelamentos separados, dinheiro separado em Recebido, A receber e Vencido com a mesma regra do Financeiro, sem IA, sem nomes de pacientes e aviso quando lançamento antigo for corrigido após fechamento) + páginas públicas /termos, /privacidade, /seguranca e /quem-faz no sitemap.',
+    assuntoId: 'relatorio-mensal',
+  },
   {
     versao: '1.8',
     data: '21/12/2026',
@@ -611,6 +619,43 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
       'compartilhada',
       'desconto clinica',
       'sair da clinica',
+    ],
+  },
+  {
+    id: 'relatorio-mensal',
+    numero: '21',
+    categoria: 'Gestão Financeira',
+    titulo: 'Relatório do Mês (resumo do mês fechado)',
+    resumo:
+      'Resumo mensal automático sem IA com sessões, pacientes novos, faltas, cancelamentos e valores sempre separados (recebido, a receber e vencido), acesso aos meses anteriores e aviso quando houver ajuste pós-fechamento.',
+    oQueE:
+      'Área interna exclusiva do psicólogo (menu Relatório do Mês) que apresenta de forma calma e determinística o fechamento de cada mês já concluído e o histórico de meses anteriores, sempre somente com números reais e sem nenhum nome de paciente.',
+    comoFunciona: [
+      'No início de cada mês, um aviso discreto no Dashboard e um pontinho no menu indicam que o relatório do mês que fechou está pronto (estado salvo por psicólogo em relatorios_mensais_leitura com RLS).',
+      'Usa exatamente as mesmas regras e fontes de FinanceiroPage.tsx e sessionBilling.ts (linkedSessionIds, pagamentos parciais, cancelamentos e faltas cobradas ou não).',
+      'Separa obrigatoriamente Recebido, A receber (no prazo) e Vencido (em atraso), nunca somando pendências como se fossem recebidas; sessões realizadas, faltas e cancelamentos também ficam sempre separados.',
+      'Faz comparação simples com o mês anterior apenas quando há dados reais no mês anterior; se não houver, mostra aviso honesto sem chutar números.',
+      'Se alguma sessão ou lançamento daquele mês for alterado depois do fechamento, exibe o selo "Atualizado após fechamento" com data e hora do último ajuste.',
+      'Não usa IA para gerar textos nem gráficos — tudo é cálculo direto no navegador a partir das tabelas do próprio psicólogo.',
+    ],
+    logicaPorTras:
+      'Oferecer visão mensal calma, fiel ao Financeiro e livre de jargões ajuda o profissional a acompanhar a própria rotina sem custo extra de IA e sem expor nenhum dado nominativo de pacientes.',
+    nuncaPodeAcontecer: [
+      'Somar valores a receber ou vencidos dentro de "Recebido".',
+      'Exibir nome de paciente no relatório mensal.',
+      'Permitir que secretária, colega de clínica ou outra conta visualize o relatório de outro psicólogo.',
+      'Usar IA para inventar números, comparações ou promessas de crescimento.',
+    ],
+    palavrasChave: [
+      'relatorio',
+      'relatorio do mes',
+      'mes fechado',
+      'recebido',
+      'a receber',
+      'vencido',
+      'faltas',
+      'cancelamentos',
+      'comparacao mensal',
     ],
   },
 ]

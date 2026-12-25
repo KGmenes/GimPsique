@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type TouchEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   AlertTriangle,
+  BarChart3,
   Building2,
   CalendarDays,
   CreditCard,
@@ -47,6 +48,10 @@ import {
   MUNDO_VISTO_EVENT,
 } from '@/lib/mundoPsicologiaApi'
 import {
+  checkHasUnreadClosedMonthlyReport,
+  RELATORIO_MENSAL_VISTO_EVENT,
+} from '@/lib/relatorioMensal'
+import {
   getClinicDisplayName,
   hasCustomWorkspaceBrand,
   normalizeLogoFormato,
@@ -66,6 +71,7 @@ const navItems = [
   { label: 'Agenda', to: '/agenda', icon: CalendarDays, end: false },
   { label: 'Pacientes', to: '/pacientes', icon: Users, end: false },
   { label: 'Financeiro', to: '/financeiro', icon: Wallet, end: false },
+  { label: 'Relatório do Mês', to: '/relatorio-mensal', icon: BarChart3, end: false },
   { label: 'Clínica / Equipe', to: '/clinica', icon: Building2, end: false },
   { label: 'Configurações', to: '/configuracoes', icon: Settings, end: false },
 ]
@@ -111,6 +117,12 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
     return {
       title: 'Financeiro',
       subtitle: 'Receitas de sessões, pendências, cobrança gentil e Receita Saúde',
+    }
+  }
+  if (pathname.startsWith('/relatorio-mensal')) {
+    return {
+      title: 'Relatório do Mês',
+      subtitle: 'Resumo calmo do mês fechado com números reais e valores sempre separados',
     }
   }
   if (pathname.startsWith('/clinica')) {
@@ -175,6 +187,7 @@ export function AppShell() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readInitialSidebarCollapsed)
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false)
   const [mundoTemNovidade, setMundoTemNovidade] = useState(false)
+  const [relatorioMensalNovo, setRelatorioMensalNovo] = useState(false)
   const [startingCheckout, setStartingCheckout] = useState(false)
   const [checkoutBannerError, setCheckoutBannerError] = useState<string | null>(null)
   const [backupReminderDismissed, setBackupReminderDismissed] = useState<boolean>(() => {
@@ -284,6 +297,32 @@ export function AppShell() {
       window.clearInterval(interval)
     }
   }, [psicologo?.id, location.pathname])
+
+  // Consulta discreta se o relatório do último mês fechado ainda não foi visto (somente psicóloga/o)
+  useEffect(() => {
+    if (!psicologo?.id || isSecretaria) {
+      setRelatorioMensalNovo(false)
+      return
+    }
+    let cancelled = false
+    if (location.pathname.startsWith('/relatorio-mensal')) {
+      setRelatorioMensalNovo(false)
+    } else {
+      void checkHasUnreadClosedMonthlyReport(psicologo.id, psicologo.created_at)
+        .then((res) => {
+          if (!cancelled) setRelatorioMensalNovo(Boolean(res.hasUnread))
+        })
+        .catch(() => {
+          // silencioso
+        })
+    }
+    const onRelatorioVisto = () => setRelatorioMensalNovo(false)
+    window.addEventListener(RELATORIO_MENSAL_VISTO_EVENT, onRelatorioVisto)
+    return () => {
+      cancelled = true
+      window.removeEventListener(RELATORIO_MENSAL_VISTO_EVENT, onRelatorioVisto)
+    }
+  }, [psicologo?.id, psicologo?.created_at, isSecretaria, location.pathname])
 
   // Trava rolagem do fundo apenas enquanto o drawer mobile estiver aberto — sempre destrava ao fechar
   useEffect(() => {
@@ -514,36 +553,66 @@ export function AppShell() {
             </p>
           )}
 
-          {effectiveNavItems.map(({ label, to, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              title={isCollapsedDesktop ? label : undefined}
-              onClick={() => setMobileMenuOpen(false)}
-              className={({ isActive }) =>
-                cn(
-                  'group flex items-center rounded-xl text-sm font-medium transition-all duration-150',
-                  isCollapsedDesktop ? 'justify-center p-2.5' : 'gap-3 px-3.5 py-2.5',
-                  isActive
-                    ? 'bg-blue-700 text-white shadow-sm shadow-blue-700/20'
-                    : 'text-slate-600 hover:bg-blue-50/80 hover:text-blue-800',
-                )
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <Icon
-                    className={cn(
-                      'h-4.5 w-4.5 shrink-0 transition-colors',
-                      isActive ? 'text-blue-100' : 'text-slate-400 group-hover:text-blue-700',
+          {effectiveNavItems.map(({ label, to, icon: Icon, end }) => {
+            const showReportDot = to === '/relatorio-mensal' && relatorioMensalNovo
+            return (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                title={
+                  isCollapsedDesktop
+                    ? showReportDot
+                      ? `${label} (novo relatório pronto)`
+                      : label
+                    : undefined
+                }
+                onClick={() => setMobileMenuOpen(false)}
+                className={({ isActive }) =>
+                  cn(
+                    'group relative flex items-center rounded-xl text-sm font-medium transition-all duration-150',
+                    isCollapsedDesktop ? 'justify-center p-2.5' : 'gap-3 px-3.5 py-2.5',
+                    isActive
+                      ? 'bg-blue-700 text-white shadow-sm shadow-blue-700/20'
+                      : 'text-slate-600 hover:bg-blue-50/80 hover:text-blue-800',
+                  )
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <span className="relative inline-flex shrink-0">
+                      <Icon
+                        className={cn(
+                          'h-4.5 w-4.5 shrink-0 transition-colors',
+                          isActive ? 'text-blue-100' : 'text-slate-400 group-hover:text-blue-700',
+                        )}
+                      />
+                      {showReportDot && isCollapsedDesktop && (
+                        <span
+                          aria-label="Novo relatório mensal pronto"
+                          className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-blue-600 ring-2 ring-white"
+                        />
+                      )}
+                    </span>
+                    {!isCollapsedDesktop && (
+                      <span className="flex flex-1 items-center justify-between gap-2 min-w-0">
+                        <span className="truncate">{label}</span>
+                        {showReportDot && (
+                          <span
+                            aria-label="Novo relatório mensal pronto"
+                            className={cn(
+                              'h-2 w-2 shrink-0 rounded-full',
+                              isActive ? 'bg-white' : 'bg-blue-600',
+                            )}
+                          />
+                        )}
+                      </span>
                     )}
-                  />
-                  {!isCollapsedDesktop && <span>{label}</span>}
-                </>
-              )}
-            </NavLink>
-          ))}
+                  </>
+                )}
+              </NavLink>
+            )
+          })}
 
           {!isSecretaria && (
           <>

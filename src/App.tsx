@@ -40,6 +40,7 @@ import { PacientesPage } from '@/pages/PacientesPage'
 import { PrivacidadePublicoPage } from '@/pages/PrivacidadePublicoPage'
 import { QuemFazPublicoPage } from '@/pages/QuemFazPublicoPage'
 import { RedefinirSenhaPage } from '@/pages/RedefinirSenhaPage'
+import { RelatorioMensalPage } from '@/pages/RelatorioMensalPage'
 import { SeedMktPage } from '@/pages/SeedMktPage'
 import { SegurancaPublicoPage } from '@/pages/SegurancaPublicoPage'
 import { TermosPublicoPage } from '@/pages/TermosPublicoPage'
@@ -195,6 +196,7 @@ export function App() {
                   <Route path="/pacientes" element={<PacientesPage />} />
                   <Route path="/pacientes/novo" element={<NovoPacientePage />} />
                   <Route path="/pacientes/:id" element={<PacienteDetalhesPage />} />
+                  <Route path="/relatorio-mensal" element={<RelatorioMensalPage />} />
                   <Route path="/clinica" element={<ClinicaEquipePage />} />
                   <Route path="/cantinho-ludico" element={<CantinhoLudicoPage />} />
                   <Route path="/mundo-da-psicologia" element={<MundoPsicologiaPage />} />

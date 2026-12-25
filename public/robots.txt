@@ -16,6 +16,7 @@ Disallow: /api/
 Disallow: /agenda
 Disallow: /pacientes
 Disallow: /financeiro
+Disallow: /relatorio-mensal
 Disallow: /configuracoes
 Disallow: /clinica
 Disallow: /cantinho-ludico
