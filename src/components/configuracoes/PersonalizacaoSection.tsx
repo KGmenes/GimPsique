@@ -138,7 +138,7 @@ export function PersonalizacaoSection({
             </CardTitle>
             <CardDescription>
               Personalize logo, cor principal, tema, foto de perfil, tamanho da letra e tela
-              inicial — exclusivo da sua conta, mantendo a marca GimPsique sempre presente
+              inicial, exclusivo da sua conta, mantendo a marca GimPsique sempre presente
             </CardDescription>
           </div>
 
@@ -658,7 +658,7 @@ export function PersonalizacaoSection({
                       className="text-[11px] font-semibold"
                       style={{ color: isDarkPreview ? '#e2e8f0' : '#0f172a' }}
                     >
-                      Próximo atendimento — 14:00
+                      Próximo atendimento: 14:00
                     </p>
                     <p
                       className="text-[10px]"
@@ -777,7 +777,7 @@ export function PersonalizacaoSection({
 
                 <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-[9px] text-slate-400">
                   <span>Gerado pelo GimPsique</span>
-                  <span>Sigilo profissional — CFP</span>
+                  <span>Sigilo profissional (CFP)</span>
                 </div>
               </div>
             </div>

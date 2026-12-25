@@ -481,7 +481,7 @@ export function AdminPage() {
 
   async function handleEnviarLinkRedefinirSenha(item: AdminPsicologoRow) {
     const ok = window.confirm(
-      `Enviar link de redefinição de senha para o e-mail ${item.email} (${item.nome})?\n\nA pessoa escolhe a própria nova senha pelo link — ninguém do suporte vê ou digita a senha dela.`,
+      `Enviar link de redefinição de senha para o e-mail ${item.email} (${item.nome})?\n\nA pessoa escolhe a própria nova senha pelo link, ninguém do suporte vê ou digita a senha dela.`,
     )
     if (!ok) return
     setError(null)
@@ -2259,7 +2259,7 @@ export function AdminPage() {
                       <option value="todos">Todos os meses ({iaHistoricoMensal.length})</option>
                       {mesesOrdenados.map(([key, info]) => (
                         <option key={key} value={key}>
-                          {String(info.mes).padStart(2, '0')}/{info.ano} — {info.totalGeracoes}{' '}
+                          {String(info.mes).padStart(2, '0')}/{info.ano}: {info.totalGeracoes}{' '}
                           geração(ões)
                         </option>
                       ))}
@@ -2338,7 +2338,7 @@ export function AdminPage() {
                               <td className="px-4 py-3 text-slate-500 whitespace-nowrap">
                                 {row.ultima_geracao_em
                                   ? `${formatShortDatePtBr(row.ultima_geracao_em)} às ${formatTimePtBr(row.ultima_geracao_em)}`
-                                  : '—'}
+                                  : '-'}
                               </td>
                             </tr>
                           )
@@ -2764,7 +2764,7 @@ export function AdminPage() {
               </CardTitle>
               <CardDescription>
                 Escreva os 3 a 5 itens curtos em português simples. Ao publicar, cada psicólogo verá
-                este card uma única vez no próximo acesso ao Dashboard — sem precisar mexer em código.
+                este card uma única vez no próximo acesso ao Dashboard, sem precisar mexer em código.
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-5">
@@ -2922,7 +2922,7 @@ export function AdminPage() {
             </CardTitle>
             <CardDescription>
               Psicólogos que clicaram em &ldquo;Quero ser avisado&rdquo; na página interna
-              SeedMKT — Anúncios. Visível somente para o administrador principal.
+              SeedMKT: Anúncios. Visível somente para o administrador principal.
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-5">
@@ -3164,7 +3164,7 @@ export function AdminPage() {
               </p>
               <div>
                 <Label htmlFor="adm-reset-pass">
-                  Nova senha (opcional — deixe vazio para gerar senha forte automática)
+                  Nova senha (opcional: deixe vazio para gerar senha forte automática)
                 </Label>
                 <Input
                   id="adm-reset-pass"
@@ -3228,7 +3228,7 @@ export function AdminPage() {
           <div className="w-full max-w-lg overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between bg-gradient-to-r from-blue-950 to-blue-800 px-5 py-4 text-white">
               <div>
-                <h3 className="font-display text-base font-bold">Suporte — Editar Perfil</h3>
+                <h3 className="font-display text-base font-bold">Suporte: Editar Perfil</h3>
                 <p className="text-xs text-blue-100">{editTarget.email}</p>
               </div>
               <button
@@ -3329,7 +3329,7 @@ export function AdminPage() {
             <div className="flex items-center justify-between bg-gradient-to-r from-blue-950 to-blue-700 px-6 py-4 text-white">
               <div className="min-w-0">
                 <h3 className="font-display text-base font-bold truncate">
-                  Histórico da Conta{historyAccount ? ` — ${historyAccount.nome}` : ''}
+                  Histórico da Conta{historyAccount ? `: ${historyAccount.nome}` : ''}
                 </h3>
                 {historyAccount && (
                   <p className="text-xs text-blue-100 truncate">{historyAccount.email}</p>
@@ -3370,7 +3370,7 @@ export function AdminPage() {
                         <p className="mt-0.5 font-bold text-slate-900">
                           {historyAccount.trial_ends_at
                             ? formatShortDatePtBr(historyAccount.trial_ends_at)
-                            : '—'}
+                            : '-'}
                         </p>
                       </div>
                       <div>
@@ -3457,7 +3457,7 @@ export function AdminPage() {
                 <div>
                   <h3 className="font-display text-base font-bold">Cadastrar Colaborador</h3>
                   <p className="text-xs text-blue-100">
-                    Acesso subordinado — nunca terá privilégios de Administrador Principal
+                    Acesso subordinado, nunca terá privilégios de Administrador Principal
                   </p>
                 </div>
               </div>
@@ -3493,7 +3493,7 @@ export function AdminPage() {
               </div>
               <div>
                 <Label htmlFor="col-senha">
-                  Senha inicial (opcional — deixe em branco para gerar automaticamente)
+                  Senha inicial (opcional: deixe em branco para gerar automaticamente)
                 </Label>
                 <Input
                   id="col-senha"

@@ -292,7 +292,7 @@ export function PrimeiroAcessoTutorial({ psicologo }: PrimeiroAcessoTutorialProp
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Tutorial guiado do GimPsique — Passo ${stepIndex + 1} de ${TUTORIAL_PASSOS.length}`}
+      aria-label={`Tutorial guiado do GimPsique: Passo ${stepIndex + 1} de ${TUTORIAL_PASSOS.length}`}
       className="fixed inset-0 z-[70] pointer-events-none"
     >
       {/* Máscara escura em 4 painéis ao redor do destaque (bloqueia cliques no resto da tela sem travar rolagem) */}

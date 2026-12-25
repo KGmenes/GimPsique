@@ -32,7 +32,7 @@ const PROTECTION_PILLARS = [
     icon: KeyRound,
     title: 'Senhas criptografadas',
     description:
-      'Sua senha nunca é salva em texto aberto. Ela passa por criptografia forte antes de ser guardada, com checagem de força no cadastro e na redefinição — nem a administração do sistema consegue ver sua senha.',
+      'Sua senha nunca é salva em texto aberto. Ela passa por criptografia forte antes de ser guardada, com checagem de força no cadastro e na redefinição. Nem a administração do sistema consegue ver sua senha.',
   },
   {
     icon: Smartphone,
@@ -50,7 +50,7 @@ const PROTECTION_PILLARS = [
     icon: Users,
     title: 'Cada profissional só vê os próprios dados',
     description:
-      'O isolamento entre contas é aplicado diretamente no banco de dados. Cada psicóloga ou psicólogo enxerga apenas os próprios pacientes, agenda, prontuários e financeiro — nunca os registros de outra conta.',
+      'O isolamento entre contas é aplicado diretamente no banco de dados. Cada psicóloga ou psicólogo enxerga apenas os próprios pacientes, agenda, prontuários e financeiro, nunca os registros de outra conta.',
   },
   {
     icon: EyeOff,
@@ -61,7 +61,7 @@ const PROTECTION_PILLARS = [
   {
     icon: DatabaseBackup,
     title: 'Backup diário criptografado fora do banco principal',
-    description: `Todos os dias em horário calmo, o sistema gera uma cópia criptografada do banco guardada em infraestrutura separada do banco principal, mantendo várias cópias recentes (até 14 dias). A restauração já foi testada de verdade em ambiente isolado sem tocar nos dados reais — último teste de restauração realizado em ${SITE_CONFIG.backupLastRestoreTestAt}.`,
+    description: `Todos os dias em horário calmo, o sistema gera uma cópia criptografada do banco guardada em infraestrutura separada do banco principal, mantendo várias cópias recentes (até 14 dias). A restauração já foi testada de verdade em ambiente isolado sem tocar nos dados reais. Último teste de restauração realizado em ${SITE_CONFIG.backupLastRestoreTestAt}.`,
   },
   {
     icon: Bell,
@@ -79,7 +79,7 @@ const PROTECTION_PILLARS = [
     icon: Download,
     title: 'Exportação completa para sair quando quiser',
     description:
-      'Seus dados são seus. Em Configurações → Segurança → Meus dados, você baixa sua lista de pacientes, histórico de sessões, prontuários e lançamentos financeiros (planilha Excel e JSON) a qualquer hora — além de poder programar lembretes ou envio de backup no intervalo que preferir.',
+      'Seus dados são seus. Em Configurações → Segurança → Meus dados, você baixa sua lista de pacientes, histórico de sessões, prontuários e lançamentos financeiros (planilha Excel e JSON) a qualquer hora, além de poder programar lembretes ou envio de backup no intervalo que preferir.',
   },
   {
     icon: Gamepad2,
@@ -99,7 +99,7 @@ export function SegurancaPublicoPage() {
   )
 
   usePageSeo({
-    title: 'Segurança e Sigilo Clínico | GimPsique — Sistema para Psicólogos',
+    title: 'Segurança e Sigilo Clínico | GimPsique, Sistema para Psicólogos',
     description:
       'Como o GimPsique protege seus dados e prontuários: senhas criptografadas, 2FA, trava por inatividade, isolamento por conta, backup diário criptografado com restauração testada e exportação completa.',
     canonicalPath: '/seguranca',
@@ -155,7 +155,7 @@ export function SegurancaPublicoPage() {
           <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
             Quem trabalha com psicologia lida com histórias sensíveis todos os dias. Por isso
             preferimos explicar em português simples exatamente o que fazemos hoje para proteger sua
-            conta — sem promessas exageradas e sem esconder como tudo funciona.
+            conta, sem promessas exageradas e sem esconder como tudo funciona.
           </p>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-[#DDD7CC] bg-white px-4 py-3 text-xs text-stone-600">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[#132E53]">
@@ -197,7 +197,7 @@ export function SegurancaPublicoPage() {
           </div>
         </section>
 
-        {/* Compromisso honesto — sem promessas irreais */}
+        {/* Compromisso honesto, sem promessas irreais */}
         <section className="rounded-3xl border border-[#DDD7CC] bg-white p-6 sm:p-8 space-y-4">
           <div className="flex items-start gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 border border-amber-200/80">

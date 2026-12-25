@@ -301,7 +301,7 @@ export function formatWhatsAppReminderMessage(params: {
   const localParts = [params.localNome?.trim(), params.localEndereco?.trim()].filter(
     (v): v is string => Boolean(v),
   )
-  const localSuffix = localParts.length > 0 ? `\nLocal: ${localParts.join(' — ')}` : ''
+  const localSuffix = localParts.length > 0 ? `\nLocal: ${localParts.join(', ')}` : ''
   const confirmSuffix = params.confirmUrl
     ? `\n\nConfirme sua presença ou peça remarcação em 1 clique:\n${params.confirmUrl}`
     : ''
@@ -374,7 +374,7 @@ export function formatWhatsAppBillingMessage(params: {
 
   parts.push('Assim que realizar o pagamento, se puder me enviar o comprovante por aqui, agradeço muito!')
   if (params.clinicOrProfName?.trim()) {
-    parts.push(`— ${params.clinicOrProfName.trim()}`)
+    parts.push(`${params.clinicOrProfName.trim()}`)
   }
   return parts.join('\n\n')
 }

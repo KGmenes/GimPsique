@@ -129,7 +129,7 @@ export const FRASES_PSICOLOGIA: readonly FrasePsicologia[] = [
     obra: 'Contingências do Reforço (1969)',
   },
   {
-    texto: 'Tudo pode ser tirado de uma pessoa, menos uma coisa: a última das liberdades humanas — escolher a própria atitude em qualquer conjunto de circunstâncias.',
+    texto: 'Tudo pode ser tirado de uma pessoa, menos uma coisa: a última das liberdades humanas, escolher a própria atitude em qualquer conjunto de circunstâncias.',
     autor: 'Viktor E. Frankl',
     obra: 'Em Busca de Sentido (1946)',
   },
@@ -154,7 +154,7 @@ export const FRASES_PSICOLOGIA: readonly FrasePsicologia[] = [
     obra: 'O Brincar e a Realidade (1971)',
   },
   {
-    texto: 'Não existe isso que chamam de bebê — existe sempre um bebê e alguém que cuida dele.',
+    texto: 'Não existe isso que chamam de bebê, existe sempre um bebê e alguém que cuida dele.',
     autor: 'Donald W. Winnicott',
   },
   {

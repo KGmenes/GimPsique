@@ -297,7 +297,7 @@ export function SessoesPacienteSection({
               </div>
               {chartData.length === 1 && (
                 <p className="text-center text-xs text-slate-500">
-                  Apenas 1 sessão com indicadores registrada até agora — a linha de evolução será
+                  Apenas 1 sessão com indicadores registrada até agora. A linha de evolução será
                   conectada automaticamente a partir da 2ª sessão.
                 </p>
               )}
@@ -401,7 +401,7 @@ export function SessoesPacienteSection({
                             ) : (
                               <>
                                 <MapPin className="h-3.5 w-3.5" />
-                                {clinicAddr ? `Presencial — ${clinicAddr.localNome}` : 'Presencial'}
+                                {clinicAddr ? `Presencial (${clinicAddr.localNome})` : 'Presencial'}
                               </>
                             )}
                           </span>

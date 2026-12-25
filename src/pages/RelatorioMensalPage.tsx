@@ -367,7 +367,7 @@ export function RelatorioMensalPage() {
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 max-w-2xl">
                 Resumo calmo do mês que fechou, calculado direto dos seus registros reais (mesmas
-                regras do Financeiro) — somente números, sem nomes de pacientes e visível apenas
+                regras do Financeiro), com somente números, sem nomes de pacientes e visível apenas
                 para você.
               </p>
             </div>
@@ -788,7 +788,7 @@ export function RelatorioMensalPage() {
                 Comparação simples com o mês anterior ({previousReport.monthLabel})
               </CardTitle>
               <CardDescription>
-                Apenas os números reais lado a lado — sem metas impostas e sem inventar dados.
+                Apenas os números reais lado a lado, sem metas impostas e sem inventar dados.
               </CardDescription>
             </CardHeader>
             <CardContent>

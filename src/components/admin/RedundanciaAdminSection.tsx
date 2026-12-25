@@ -37,9 +37,9 @@ const ORIGEM_LABELS: Record<string, string> = {
 }
 
 function formatDateTimeSp(iso: string | null): string {
-  if (!iso) return '—'
+  if (!iso) return '-'
   const dt = new Date(iso)
-  if (Number.isNaN(dt.getTime())) return '—'
+  if (Number.isNaN(dt.getTime())) return '-'
   return new Intl.DateTimeFormat('pt-BR', {
     timeZone: 'America/Sao_Paulo',
     day: '2-digit',
@@ -51,7 +51,7 @@ function formatDateTimeSp(iso: string | null): string {
 }
 
 function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return '—'
+  if (!bytes || bytes <= 0) return '-'
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
@@ -242,7 +242,7 @@ export function RedundanciaAdminSection() {
                       </Badge>
                     )}
                   </div>
-                  <p className="text-[11px] text-slate-600">{m.detalhe || '—'}</p>
+                  <p className="text-[11px] text-slate-600">{m.detalhe || '-'}</p>
                   <p className="text-[10px] text-slate-400">
                     Checado: {formatDateTimeSp(m.ultima_checagem_em)}
                     {typeof m.latencia_ms === 'number' && m.latencia_ms > 0
@@ -317,7 +317,7 @@ export function RedundanciaAdminSection() {
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
               <p className="text-slate-500">Tamanho da última cópia</p>
               <p className="font-semibold text-slate-900 mt-0.5">
-                {ultimoBackupSucesso ? formatBytes(Number(ultimoBackupSucesso.tamanho_bytes)) : '—'}
+                {ultimoBackupSucesso ? formatBytes(Number(ultimoBackupSucesso.tamanho_bytes)) : '-'}
               </p>
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">

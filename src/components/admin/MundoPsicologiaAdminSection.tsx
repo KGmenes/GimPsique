@@ -23,9 +23,9 @@ import {
 import { cn } from '@/lib/utils'
 
 function formatDateTimeSp(iso: string | null): string {
-  if (!iso) return '—'
+  if (!iso) return '-'
   const dt = new Date(iso)
-  if (Number.isNaN(dt.getTime())) return '—'
+  if (Number.isNaN(dt.getTime())) return '-'
   return new Intl.DateTimeFormat('pt-BR', {
     timeZone: 'America/Sao_Paulo',
     day: '2-digit',
@@ -136,7 +136,7 @@ export function MundoPsicologiaAdminSection() {
           <ul className="mt-1 space-y-1 text-xs">
             {fontesParadas.map((f) => (
               <li key={f.id}>
-                <strong>{f.nome}</strong> — parou desde{' '}
+                <strong>{f.nome}</strong>: parou desde{' '}
                 <strong>{formatDateTimeSp(f.parou_desde)}</strong>
                 {f.ultimo_erro ? ` (${f.ultimo_erro})` : ''}
               </li>
@@ -264,7 +264,7 @@ export function MundoPsicologiaAdminSection() {
           <div>
             <CardTitle className="text-base">Notícias recentes e moderação</CardTitle>
             <CardDescription>
-              Tire do ar manualmente qualquer matéria — ela desaparece na hora para todos os
+              Tire do ar manualmente qualquer matéria. Ela desaparece na hora para todos os
               psicólogos e não volta nas próximas atualizações.
             </CardDescription>
           </div>

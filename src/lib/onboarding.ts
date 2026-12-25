@@ -88,7 +88,7 @@ export const TUTORIAL_PASSOS: TutorialPasso[] = [
     targetAttr: 'cfg-agenda-online',
     descricao:
       'Aqui você liga seu link público de agendamento para compartilhar no Instagram ou WhatsApp, usando os dias e horários que você atende.',
-    dica: 'O link público nunca mostra nomes ou dados de outros pacientes — apenas horários livres.',
+    dica: 'O link público nunca mostra nomes ou dados de outros pacientes, apenas horários livres.',
   },
   {
     id: 'primeiro-paciente',
@@ -108,7 +108,7 @@ export const TUTORIAL_PASSOS: TutorialPasso[] = [
     targetAttr: 'agenda-nova-sessao',
     descricao:
       'Aqui você agenda sua consulta preenchendo só o básico (indicadores emocionais entram no dia da sessão). O lembrete automático sai por e-mail 24h antes com confirmação em 1 clique; no WhatsApp, o botão abre a mensagem pronta pra você conferir e enviar.',
-    dica: 'O GimPsique não envia WhatsApp sozinho — você sempre confere e aperta enviar.',
+    dica: 'O GimPsique não envia WhatsApp sozinho: você sempre confere e aperta enviar.',
   },
   {
     id: 'financeiro',
@@ -137,7 +137,7 @@ export const TUTORIAL_PASSOS: TutorialPasso[] = [
     rota: '/mundo-da-psicologia',
     targetAttr: 'thami-launcher',
     descricao:
-      'Esta é a tela do Mundo da Psicologia (notícias oficiais da área). E neste botão destacado fica a Thami — toque nela quando tiver dúvida de como usar o sistema ou quiser um resumo da agenda.',
+      'Esta é a tela do Mundo da Psicologia (notícias oficiais da área). E neste botão destacado fica a Thami: toque nela quando tiver dúvida de como usar o sistema ou quiser um resumo da agenda.',
     dica: 'Quando quiser rever este guia, clique em "Ver o tutorial de novo" nas Configurações.',
   },
 ]

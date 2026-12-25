@@ -25,7 +25,7 @@ import {
 import { usePageSeo } from '@/lib/seo'
 
 const PRICE_HIGHLIGHTS = [
-  'R$ 49,00 por mês por acesso ativo — plano único com tudo liberado',
+  'R$ 49,00 por mês por acesso ativo: plano único com tudo liberado',
   '14 dias grátis para testar sem cadastrar cartão de crédito',
   'Pagamento pelo Asaas via Pix, cartão de crédito ou boleto',
   'Sem fidelidade e sem multa: cancele quando quiser',
@@ -47,7 +47,7 @@ export function QuemFazPublicoPage() {
   const showFounderPhoto = Boolean(SITE_CONFIG.founderPhotoUrl.trim()) && !photoFailed
 
   usePageSeo({
-    title: 'Quem faz o GimPsique | Kevin Gimenes — São Paulo, SP',
+    title: 'Quem faz o GimPsique | Kevin Gimenes, São Paulo, SP',
     description:
       'Conheça quem criou e mantém o GimPsique em São Paulo: Kevin Gimenes. Suporte humano direto no WhatsApp e e-mail, plano único de R$ 49/mês com 14 dias grátis sem cartão.',
     canonicalPath: '/quem-faz',
@@ -166,7 +166,7 @@ export function QuemFazPublicoPage() {
                 Cantinho Lúdico para quem atende crianças e adolescentes.
               </p>
               <p>
-                A ideia nunca foi encher a tela de botões complicados ou fazer promessas vazias — e
+                A ideia nunca foi encher a tela de botões complicados ou fazer promessas vazias, e
                 sim construir uma ferramenta séria, com sigilo de verdade, preço justo e suporte
                 próximo para evoluir junto com quem usa no dia a dia.
               </p>
@@ -227,7 +227,7 @@ export function QuemFazPublicoPage() {
               <p>
                 <strong>Transparência:</strong> o {SITE_CONFIG.brandName} é mantido de forma
                 independente por {SITE_CONFIG.responsibleName} em {SITE_CONFIG.responsibleCity}.
-                Não publicamos depoimentos inventados nem números artificiais — você pode testar
+                Não publicamos depoimentos inventados nem números artificiais. Você pode testar
                 tudo na prática antes de decidir se faz sentido para o seu consultório.
               </p>
             </div>

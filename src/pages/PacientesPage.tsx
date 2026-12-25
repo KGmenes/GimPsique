@@ -429,7 +429,7 @@ export function PacientesPage() {
                         <Calendar className="h-3.5 w-3.5 text-blue-600" />
                         {nextSessionIso
                           ? `Próxima sessão: ${formatShortDatePtBr(nextSessionIso)}`
-                          : 'Próxima sessão: —'}
+                          : 'Próxima sessão: -'}
                       </span>
                       {paciente.modalidade_preferida && (
                         <span className="inline-flex items-center gap-1 text-slate-500">

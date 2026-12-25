@@ -1256,7 +1256,7 @@ export function FinanceiroPage() {
                               }}
                               title={
                                 !evalBilling.canBillNow
-                                  ? `Cobrança recente — aguarde ${evalBilling.daysUntilNext} dia(s) conforme o intervalo configurado`
+                                  ? `Cobrança recente: aguarde ${evalBilling.daysUntilNext} dia(s) conforme o intervalo configurado`
                                   : 'Abrir WhatsApp com sua mensagem de cobrança gentil e Chave Pix'
                               }
                               className={cn(

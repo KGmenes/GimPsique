@@ -152,7 +152,7 @@ export function ConfirmarPresencaPage() {
       {/* Topo fixo com a logo completa do GimPsique */}
       <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <Link to="/" className="shrink-0" aria-label="GimPsique — Sistema para Psicólogos">
+          <Link to="/" className="shrink-0" aria-label="GimPsique, Sistema para Psicólogos">
             <GimPsiqueLogo size="sm" showSubtitle />
           </Link>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] sm:text-xs font-semibold text-slate-600">
@@ -232,7 +232,7 @@ export function ConfirmarPresencaPage() {
                 </div>
               </div>
 
-              {/* Dia e horário da sessão — nenhum dado clínico, paciente ou valor */}
+              {/* Dia e horário da sessão: nenhum dado clínico, paciente ou valor */}
               <div className="rounded-2xl border border-slate-200/90 bg-slate-50/80 p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -310,7 +310,7 @@ export function ConfirmarPresencaPage() {
                   </p>
                   {alreadyRespondedNotice && (
                     <p className="text-xs text-emerald-800/80">
-                      Sua confirmação já estava registrada anteriormente — nada foi duplicado.
+                      Sua confirmação já estava registrada anteriormente, nada foi duplicado.
                     </p>
                   )}
                   {whatsappHref && (
@@ -467,7 +467,7 @@ export function ConfirmarPresencaPage() {
       {/* Rodapé com a logo completa do GimPsique */}
       <footer className="border-t border-slate-200/80 bg-white/90 py-6">
         <div className="mx-auto flex max-w-2xl flex-col items-center justify-between gap-3 px-4 sm:flex-row sm:px-6">
-          <Link to="/" aria-label="GimPsique — Sistema para Psicólogos">
+          <Link to="/" aria-label="GimPsique, Sistema para Psicólogos">
             <GimPsiqueLogo size="sm" showSubtitle />
           </Link>
           <p className="text-center text-xs text-slate-500 sm:text-right">

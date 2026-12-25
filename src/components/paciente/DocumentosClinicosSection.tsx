@@ -475,7 +475,7 @@ export function DocumentosClinicosSection({
                   htmlFor="ai-foco-adicional"
                   className="block text-xs font-medium text-blue-100 mb-1.5"
                 >
-                  Foco ou instrução adicional para a IA (opcional — sem dados pessoais)
+                  Foco ou instrução adicional para a IA (opcional, sem dados pessoais)
                 </label>
                 <Input
                   id="ai-foco-adicional"
@@ -549,7 +549,7 @@ export function DocumentosClinicosSection({
                       : `Você usou todas as ${usoIA?.limite ?? 30} gerações disponíveis neste mês. O contador renova automaticamente no dia 1º${usoIA?.proximaRenovacao ? ` (${usoIA.proximaRenovacao})` : ''}.`)}
                 </p>
                 <p className="text-xs text-amber-100/85">
-                  O texto que você digitou foi mantido — você também pode usar &ldquo;Criar Documento
+                  O texto que você digitou foi mantido. Você também pode usar &ldquo;Criar Documento
                   Manual&rdquo; normalmente.
                 </p>
               </div>

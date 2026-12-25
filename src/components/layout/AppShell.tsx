@@ -151,7 +151,7 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
   }
   if (pathname.startsWith('/seedmkt')) {
     return {
-      title: 'SeedMKT — Anúncios',
+      title: 'SeedMKT: Anúncios',
       subtitle: 'Gestão de anúncios no Google e Instagram para psicólogos',
     }
   }
@@ -482,7 +482,7 @@ export function AppShell() {
           ) : (
             <Link
               to="/"
-              title="GimPsique — Ir para o início"
+              title="GimPsique: Ir para o início"
               className="flex items-center justify-center"
             >
               {customLogoUrl ? (
@@ -709,11 +709,11 @@ export function AppShell() {
             )}
           </NavLink>
 
-          {/* Item discreto SeedMKT — Anúncios */}
+          {/* Item discreto SeedMKT: Anúncios */}
           <div className="pt-3 mt-2 border-t border-slate-100">
             <NavLink
               to="/seedmkt"
-              title={isCollapsedDesktop ? 'SeedMKT — Anúncios (Em breve)' : undefined}
+              title={isCollapsedDesktop ? 'SeedMKT: Anúncios (Em breve)' : undefined}
               onClick={() => setMobileMenuOpen(false)}
               className={({ isActive }) =>
                 cn(
@@ -739,7 +739,7 @@ export function AppShell() {
                   {!isCollapsedDesktop && (
                     <div className="min-w-0 flex-1 space-y-1">
                       <span className="block leading-snug whitespace-normal">
-                        SeedMKT — Anúncios
+                        SeedMKT: Anúncios
                       </span>
                       <span
                         className={cn(
@@ -1036,7 +1036,7 @@ export function AppShell() {
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
-            <Link to="/" className="lg:hidden shrink-0" aria-label="GimPsique — Início">
+            <Link to="/" className="lg:hidden shrink-0" aria-label="GimPsique, Início">
               {customLogoUrl ? (
                 <img
                   src={customLogoUrl}
@@ -1120,8 +1120,8 @@ export function AppShell() {
                         {subscriptionAccess.wasEverPaid
                           ? 'Sua assinatura venceu'
                           : 'Seu período de teste terminou'}
-                      </strong>{' '}
-                      — você tem{' '}
+                      </strong>
+                      : você tem{' '}
                       <strong>
                         {subscriptionAccess.graceDaysRemaining}{' '}
                         {subscriptionAccess.graceDaysRemaining === 1 ? 'dia' : 'dias'}
@@ -1130,7 +1130,7 @@ export function AppShell() {
                     </>
                   ) : (
                     <>
-                      Você está no período de teste —{' '}
+                      Você está no período de teste:{' '}
                       <strong>
                         {subscriptionAccess.daysRemaining === 1
                           ? 'falta 1 dia'

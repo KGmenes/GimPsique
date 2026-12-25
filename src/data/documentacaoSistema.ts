@@ -141,13 +141,13 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
     resumo:
       'Atendimento presencial e online, vários endereços, agendamento online, confirmação em 1 clique, lembrete por e-mail e WhatsApp manual assistido.',
     oQueE:
-      'A agenda centraliza horários presenciais e online, detecta conflitos, envia lembretes por e-mail e facilita o contato pelo WhatsApp — além de oferecer link público de agendamento e lista de espera inteligente.',
+      'A agenda centraliza horários presenciais e online, detecta conflitos, envia lembretes por e-mail e facilita o contato pelo WhatsApp, além de oferecer link público de agendamento e lista de espera inteligente.',
     comoFunciona: [
       'Em Configurações > Consultório/Endereços, o profissional cadastra um ou mais endereços de atendimento presencial.',
       'Em Configurações > Agenda, define dias, expediente, duração padrão e liga/desliga o link público (/agendar/slug).',
       'No link público, o paciente vê apenas horários livres (sem ver nomes ou dados de ninguém), informa só nome e telefone e a sessão entra como "Aguardando confirmação".',
       'O lembrete automático sai somente por e-mail (24h antes da sessão, se ativado e se o paciente tiver e-mail), levando o link único de confirmação em 1 clique (/confirmar/codigo).',
-      'No WhatsApp, o botão oficial abre o wa.me com a mensagem pronta e o link de confirmação — o profissional apenas confere e aperta enviar.',
+      'No WhatsApp, o botão oficial abre o wa.me com a mensagem pronta e o link de confirmação. O profissional apenas confere e aperta enviar.',
       'Na lista de espera, o profissional cadastra interessados (nome, telefone e preferência de turno). Quando uma vaga abre, o sistema avisa quem combina e monta o convite pronto no WhatsApp.',
     ],
     logicaPorTras:
@@ -175,7 +175,7 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
     comoFunciona: [
       'Ao criar ou editar uma sessão futura, o formulário pede só o básico: paciente, data, hora, duração, presencial/online, endereço (se presencial), valor, repetição, confirmação e lembrete.',
       'Indicadores emocionais (humor, ansiedade e emoções predominantes) aparecem apenas dentro do registro da sessão no prontuário, liberados a partir do dia da consulta.',
-      'Indicador não preenchido fica vazio de verdade — gráficos e resumos ignoram o vazio e não tratam como zero.',
+      'Indicador não preenchido fica vazio de verdade: gráficos e resumos ignoram o vazio e não tratam como zero.',
       'É possível salvar a evolução aos poucos e remarcar uma sessão sem perder nenhum dado preenchido.',
       'Declaração de comparecimento só pode ser emitida depois que a sessão foi realizada, com escolha explícita da sessão realizada, gênero correto e logo completa.',
     ],
@@ -199,7 +199,7 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
     comoFunciona: [
       'Cadastro de paciente valida dígitos verificadores do CPF (quando preenchido), bloqueia data de nascimento no futuro e pede confirmação para datas extremas.',
       'No perfil do paciente, o registro oficial (evolução CFP) fica separado das anotações privadas, que nunca entram em exportações para o paciente.',
-      'Ao inativar um paciente com sessões futuras, o sistema pergunta o que fazer com essas sessões e valores a receber — nunca apaga histórico passado.',
+      'Ao inativar um paciente com sessões futuras, o sistema pergunta o que fazer com essas sessões e valores a receber, e nunca apaga histórico passado.',
       'O Modo Privacidade remove nomes, queixas, valores, descrições financeiras e códigos de recibo reais do texto exibido no navegador, substituindo por marcadores até ser desligado.',
     ],
     logicaPorTras:
@@ -254,7 +254,7 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
       'Em Configurações > Segurança, o profissional escolhe o intervalo de backup (todo dia, 3, 7, 15, 30 dias ou só manual), baixa Excel completo ou JSON (LGPD) e vê aviso calmo se atrasar.',
     ],
     logicaPorTras:
-      'Reduz a barreira de entrada para quem migra de planilha e garante que ninguém fique preso ao sistema — os dados pertencem ao psicólogo.',
+      'Reduz a barreira de entrada para quem migra de planilha e garante que ninguém fique preso ao sistema: os dados pertencem ao psicólogo.',
     nuncaPodeAcontecer: [
       'Duplicar paciente na importação sem escolha explícita do profissional.',
       'Guardar a planilha enviada no servidor após a importação.',
@@ -269,12 +269,12 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
     titulo: 'Cantinho Lúdico (3 jogos calmos)',
     resumo: 'Três jogos calmos para criança e adolescente (incluindo foco em TEA) com link para fazer em casa sem login.',
     oQueE:
-      'Um conjunto de três jogos calmos e acessíveis: Detetives das Emoções, Minha Rotina Meu Caminho e Memória em Missão — disponíveis na sessão e por link público para fazer em casa.',
+      'Um conjunto de três jogos calmos e acessíveis: Detetives das Emoções, Minha Rotina Meu Caminho e Memória em Missão, disponíveis na sessão e por link público para fazer em casa.',
     comoFunciona: [
       'No menu Cantinho Lúdico, o profissional escolhe a dificuldade e joga na sessão (em tela limpa, sem menu distraindo) ou copia o link para enviar para casa.',
       'O link público abre direto no navegador da família sem pedir conta, sem pedir dado da criança e sem mostrar nenhum dado do psicólogo ou paciente.',
       'Som vem desligado por padrão, sem ranking, sem punição e com botão de sair sempre visível.',
-      'No rodapé da página há campo para pedir ideia de jogo personalizado — vai direto para o painel do admin.',
+      'No rodapé da página há campo para pedir ideia de jogo personalizado, que vai direto para o painel do admin.',
     ],
     logicaPorTras:
       'Oferece um recurso acolhedor e prático para o trabalho lúdico respeitando a regra de zero coleta de dados de menores em links públicos.',
@@ -312,14 +312,14 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
     id: 'thami-suporte',
     numero: '09',
     categoria: 'Inteligência Artificial',
-    titulo: 'Thami — IA de suporte interno',
+    titulo: 'Thami: IA de suporte interno',
     resumo: 'Manual único, ajuda passo a passo, resumos de agenda/financeiro, ações com confirmação ("sim") e limite diário.',
     oQueE:
       'A Thami é a assistente feminina de suporte do GimPsique. Lê o manual único (src/data/thamiManual.mjs), tira dúvidas do sistema, consulta dados do próprio profissional e executa ações simples na agenda e no financeiro somente após confirmação explícita.',
     comoFunciona: [
       'Responde dúvidas de uso direto a partir do manual único, com passos curtos e sem inventar recursos.',
       'Faz resumos diretos via SQL (sem enviar dados clínicos para a IA) usando as mesmas regras da Agenda (semana de segunda a domingo, conferida com o painel e mostrando horários livres quando vazia), do Financeiro e do Dashboard (conferindo recebido + pendente e soma de devedores), lista de espera e preparação de lembrete/cobrança.',
-      'Marca (conferindo conflito na agenda real antes do resumo, perguntando o que falta uma coisa de cada vez, incluindo online ou presencial, e mostrando o resumo completo antes do "sim"), remarca e cancela sessão (desambiguando data/hora quando há mais de uma ativa) e registra pagamento — sempre pedindo "sim" antes de gravar, mantendo histórico de conversa e ações salvo por psicólogo (RLS).',
+      'Marca (conferindo conflito na agenda real antes do resumo, perguntando o que falta uma coisa de cada vez, incluindo online ou presencial, e mostrando o resumo completo antes do "sim"), remarca e cancela sessão (desambiguando data/hora quando há mais de uma ativa) e registra pagamento, sempre pedindo "sim" antes de gravar, mantendo histórico de conversa e ações salvo por psicólogo (RLS).',
       'Possui limite diário por conta (padrão 20 mensagens/dia), editável e monitorado no painel do admin.',
     ],
     logicaPorTras:
@@ -370,7 +370,7 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
       'Para desbloquear da tranca, digita a senha da conta e volta exatamente para a tela e o texto onde estava.',
       'Na conta admin principal (obrigatório, sem opção de desligar): 5 minutos sem mexer tranca a tela (com aviso curto 1 minuto antes); 10 minutos sem mexer desloga de vez da máquina exigindo e-mail, senha e 2FA do começo; fechar e reabrir o navegador ou voltar com a sessão vencida encerra o acesso automaticamente (cookie HttpOnly de sessão + validade de 10 minutos de inatividade no servidor).',
       'Verificação em duas etapas (2FA) via aplicativo autenticador (TOTP 6 dígitos, 30s) com 8 códigos de recuperação de uso único é opcional para psicólogos e obrigatória para o admin principal.',
-      'Saída de emergência do dono: existe um procedimento manual documentado fora do sistema (em docs/RESET_EMERGENCIA_2FA_ADMIN.md) para resetar o 2FA direto no banco caso o dono perca o aparelho e os códigos de recuperação — registrando o evento no log de acesso do admin.',
+      'Saída de emergência do dono: existe um procedimento manual documentado fora do sistema (em docs/RESET_EMERGENCIA_2FA_ADMIN.md) para resetar o 2FA direto no banco caso o dono perca o aparelho e os códigos de recuperação, registrando o evento no log de acesso do admin.',
     ],
     logicaPorTras:
       'A combinação de tranca de tela (5 min) + logout completo (10 min ou ao fechar o navegador) + 2FA em cookie HttpOnly de sessão validado com tempo de ociosidade no servidor garante que uma conta admin esquecida aberta nunca fique exposta.',
@@ -386,7 +386,7 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
     id: 'vitrine-digital-seedmkt',
     numero: '12',
     categoria: 'Parcerias e Extras',
-    titulo: 'Vitrine Digital e SeedMKT — Anúncios',
+    titulo: 'Vitrine Digital e SeedMKT: Anúncios',
     resumo: 'Páginas internas para registrar interesse sem compromisso, sem prometer preço, prazo ou resultado.',
     oQueE:
       'Áreas internas (só para quem está logado) onde o psicólogo pode demonstrar interesse em serviços sob medida (site próprio, landing page, aplicativo) ou gestão de anúncios.',
@@ -476,7 +476,7 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
     ],
     pendenciasOuLimites: [
       'Requer cadastro manual da variável secreta BACKUP_ENCRYPTION_KEY na Vercel para iniciar os envios automáticos das 03h.',
-      'A segunda casa (Cloudflare Pages) está apenas preparada em documento — não foi ligada com custo.',
+      'A segunda casa (Cloudflare Pages) está apenas preparada em documento, e não foi ligada com custo.',
     ],
     palavrasChave: ['redundancia', 'backup', 'aes', 'blob', 'vigia', 'plano b', 'queda', 'restauracao', 'segunda casa'],
   },
@@ -507,7 +507,7 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
     numero: '17',
     categoria: 'Administração',
     titulo: 'Painel administrativo do Kevin (cada aba e botão)',
-    resumo: 'Explicação simples de todas as abas do /admin e o que cada botão altera — sempre sem ler prontuários.',
+    resumo: 'Explicação simples de todas as abas do /admin e o que cada botão altera, sempre sem ler prontuários.',
     oQueE:
       'Área restrita ao administrador principal (e colaboradores limitados apenas às permissões concedidas) para gerenciar contas, cobranças SaaS, limites de IA, suporte e operação.',
     comoFunciona: [
@@ -589,11 +589,11 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
     oQueE:
       'Permite que clínicas com vários psicólogos trabalhem juntas no GimPsique pagando R$ 49,00/mês por psicólogo ativo (com 1 secretária gratuita por clínica), mantendo sigilo clínico absoluto e total portabilidade dos dados de cada profissional.',
     comoFunciona: [
-      'A conta principal ativa a clínica em Clínica / Equipe e envia convites de uso único (link /convite-clinica/:token) para cada psicólogo ou para 1 secretária gratuita criar o próprio login e senha — nunca há senha compartilhada.',
+      'A conta principal ativa a clínica em Clínica / Equipe e envia convites de uso único (link /convite-clinica/:token) para cada psicólogo ou para 1 secretária gratuita criar o próprio login e senha. Nunca há senha compartilhada.',
       'Sigilo absoluto: cada psicólogo vê apenas os próprios pacientes, prontuários e financeiro (RLS preservado nas tabelas clínicas). A conta principal vê apenas números agregados e agendas liberadas; nunca vê prontuário alheio.',
       'Agenda compartilhada só se quiser: exige liberação da clínica e escolha individual de cada psicólogo (não compartilhar, só horários ocupados e livres, ou agenda completa sem prontuário).',
-      'Secretária / Recepção (1 acesso grátis por clínica, não entra na mensalidade): acessa tela própria de Recepção para marcar, remarcar e confirmar presença, consultar nome e telefone de pacientes e acompanhar pagamentos/cobranças prontas no WhatsApp — nunca acessa prontuários, indicadores emocionais, preços, descontos ou assinatura.',
-      'Cobrança: padrão centralizada (conta principal paga todos os acessos numa cobrança só no Asaas; em falha, a conta principal é avisada antes de pausar qualquer acesso), podendo alternar para compartilhada (cada um paga o seu, valendo na próxima cobrança sem cobrar duas vezes). Os 14 dias grátis valem para a clínica toda uma única vez quando a conta principal entra — psicólogo convidado depois do teste já entra contando na mensalidade a partir da próxima cobrança, sem teste novo por pessoa.',
+      'Secretária / Recepção (1 acesso grátis por clínica, não entra na mensalidade): acessa tela própria de Recepção para marcar, remarcar e confirmar presença, consultar nome e telefone de pacientes e acompanhar pagamentos/cobranças prontas no WhatsApp. Nunca acessa prontuários, indicadores emocionais, preços, descontos ou assinatura.',
+      'Cobrança: padrão centralizada (conta principal paga todos os acessos numa cobrança só no Asaas; em falha, a conta principal é avisada antes de pausar qualquer acesso), podendo alternar para compartilhada (cada um paga o seu, valendo na próxima cobrança sem cobrar duas vezes). Os 14 dias grátis valem para a clínica toda uma única vez quando a conta principal entra; psicólogo convidado depois do teste já entra contando na mensalidade a partir da próxima cobrança, sem teste novo por pessoa.',
       'Descontos por volume ou por acesso (valor fixo por acesso ou %) são concedidos exclusivamente pelo Kevin no Admin, com motivo registrado e vigência opcional; a clínica só enxerga o valor final.',
       'Desligamento ou saída da clínica: vínculo encerra na hora e para de contar na próxima cobrança; o psicólogo mantém 100% dos próprios pacientes, prontuários e financeiro, pode exportar tudo e seguir como conta própria por R$ 49/mês sem a clínica enxergar mais nada.',
       'Todas as liberações, mudanças de regra e desligamentos ficam registradas em clinica_auditoria (quem fez, quando e o quê).',
@@ -636,7 +636,7 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
       'Separa obrigatoriamente Recebido, A receber (no prazo) e Vencido (em atraso), nunca somando pendências como se fossem recebidas; sessões realizadas, faltas e cancelamentos também ficam sempre separados.',
       'Faz comparação simples com o mês anterior apenas quando há dados reais no mês anterior; se não houver, mostra aviso honesto sem chutar números.',
       'Se alguma sessão ou lançamento daquele mês for alterado depois do fechamento, exibe o selo "Atualizado após fechamento" com data e hora do último ajuste.',
-      'Não usa IA para gerar textos nem gráficos — tudo é cálculo direto no navegador a partir das tabelas do próprio psicólogo.',
+      'Não usa IA para gerar textos nem gráficos: tudo é cálculo direto no navegador a partir das tabelas do próprio psicólogo.',
     ],
     logicaPorTras:
       'Oferecer visão mensal calma, fiel ao Financeiro e livre de jargões ajuda o profissional a acompanhar a própria rotina sem custo extra de IA e sem expor nenhum dado nominativo de pacientes.',
@@ -664,18 +664,18 @@ export const DOC_CIBERSEGURANCA: DocAssunto = {
   id: 'ciberseguranca',
   numero: 'SEG',
   categoria: 'Cibersegurança',
-  titulo: 'Documentação de Cibersegurança — GimPsique',
+  titulo: 'Documentação de Cibersegurança: GimPsique',
   resumo:
     'Como o sistema se protege, senhas criptografadas, isolamento por conta, proteção do admin e plano de reação se algo estranho acontecer.',
   oQueE:
     'Documento separado e dedicado exclusivamente à proteção de dados, acessos e resposta a incidentes no GimPsique. Pode ser baixado em PDF próprio.',
   comoFunciona: [
     'Comunicação e cabeçalhos: tráfego exclusivamente em HTTPS com HSTS, X-Content-Type-Options: nosniff, X-Frame-Options: DENY, Referrer-Policy restritivo e no-store em rotas sensíveis/API.',
-    'Senhas: nunca armazenadas em texto aberto — o Neon Auth aplica hash criptográfico forte e validação com medidor real de força (rejeita sequências fracas como 123456789).',
+    'Senhas: nunca armazenadas em texto aberto. O Neon Auth aplica hash criptográfico forte e validação com medidor real de força (rejeita sequências fracas como 123456789).',
     'Isolamento por conta (RLS): cada psicólogo só lê e altera registros que pertencem ao próprio identificador no banco. Acessar ID de outra conta retorna erro sem revelar dados.',
     'Proteção de prontuário: o administrador principal não vê conteúdo de prontuário, evolução nem anotações privadas de pacientes.',
     'Contas privilegiadas: área /admin exige papel verificado no servidor, verificação em duas etapas (2FA TOTP 6 dígitos) obrigatória para o dono (cookie HttpOnly de sessão que expira ao fechar o navegador + limite de 10 minutos de inatividade no servidor), tranca automática obrigatória em 5 minutos e logout completo em 10 minutos sem opção de desligar, registro de cada login (data, hora, aparelho, IP) e alerta por e-mail a cada novo acesso.',
-    'Segredos e IA: chaves de Gemini, Resend, Asaas, banco e backup ficam somente em variáveis de ambiente secretas no servidor — varredura automática em dist/ antes de cada entrega.',
+    'Segredos e IA: chaves de Gemini, Resend, Asaas, banco e backup ficam somente em variáveis de ambiente secretas no servidor, com varredura automática em dist/ antes de cada entrega.',
     'Backups criptografados: cópias fora do Neon usam AES-256-GCM + gzip em armazenamento privado, nunca em e-mail comum nem repositório público.',
     'Se algo estranho acontecer (passo a passo): 1) Troque imediatamente a senha da conta afetada e encerre sessões. 2) Confira em Administração > Acessos Admin os últimos logins (IP/aparelho). 3) Se houver suspeita em chave/variável (Resend, Asaas, Gemini, banco), revogue e gere nova chave no fornecedor, atualize na Vercel e faça Redeploy. 4) Se houver risco à conta do dono, use o procedimento offline de emergência de 2FA fora do sistema e avise o suporte. 5) Registre data, hora e o que foi observado (sem colar senhas ou tokens).',
   ],

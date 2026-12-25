@@ -332,7 +332,7 @@ export function RecepcaoSecretariaPage({ initialTab = 'agenda' }: Props) {
                 <ChevronLeft className="h-4 w-4" />
               </Button>
               <span className="text-xs sm:text-sm font-semibold text-slate-800">
-                {formatShortDatePtBr(range.start.toISOString())} —{' '}
+                {formatShortDatePtBr(range.start.toISOString())} a{' '}
                 {formatShortDatePtBr(range.end.toISOString())}
               </span>
               <Button variant="outline" size="sm" onClick={() => setWeekOffset((w) => w + 1)}>
@@ -653,7 +653,7 @@ export function RecepcaoSecretariaPage({ initialTab = 'agenda' }: Props) {
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
                 <CardTitle className="text-base">Novo contato para agendamento</CardTitle>
-                <CardDescription>Somente nome e telefone — sem dados clínicos.</CardDescription>
+                <CardDescription>Somente nome e telefone, sem dados clínicos.</CardDescription>
               </div>
               <button type="button" onClick={() => setShowNewPatient(false)} className="cursor-pointer p-1 text-slate-400">
                 <X className="h-4 w-4" />

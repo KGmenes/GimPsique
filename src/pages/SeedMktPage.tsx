@@ -122,7 +122,7 @@ export function SeedMktPage() {
       <div className="flex items-start gap-3 rounded-2xl border border-emerald-200/90 bg-emerald-50/70 px-4 py-3.5 text-sm text-emerald-950">
         <Clock className="mt-0.5 h-4.5 w-4.5 shrink-0 text-emerald-700" />
         <p className="font-medium leading-relaxed">
-          Em breve — site e atendimento SeedMKT em preparação.
+          Em breve: site e atendimento SeedMKT em preparação.
         </p>
       </div>
 
@@ -144,7 +144,7 @@ export function SeedMktPage() {
             </div>
 
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight leading-snug max-w-2xl">
-              SeedMKT — Plantamos estratégias, você colhe resultados.
+              SeedMKT: Plantamos estratégias, você colhe resultados.
             </h1>
 
             <p className="max-w-2xl text-sm sm:text-base text-blue-100/95 leading-relaxed">
@@ -222,7 +222,7 @@ export function SeedMktPage() {
                 <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-900">
                   <CheckCircle2 className="h-4.5 w-4.5 shrink-0 text-emerald-600" />
                   <span>
-                    Interesse registrado em {formatShortDatePtBr(interest.created_at)} — vamos
+                    Interesse registrado em {formatShortDatePtBr(interest.created_at)}. Vamos
                     avisar você assim que abrir!
                   </span>
                 </div>
@@ -268,7 +268,7 @@ export function SeedMktPage() {
                 className="border-slate-200 text-slate-400"
               >
                 <Globe className="h-4 w-4" />
-                Site SeedMKT — Em breve
+                Site SeedMKT (Em breve)
               </Button>
             )}
           </div>

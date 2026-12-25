@@ -78,7 +78,7 @@ export function BrowserStageFrame({
             : 'border-[#DDD7CC] bg-white shadow-[0_20px_56px_-28px_rgba(19,46,83,0.18)]',
         )}
       >
-        {/* Barra superior de navegador limpa — quebra em 2 linhas em telas estreitas sem cortar botões */}
+        {/* Barra superior de navegador limpa, quebra em 2 linhas em telas estreitas sem cortar botões */}
         <div
           className={cn(
             'flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2.5 sm:px-5 sm:py-3',
@@ -219,7 +219,7 @@ export function BrowserStageFrame({
 }
 
 /* ============================================================================
-   Carrossel da Abertura — Chips em 1 linha no celular, 1 clique = 1 tela
+   Carrossel da Abertura: Chips em 1 linha no celular, 1 clique = 1 tela
    ============================================================================ */
 interface HeroSlide {
   id: 'agenda' | 'prontuario' | 'financeiro' | 'migracao' | 'personalizacao'
@@ -431,7 +431,7 @@ function FaithfulHeroAgenda({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="font-display text-sm sm:text-base font-bold text-slate-900">
-            Agenda Clínica — Segunda, 14 de dezembro
+            Agenda Clínica: Segunda, 14 de dezembro
           </p>
           <p className="text-xs text-slate-500">
             Dados ilustrativos • Confirmação rápida e controle de faltas
@@ -501,7 +501,7 @@ function FaithfulHeroProntuario() {
       <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-bold text-blue-900">
-            Evolução de Prontuário — CFP nº 001/2009
+            Evolução de Prontuário (CFP nº 001/2009)
           </span>
           <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
             Humor 8/10 • Ansiedade 3/10
@@ -560,7 +560,7 @@ function FaithfulHeroFinanceiro() {
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-2xs">
         <div>
-          <p className="font-bold text-slate-900">Camila Andrade — Sessão realizada</p>
+          <p className="font-bold text-slate-900">Camila Andrade · Sessão realizada</p>
           <p className="text-slate-500">Pago via Pix • Comprovante de pagamento disponível</p>
         </div>
         <div className="flex items-center gap-2">
@@ -658,7 +658,7 @@ function FaithfulHeroPersonalizacao() {
 }
 
 /* ============================================================================
-   Cena 3 — Agenda Fiel Clara + Botão Interativo Real de Modo Privacidade
+   Cena 3: Agenda Fiel Clara + Botão Interativo Real de Modo Privacidade
    ============================================================================ */
 export function AgendaSceneFrame() {
   const [privacyOn, setPrivacyOn] = useState(false)
@@ -730,7 +730,6 @@ export function AgendaSceneFrame() {
     <BrowserStageFrame
       activeNav="agenda"
       surface="light"
-      accentGlow="from-blue-400/30 via-sky-300/25 to-cyan-300/25"
       badge={
         <button
           type="button"
@@ -753,7 +752,7 @@ export function AgendaSceneFrame() {
             <span className="rounded-lg bg-blue-700 px-3 py-1 text-xs font-bold text-white">
               Semana
             </span>
-            <span className="text-xs font-semibold text-slate-700">14 dez – 20 dez de 2026</span>
+            <span className="text-xs font-semibold text-slate-700">14 dez a 20 dez de 2026</span>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-[11px] font-semibold text-blue-800">
             <Repeat className="h-3 w-3" />
@@ -840,7 +839,7 @@ export function AgendaSceneFrame() {
 }
 
 /* ============================================================================
-   Cena 4 (CENA ESCURA) — Prontuário CLARO fiel sobre fundo azul-marinho profundo
+   Cena 4: Prontuário CLARO fiel ao sistema
    ============================================================================ */
 export function ProntuarioSceneFrame() {
   const [privateRevealed, setPrivateRevealed] = useState(false)
@@ -849,7 +848,6 @@ export function ProntuarioSceneFrame() {
     <BrowserStageFrame
       activeNav="pacientes"
       surface="light"
-      accentGlow="from-sky-400/50 via-blue-500/35 to-indigo-400/45"
       badge={
         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
           <ShieldCheck className="h-3 w-3" /> CFP nº 001/2009
@@ -1002,14 +1000,13 @@ export function ProntuarioSceneFrame() {
 }
 
 /* ============================================================================
-   Cena 5 — Financeiro + Receita Saúde (Fiel ao GimPsique claro)
+   Cena 5: Financeiro + Receita Saúde (Fiel ao GimPsique claro)
    ============================================================================ */
 export function FinanceiroReceitaSceneFrame() {
   return (
     <BrowserStageFrame
       activeNav="financeiro"
       surface="light"
-      accentGlow="from-emerald-300/35 via-blue-300/25 to-sky-300/30"
       badge={
         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
           <ShieldCheck className="h-3 w-3" /> Sem senha gov.br
@@ -1020,7 +1017,7 @@ export function FinanceiroReceitaSceneFrame() {
         {/* Fluxo financeiro real */}
         <div className="lg:col-span-6 space-y-3">
           <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-            Movimentações e Fluxo — Dezembro/2026
+            Movimentações e Fluxo: Dezembro/2026
           </p>
 
           <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-3">
@@ -1079,7 +1076,7 @@ export function FinanceiroReceitaSceneFrame() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-950">
               <Receipt className="h-4 w-4 text-blue-700" />
-              Receita Saúde — Arquivo em Lote
+              Receita Saúde: Arquivo em Lote
             </span>
             <span className="rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-[10px] font-semibold text-blue-800">
               Carnê-Leão Web
@@ -1118,14 +1115,13 @@ export function FinanceiroReceitaSceneFrame() {
 }
 
 /* ============================================================================
-   Cena 6 — Migração Fácil & Backup Semanal (Fiel ao GimPsique claro)
+   Cena 6: Migração Fácil & Backup Semanal (Fiel ao GimPsique claro)
    ============================================================================ */
 export function MigracaoBackupSceneFrame() {
   return (
     <BrowserStageFrame
       activeNav="pacientes"
       surface="light"
-      accentGlow="from-sky-300/35 via-blue-300/25 to-emerald-300/25"
     >
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
@@ -1192,7 +1188,7 @@ export function MigracaoBackupSceneFrame() {
 }
 
 /* ============================================================================
-   Cena 7 — Personalização Interativa Real (6 cores + Claro/Escuro)
+   Cena 7: Personalização Interativa Real (6 cores + Claro/Escuro)
    ============================================================================ */
 export function PersonalizacaoSceneFrame() {
   const [cor, setCor] = useState<CorPrincipal>('azul')
@@ -1206,7 +1202,6 @@ export function PersonalizacaoSceneFrame() {
       surface={darkDemo ? 'dark' : 'light'}
       accentHex={palette.primary}
       clinicBrandName="Clínica Mente Leve"
-      accentGlow="from-violet-400/30 via-blue-400/25 to-emerald-400/25"
       badge={
         <button
           type="button"
@@ -1308,7 +1303,7 @@ export function PersonalizacaoSceneFrame() {
             <div
               className="h-2 w-full"
               style={{
-                background: `linear-gradient(90deg, ${palette.primaryDark}, ${palette.primary}, ${palette.primaryLight})`,
+                backgroundColor: palette.primary,
               }}
             />
             <div className="p-4 space-y-2.5">

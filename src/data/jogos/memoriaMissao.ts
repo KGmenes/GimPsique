@@ -40,19 +40,19 @@ export interface FaseMemoria {
 export const FASES_MEMORIA_FACIL: FaseMemoria[] = [
   {
     id: 'facil_4',
-    titulo: 'Fase 1 — 4 cartas',
+    titulo: 'Fase 1: 4 cartas',
     subtitulo: 'Encontre os 2 pares iguais, sem pressa.',
     pares: 2,
   },
   {
     id: 'facil_6',
-    titulo: 'Fase 2 — 6 cartas',
+    titulo: 'Fase 2: 6 cartas',
     subtitulo: 'Agora são 3 pares! Olhe com calma.',
     pares: 3,
   },
   {
     id: 'facil_8',
-    titulo: 'Fase 3 — 8 cartas',
+    titulo: 'Fase 3: 8 cartas',
     subtitulo: 'Última missão: 4 pares para descobrir.',
     pares: 4,
   },
@@ -61,19 +61,19 @@ export const FASES_MEMORIA_FACIL: FaseMemoria[] = [
 export const FASES_MEMORIA_NORMAL: FaseMemoria[] = [
   {
     id: 'normal_6',
-    titulo: 'Fase 1 — 6 cartas',
+    titulo: 'Fase 1: 6 cartas',
     subtitulo: 'Encontre os 3 pares iguais, no seu tempo.',
     pares: 3,
   },
   {
     id: 'normal_8',
-    titulo: 'Fase 2 — 8 cartas',
+    titulo: 'Fase 2: 8 cartas',
     subtitulo: 'Agora são 4 pares! Respire e observe.',
     pares: 4,
   },
   {
     id: 'normal_10',
-    titulo: 'Fase 3 — 10 cartas',
+    titulo: 'Fase 3: 10 cartas',
     subtitulo: 'Última missão: 5 pares para descobrir.',
     pares: 5,
   },

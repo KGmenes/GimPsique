@@ -216,7 +216,7 @@ export function FinanceiroSaasSection({
     const day = String(Math.min(28, Math.max(1, target?.dia_vencimento ?? 10))).padStart(2, '0')
     setNcPsicologoId(target?.id ?? '')
     setNcDescricao(
-      `Assinatura GimPsique — ${target?.plano_nome || 'Plano único'} (${m}/${y})`,
+      `Assinatura GimPsique: ${target?.plano_nome || 'Plano único'} (${m}/${y})`,
     )
     setNcValor(String(Number(target?.valor_mensalidade ?? 49).toFixed(2)))
     setNcVencimento(`${y}-${m}-${day}`)
@@ -501,7 +501,7 @@ export function FinanceiroSaasSection({
                 Mensalidades, Pagamentos & Recibos
               </CardTitle>
               <CardDescription>
-                Controle privado dos pagamentos dos psicólogos para você — com emissão de recibo em
+                Controle privado dos pagamentos dos psicólogos para você, com emissão de recibo em
                 PDF e lembrete rápido via WhatsApp.
               </CardDescription>
             </div>
@@ -916,7 +916,7 @@ export function FinanceiroSaasSection({
                       setNcValor(String(Number(found.valor_mensalidade ?? 49).toFixed(2)))
                       const [y, m] = competencia.split('-')
                       setNcDescricao(
-                        `Assinatura GimPsique — ${found.plano_nome || 'Plano único'} (${m}/${y})`,
+                        `Assinatura GimPsique: ${found.plano_nome || 'Plano único'} (${m}/${y})`,
                       )
                     }
                   }}

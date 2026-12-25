@@ -309,7 +309,7 @@ export function DocumentacaoSistemaSection({
                 >
                   <div>
                     <strong className="text-slate-900">
-                      v{h.versao} ({h.data}) — {h.titulo}:
+                      v{h.versao} ({h.data}), {h.titulo}:
                     </strong>{' '}
                     {h.resumo}
                   </div>
@@ -338,7 +338,7 @@ export function DocumentacaoSistemaSection({
       {showSecurityDoc && (
         <div className="space-y-2">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1">
-            Documento separado — Cibersegurança (com PDF próprio)
+            Documento separado: Cibersegurança (com PDF próprio)
           </p>
           {renderTopicCard(DOC_CIBERSEGURANCA, true)}
         </div>

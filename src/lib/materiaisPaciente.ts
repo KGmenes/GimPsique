@@ -44,7 +44,7 @@ export const MATERIAL_TEMPLATES: MaterialTemplateBundle[] = [
       titulo: 'O que acontece comigo quando fico ansioso(a)',
       centro: 'Quando a ansiedade aparece',
       subtitulo_acolhedor:
-        'Sentir ansiedade não é defeito — é o corpo tentando nos proteger. Conhecer os sinais ajuda a acalmar mais rápido.',
+        'Sentir ansiedade não é defeito: é o corpo tentando nos proteger. Conhecer os sinais ajuda a acalmar mais rápido.',
       ramificacoes: [
         {
           titulo: 'Sinais no corpo',
@@ -81,7 +81,7 @@ export const MATERIAL_TEMPLATES: MaterialTemplateBundle[] = [
       ],
     },
     folhaExercicio: {
-      titulo: 'Minha tarefa da semana — Acalmando a ansiedade',
+      titulo: 'Minha tarefa da semana: Acalmando a ansiedade',
       subtitulo_acolhedor: 'Pequenos momentos de pausa ajudam seu corpo a se sentir seguro novamente.',
       instrucao_simples:
         'Escolha 1 momento por dia para praticar 3 respirações lentas (puxa em 4s, solta em 6s) e marque os dias em que conseguiu fazer.',
@@ -97,7 +97,7 @@ export const MATERIAL_TEMPLATES: MaterialTemplateBundle[] = [
         'Em qual momento do dia foi mais fácil fazer a pausa?',
         'O que você percebeu no seu corpo depois de respirar devagar?',
       ],
-      frase_incentivo: 'Não precisa ser perfeito — cada pausa que você faz já é um grande cuidado com você.',
+      frase_incentivo: 'Não precisa ser perfeito: cada pausa que você faz já é um grande cuidado com você.',
     },
   },
   {
@@ -146,7 +146,7 @@ export const MATERIAL_TEMPLATES: MaterialTemplateBundle[] = [
       ],
     },
     folhaExercicio: {
-      titulo: 'Minha tarefa da semana — Ritual da noite',
+      titulo: 'Minha tarefa da semana: Ritual da noite',
       subtitulo_acolhedor: 'Vamos testar desligar as telas um pouco antes de dormir.',
       instrucao_simples:
         'Durante esta semana, tente deixar o celular de lado pelo menos 30 minutos antes de dormir e escolher uma atividade calma.',
@@ -174,7 +174,7 @@ export const MATERIAL_TEMPLATES: MaterialTemplateBundle[] = [
       titulo: 'Equilíbrio com celular e telas',
       centro: 'Eu no comando do meu tempo',
       subtitulo_acolhedor:
-        'Telas podem ser divertidas e úteis — o segredo é escolher quando usar em vez de ir no piloto automático.',
+        'Telas podem ser divertidas e úteis, mas o segredo é escolher quando usar em vez de ir no piloto automático.',
       ramificacoes: [
         {
           titulo: 'Quando uso no automático',
@@ -211,7 +211,7 @@ export const MATERIAL_TEMPLATES: MaterialTemplateBundle[] = [
       ],
     },
     folhaExercicio: {
-      titulo: 'Minha tarefa da semana — Pausas sem tela',
+      titulo: 'Minha tarefa da semana: Pausas sem tela',
       subtitulo_acolhedor: 'Experimentar pequenos momentos longe das notificações.',
       instrucao_simples:
         'Escolha 1 bloco de 30 minutos por dia para ficar sem celular/telas fazendo algo que você goste ou apenas descansando.',
@@ -227,7 +227,7 @@ export const MATERIAL_TEMPLATES: MaterialTemplateBundle[] = [
         'Foi difícil ou mais tranquilo do que você imaginava ficar sem tela?',
         'O que você gostou de fazer durante esse tempo?',
       ],
-      frase_incentivo: 'Seu tempo e sua atenção valem muito — escolher como usá-los é um superpoder.',
+      frase_incentivo: 'Seu tempo e sua atenção valem muito. Escolher como usá-los é um superpoder.',
     },
   },
   {
@@ -276,7 +276,7 @@ export const MATERIAL_TEMPLATES: MaterialTemplateBundle[] = [
       ],
     },
     folhaExercicio: {
-      titulo: 'Minha tarefa da semana — Diário de pequenas vitórias',
+      titulo: 'Minha tarefa da semana: Diário de pequenas vitórias',
       subtitulo_acolhedor: 'Treinar o olhar para notar também o que deu certo no seu dia.',
       instrucao_simples:
         'Ao final de cada dia, pense em 1 coisa pequena que você fez bem, superou ou de que se orgulhou (mesmo que pareça simples).',
@@ -292,7 +292,7 @@ export const MATERIAL_TEMPLATES: MaterialTemplateBundle[] = [
         'Quais foram 2 ou 3 coisas boas que você conseguiu fazer esta semana?',
         'Como foi perceber seus acertos em vez de focar só nos erros?',
       ],
-      frase_incentivo: 'Você está em construção — e merecer carinho não exige ser perfeito(a).',
+      frase_incentivo: 'Você está em construção, e merecer carinho não exige ser perfeito(a).',
     },
   },
   {
@@ -341,7 +341,7 @@ export const MATERIAL_TEMPLATES: MaterialTemplateBundle[] = [
       ],
     },
     folhaExercicio: {
-      titulo: 'Minha tarefa da semana — Treino de calma',
+      titulo: 'Minha tarefa da semana: Treino de calma',
       subtitulo_acolhedor: 'Praticar quando estamos calmos deixa a técnica fácil na hora do aperto.',
       instrucao_simples:
         'Pratique a respiração 4–2–6 ou a âncora dos sentidos 1 vez ao dia durante 2 minutinhos e marque cada dia feito.',
@@ -369,7 +369,7 @@ export const MATERIAL_TEMPLATES: MaterialTemplateBundle[] = [
       titulo: 'Estudar sem me sobrecarregar',
       centro: 'Um bloco pequeno de cada vez',
       subtitulo_acolhedor:
-        'Estudar bem não é ficar horas sem parar — é fazer blocos curtos com foco e descansar sem culpa.',
+        'Estudar bem não é ficar horas sem parar: é fazer blocos curtos com foco e descansar sem culpa.',
       ramificacoes: [
         {
           titulo: 'Antes de começar',
@@ -406,7 +406,7 @@ export const MATERIAL_TEMPLATES: MaterialTemplateBundle[] = [
       ],
     },
     folhaExercicio: {
-      titulo: 'Minha tarefa da semana — Blocos leves de estudo',
+      titulo: 'Minha tarefa da semana: Blocos leves de estudo',
       subtitulo_acolhedor: 'Menos peso para começar, mais constância durante a semana.',
       instrucao_simples:
         'Em cada dia de estudo desta semana, faça pelo menos 1 bloco focado de 20 minutos sem celular e depois faça 5 minutos de pausa.',
@@ -443,7 +443,7 @@ export function createBlankMapaMental(tema = ''): MapaMentalConteudo {
 
 export function createBlankFolhaExercicio(tema = ''): FolhaExercicioConteudo {
   return {
-    titulo: tema.trim() ? `Minha tarefa da semana — ${tema.trim()}` : 'Minha tarefa da semana',
+    titulo: tema.trim() ? `Minha tarefa da semana: ${tema.trim()}` : 'Minha tarefa da semana',
     subtitulo_acolhedor: 'Um passo leve por dia para praticar entre as sessões.',
     instrucao_simples: '',
     passos_praticos: [''],

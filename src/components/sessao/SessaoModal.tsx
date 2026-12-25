@@ -1385,7 +1385,7 @@ export function SessaoModal({
                     <p className="font-bold text-amber-950">
                       {extremeDateWarning.kind === 'past'
                         ? `Esta data está no passado (${extremeDateWarning.dateLabel}). É isso mesmo?`
-                        : `Esta data está muito longe no futuro (${extremeDateWarning.dateLabel} — mais de 1 ano à frente). É isso mesmo?`}
+                        : `Esta data está muito longe no futuro (${extremeDateWarning.dateLabel}, mais de 1 ano à frente). É isso mesmo?`}
                     </p>
                     <p className="text-xs text-amber-900/90">
                       Confira o ano digitado para evitar que a sessão fique em um mês distante da
@@ -1434,7 +1434,7 @@ export function SessaoModal({
                   <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
                   <div className="space-y-1 text-sm">
                     <p className="font-bold text-amber-950">
-                      Valor R$ 0,00 — esta sessão é gratuita/isenta?
+                      Valor R$ 0,00: esta sessão é gratuita/isenta?
                     </p>
                     <p className="text-xs text-amber-900/90">
                       Se confirmar, a sessão será marcada como <strong>Isento / Social</strong> (não
@@ -2124,7 +2124,7 @@ export function SessaoModal({
                         {consultorioEnderecos.map((end) => (
                           <option key={end.id} value={end.id}>
                             {end.nome_local}
-                            {end.is_principal ? ' (Principal)' : ''} — {end.endereco_completo}
+                            {end.is_principal ? ' (Principal)' : ''}: {end.endereco_completo}
                           </option>
                         ))}
                       </Select>
@@ -2493,10 +2493,10 @@ export function SessaoModal({
                   <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-700">
                     <span className="font-semibold text-slate-500">Resumo que será salvo:</span>
                     <Badge tone="blue">
-                      Humor: {humorEscala !== null ? `${humorEscala}/10` : '—'}
+                      Humor: {humorEscala !== null ? `${humorEscala}/10` : '-'}
                     </Badge>
                     <Badge tone="amber">
-                      Ansiedade: {ansiedadeEscala !== null ? `${ansiedadeEscala}/10` : '—'}
+                      Ansiedade: {ansiedadeEscala !== null ? `${ansiedadeEscala}/10` : '-'}
                     </Badge>
                   </div>
                 )}
@@ -2568,7 +2568,7 @@ export function SessaoModal({
                     </Label>
                     <Badge tone="blue">
                       <FileCheck2 className="h-3 w-3" />
-                      Registro Oficial — CFP nº 001/2009
+                      Registro Oficial (CFP nº 001/2009)
                     </Badge>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -2613,7 +2613,7 @@ export function SessaoModal({
                       (usoIA && usoIA.limite <= 0
                         ? 'O uso do Assistente Clínico com IA está temporariamente desativado para esta conta.'
                         : `Você usou todas as ${usoIA?.limite ?? 30} gerações disponíveis neste mês. O contador renova automaticamente no dia 1º${usoIA?.proximaRenovacao ? ` (${usoIA.proximaRenovacao})` : ''}.`)}{' '}
-                    O texto que você digitou foi mantido — você pode continuar redigindo a evolução
+                    O texto que você digitou foi mantido. Você pode continuar redigindo a evolução
                     manualmente abaixo.
                   </Alert>
                 )}
@@ -2652,7 +2652,7 @@ export function SessaoModal({
                     Anotações Privadas Sigilosas
                   </Label>
                   <span className="text-[11px] font-medium text-blue-800">
-                    Uso exclusivo do psicólogo — nunca exportado em prontuário
+                    Uso exclusivo do psicólogo, nunca exportado em prontuário
                   </span>
                 </div>
                 <Textarea
@@ -2853,20 +2853,20 @@ export function SessaoModal({
                   {error
                     ? error
                     : paidCancelWarning
-                      ? 'Sessão já paga — escolha acima o que fazer com o valor (manter, estornar ou crédito).'
+                      ? 'Sessão já paga: escolha acima o que fazer com o valor (manter, estornar ou crédito).'
                       : paidEditWarning
-                        ? 'Alteração em sessão paga — confirme acima para registrar na auditoria.'
+                        ? 'Alteração em sessão paga: confirme acima para registrar na auditoria.'
                         : conflictDetails
-                          ? `Conflito com ${conflictDetails.length} sessão(ões) — confira a lista acima.`
+                          ? `Conflito com ${conflictDetails.length} sessão(ões): confira a lista acima.`
                           : inactivePatientWarning
-                            ? 'Paciente inativo — confirme acima antes de criar sessão/cobrança.'
+                            ? 'Paciente inativo: confirme acima antes de criar sessão/cobrança.'
                             : emptyEvolutionWarning
-                              ? 'Sessão Realizada sem evolução — preencha ou confirme acima.'
+                              ? 'Sessão Realizada sem evolução: preencha ou confirme acima.'
                               : extremeDateWarning
-                                ? 'Data fora do período habitual — confirme acima ou corrija a data.'
+                                ? 'Data fora do período habitual: confirme acima ou corrija a data.'
                                 : zeroValueWarningOpen
-                                  ? 'Valor R$ 0,00 — confirme acima se a sessão é gratuita/isenta.'
-                                  : 'Sessão futura marcada como realizada/paga — confirme acima ou ajuste.'}
+                                  ? 'Valor R$ 0,00: confirme acima se a sessão é gratuita/isenta.'
+                                  : 'Sessão futura marcada como realizada/paga: confirme acima ou ajuste.'}
                 </span>
                 <button
                   type="button"

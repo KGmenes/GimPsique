@@ -145,7 +145,7 @@ export function AgendaEquipePanel() {
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <span className="text-xs sm:text-sm font-semibold text-slate-800">
-            {formatShortDatePtBr(range.start.toISOString())} — {formatShortDatePtBr(range.end.toISOString())}
+            {formatShortDatePtBr(range.start.toISOString())} a {formatShortDatePtBr(range.end.toISOString())}
           </span>
           <Button variant="outline" size="sm" onClick={() => setWeekOffset((w) => w + 1)}>
             <ChevronRight className="h-4 w-4" />

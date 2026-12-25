@@ -665,7 +665,7 @@ export function DashboardPage() {
               </p>
               <p className="text-xs text-slate-600 leading-snug">
                 Resumo calmo do mês que fechou com sessões, faltas, cancelamentos e valores sempre
-                separados — visível só para você.
+                separados, visível só para você.
               </p>
             </div>
           </div>
@@ -714,7 +714,7 @@ export function DashboardPage() {
                 &ldquo;{fraseDoDia.texto}&rdquo;
               </blockquote>
               <p className="text-xs font-medium text-slate-500">
-                — <strong className="font-semibold text-slate-700">{fraseDoDia.autor}</strong>
+                <strong className="font-semibold text-slate-700">{fraseDoDia.autor}</strong>
                 {fraseDoDia.obra ? <span className="text-slate-400"> • {fraseDoDia.obra}</span> : null}
               </p>
             </div>

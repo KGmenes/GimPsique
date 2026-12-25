@@ -255,8 +255,8 @@ export function MundoPsicologiaPage() {
               Mundo da Psicologia
             </h1>
             <p className="text-sm text-slate-600 max-w-2xl">
-              Notícias, notas oficiais e pesquisas recentes direto das fontes públicas e científicas
-              — sem resumo por IA e sempre com o link da matéria original.
+              Notícias, notas oficiais e pesquisas recentes direto das fontes públicas e
+              científicas, sem resumo por IA e sempre com o link da matéria original.
             </p>
           </div>
 

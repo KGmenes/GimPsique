@@ -1072,7 +1072,7 @@ export function PacienteForm({
                   </div>
 
                   <div>
-                    <Label htmlFor="pac-cpf">CPF (para recibos — opcional)</Label>
+                    <Label htmlFor="pac-cpf">CPF (para recibos, opcional)</Label>
                     <Input
                       id="pac-cpf"
                       inputMode="numeric"
@@ -1201,7 +1201,7 @@ export function PacienteForm({
                     <Label htmlFor="pac-endereco">Endereço</Label>
                     <Input
                       id="pac-endereco"
-                      placeholder="Ex.: Rua das Flores, 123 — Bairro — Cidade/UF"
+                      placeholder="Ex.: Rua das Flores, 123, Bairro, Cidade/UF"
                       value={endereco}
                       onChange={(e) => setEndereco(e.target.value)}
                       disabled={submitting}
@@ -1508,7 +1508,7 @@ export function PacienteForm({
                     <Label htmlFor="pac-psiquiatra">Nome e contato do psiquiatra</Label>
                     <Input
                       id="pac-psiquiatra"
-                      placeholder="Ex.: Dr. Roberto Lima — CRM 123456 · (11) 99999-0000"
+                      placeholder="Ex.: Dr. Roberto Lima, CRM 123456 · (11) 99999-0000"
                       value={psiquiatraContato}
                       onChange={(e) => setPsiquiatraContato(e.target.value)}
                       disabled={submitting}
@@ -1532,7 +1532,7 @@ export function PacienteForm({
                     <Label htmlFor="pac-hipotese">Hipótese diagnóstica / CID-DSM (opcional)</Label>
                     <Input
                       id="pac-hipotese"
-                      placeholder="Ex.: F41.1 — Transtorno de Ansiedade Generalizada"
+                      placeholder="Ex.: F41.1: Transtorno de Ansiedade Generalizada"
                       value={hipoteseDiagnostica}
                       onChange={(e) => setHipoteseDiagnostica(e.target.value)}
                       disabled={submitting}

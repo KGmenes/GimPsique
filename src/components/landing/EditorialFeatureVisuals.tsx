@@ -21,15 +21,15 @@ import { JOGOS_CATALOGO } from '@/data/jogos/catalogo'
 import { cn } from '@/lib/utils'
 
 /* ============================================================================
-   1. Frase de impacto com final que muda — sem piscar e sem mudar altura
+   1. Frase de impacto com final que muda, sem piscar e sem mudar altura
    ============================================================================ */
 const HERO_ENDINGS = [
-  'sem planilha',
-  'com a agenda organizada',
-  'com o dinheiro sob controle',
-  'com prontuário seguro',
-  'com lembrete automático',
-  'com jogos pros seus pacientes',
+  'sem planilha,',
+  'com a agenda organizada,',
+  'com o dinheiro sob controle,',
+  'com prontuário seguro,',
+  'com lembrete automático,',
+  'com jogos pros seus pacientes,',
 ] as const
 
 export function HeroRotatingHeadline() {
@@ -109,7 +109,7 @@ export function HeroRotatingHeadline() {
         })}
       </span>
 
-      <span className="block text-white">— no GimPsique.</span>
+      <span className="block text-white">no GimPsique.</span>
     </h1>
   )
 }
@@ -198,7 +198,7 @@ export function AntesDepoisComparison() {
 }
 
 /* ============================================================================
-   3. Lista viva ligada ao rolar — Prontuário, Modo Privacidade real e IA
+   3. Lista viva ligada ao rolar: Prontuário, Modo Privacidade real e IA
    ============================================================================ */
 type ClinicalStepId = 'prontuario' | 'privacidade' | 'ia'
 
@@ -223,7 +223,7 @@ const CLINICAL_STEPS: {
     tag: 'Modo Privacidade',
     title: 'Um clique para proteger a tela durante a sessão.',
     description:
-      'Quando o Modo Privacidade está ligado, nomes, queixas e valores são substituídos por marcadores neutros em todas as telas — revelando apenas quando você desligar explicitamente.',
+      'Quando o Modo Privacidade está ligado, nomes, queixas e valores são substituídos por marcadores neutros em todas as telas, revelando apenas quando você desligar explicitamente.',
   },
   {
     id: 'ia',
@@ -432,7 +432,7 @@ export function ScrollLinkedClinicalShowcase() {
                     isActive ? 'text-[#2563EB]' : 'text-stone-500',
                   )}
                 >
-                  {step.num} — {step.tag}
+                  {step.num} · {step.tag}
                 </span>
                 <span
                   className={cn(
@@ -461,7 +461,7 @@ export function ScrollLinkedClinicalShowcase() {
 }
 
 /* ============================================================================
-   4. Vitrine do Cantinho Lúdico (jogos calmos com foco em TEA — SVGs próprios)
+   4. Vitrine do Cantinho Lúdico (jogos calmos com foco em TEA, SVGs próprios)
    ============================================================================ */
 export function CantinhoLudicoSpotlight() {
   return (
@@ -470,14 +470,14 @@ export function CantinhoLudicoSpotlight() {
         <div className="lg:col-span-7 space-y-3">
           <div className="inline-flex items-center gap-2 rounded-full border border-[#DBEAFE] bg-[#EFF6FF] px-3.5 py-1 text-xs font-bold text-[#132E53]">
             <Puzzle className="h-3.5 w-3.5 text-[#2563EB]" />
-            <span>Cantinho Lúdico — incluído no sistema</span>
+            <span>Cantinho Lúdico, incluído no sistema</span>
           </div>
           <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] text-[#132E53] leading-[1.1]">
-            Jogos calmos pra criança e adolescente — na sessão ou em casa.
+            Jogos calmos pra criança e adolescente, na sessão ou em casa.
           </h2>
           <p className="text-base text-stone-600 leading-relaxed">
             Pensado também para pacientes com TEA: visual limpo, cores calmas, botões grandes e
-            atividades que exercitam emoções, rotina e memória — sem nunca punir erros.
+            atividades que exercitam emoções, rotina e memória, sem nunca punir erros.
           </p>
         </div>
 

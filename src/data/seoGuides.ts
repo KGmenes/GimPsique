@@ -39,7 +39,7 @@ export const SEO_GUIDES: Record<SeoGuideSlug, SeoGuideContent> = {
     eyebrow: 'Agenda Clínica & Organização',
     h1: 'Como organizar a agenda do consultório de psicologia sem planilha',
     directAnswer:
-      'Para sair da planilha e do caderno sem perder horários, o caminho mais simples é centralizar sessões recorrentes, lembretes automáticos, confirmação de presença e lista de espera em uma única agenda pensada para atendimento clínico — separando agendar de registrar o prontuário.',
+      'Para sair da planilha e do caderno sem perder horários, o caminho mais simples é centralizar sessões recorrentes, lembretes automáticos, confirmação de presença e lista de espera em uma única agenda pensada para atendimento clínico, separando agendar de registrar o prontuário.',
     painPointsTitle: 'Onde a planilha e a agenda genérica costumam falhar no consultório',
     painPoints: [
       'Dois pacientes marcados no mesmo horário sem aviso ou sessão lançada fora do expediente.',
@@ -185,7 +185,7 @@ export const SEO_GUIDES: Record<SeoGuideSlug, SeoGuideContent> = {
     ],
     practicalStepsTitle: 'Como usar o prontuário com tranquilidade na rotina clínica',
     practicalSteps: [
-      'Agende a sessão normalmente — a tela de agendamento pede só o básico, sem misturar registro clínico.',
+      'Agende a sessão normalmente: a tela de agendamento pede só o básico, sem misturar registro clínico.',
       'A partir do dia da consulta, registre a evolução da sessão e, se quiser, suas anotações privadas separadas dentro do prontuário.',
       'Use o apoio de IA para rascunhar documentos quando quiser: você lê, ajusta e só salva se aprovar.',
     ],
@@ -230,7 +230,7 @@ export const SEO_GUIDES: Record<SeoGuideSlug, SeoGuideContent> = {
       },
       {
         title: 'Mensagem educada com sua Chave Pix já preenchida',
-        text: 'Você personaliza o texto uma vez (com nome, data, valor e Chave Pix). Quando uma sessão realizada passa do prazo escolhido (padrão de 3 dias), o botão abre o WhatsApp com tudo escrito para você conferir e enviar — nada sai pelo WhatsApp sem você clicar.',
+        text: 'Você personaliza o texto uma vez (com nome, data, valor e Chave Pix). Quando uma sessão realizada passa do prazo escolhido (padrão de 3 dias), o botão abre o WhatsApp com tudo escrito para você conferir e enviar. Nada sai pelo WhatsApp sem você clicar.',
       },
       {
         title: 'Opção por e-mail e respeito ao intervalo entre avisos',

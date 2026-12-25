@@ -289,7 +289,7 @@ export function ConsultorioEnderecosSection() {
                   id="endereco-completo"
                   value={enderecoCompleto}
                   onChange={(e) => setEnderecoCompleto(e.target.value)}
-                  placeholder="Ex.: Av. Paulista, 1000 — Sala 42, Bela Vista, São Paulo/SP"
+                  placeholder="Ex.: Av. Paulista, 1000, Sala 42, Bela Vista, São Paulo/SP"
                   disabled={savingForm}
                 />
               </div>

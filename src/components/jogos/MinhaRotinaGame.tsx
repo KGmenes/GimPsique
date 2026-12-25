@@ -352,7 +352,7 @@ export function MinhaRotinaGame({
                     <span className="text-sm font-semibold text-slate-500">
                       {isHighlightedTarget
                         ? `Toque para colocar no passo ${idx + 1}`
-                        : `Passo ${idx + 1} — vazio`}
+                        : `Passo ${idx + 1}: vazio`}
                     </span>
                   )}
                 </button>

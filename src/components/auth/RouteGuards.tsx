@@ -211,7 +211,7 @@ function SubscriptionPaywallGate({
                 ) : (
                   <RefreshCw className="h-4 w-4" />
                 )}
-                Já paguei — verificar acesso
+                Já paguei, verificar acesso
               </Button>
 
               <a

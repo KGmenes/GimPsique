@@ -632,13 +632,13 @@ export function analyzeImportRows(
     const formattedValorPreview =
       previewValorCheck.value !== null
         ? formatCurrency(previewValorCheck.value)
-        : rawValor || '—'
+        : rawValor || '-'
 
     const baseDisplay = {
       nome: rawNome || '(sem nome)',
-      telefone: formattedWpp || formattedTel || '—',
-      cpf: formattedCpf || '—',
-      dataNascimento: rawBirth || '—',
+      telefone: formattedWpp || formattedTel || '-',
+      cpf: formattedCpf || '-',
+      dataNascimento: rawBirth || '-',
       valorSessao: formattedValorPreview,
     }
 
@@ -744,11 +744,11 @@ export function analyzeImportRows(
 
     const displaySummary = {
       nome: payload.nome,
-      telefone: payload.whatsapp || payload.telefone || '—',
-      cpf: payload.cpf || '—',
-      dataNascimento: payload.data_nascimento ? isoDateToBr(payload.data_nascimento) : '—',
+      telefone: payload.whatsapp || payload.telefone || '-',
+      cpf: payload.cpf || '-',
+      dataNascimento: payload.data_nascimento ? isoDateToBr(payload.data_nascimento) : '-',
       valorSessao:
-        payload.valor_sessao !== null ? formatCurrency(payload.valor_sessao) : '—',
+        payload.valor_sessao !== null ? formatCurrency(payload.valor_sessao) : '-',
     }
 
     // 6. Detecção de repetidos (mesmo CPF ou mesmo nome + telefone)
@@ -849,7 +849,7 @@ export function downloadModeloImportacaoCsv() {
     '',
     '15/03/1990',
     '180,00',
-    'Rua das Flores, 123 — São Paulo/SP',
+    'Rua das Flores, 123, São Paulo/SP',
     '',
     'Linha de exemplo fictícia (você pode apagar e preencher seus pacientes)',
   ]

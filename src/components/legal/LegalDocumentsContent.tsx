@@ -39,7 +39,7 @@ export function TermosDeUsoContent({ compact = false }: { compact?: boolean }) {
           <strong>Controlador</strong>). O {SITE_CONFIG.brandName} atua como{' '}
           <strong>Operador</strong> técnico: guarda as informações com criptografia, isolamento
           rígido por conta no banco de dados e sigilo em conformidade com a Lei Geral de Proteção
-          de Dados (LGPD — Lei nº 13.709/2018).{' '}
+          de Dados (LGPD, Lei nº 13.709/2018).{' '}
           <strong>Nunca vendemos, alugamos nem compartilhamos</strong> dados seus ou de seus
           pacientes com terceiros para fins comerciais ou publicitários.
         </p>
@@ -48,7 +48,7 @@ export function TermosDeUsoContent({ compact = false }: { compact?: boolean }) {
       <section className={sectionClass}>
         <h2 className={headingClass}>3. Conta pessoal, intransferível e clínicas</h2>
         <p>
-          Cada acesso é individual, pessoal e intransferível — nunca deve haver compartilhamento de
+          Cada acesso é individual, pessoal e intransferível, e nunca deve haver compartilhamento de
           senha. O profissional compromete-se a manter sua senha segura, confirmar seu e-mail,
           encerrar a sessão em aparelhos compartilhados e utilizar a trava por inatividade e o Modo
           Privacidade quando houver terceiros por perto.
@@ -249,7 +249,7 @@ export function PoliticaPrivacidadeContent({ compact = false }: { compact?: bool
             crédito e boleto). Os dados de cartão ficam exclusivamente no ambiente do Asaas.
           </li>
           <li>
-            <strong>Resend:</strong> envio de e-mails transacionais do sistema — confirmação de
+            <strong>Resend:</strong> envio de e-mails transacionais do sistema, como confirmação de
             cadastro, recuperação de senha, avisos de login, lembretes de sessão 24h antes para
             pacientes, cobrança gentil por e-mail (quando ativada) e backup por e-mail (quando
             ativado).
@@ -275,7 +275,7 @@ export function PoliticaPrivacidadeContent({ compact = false }: { compact?: bool
         </p>
         <p>
           O responsável pela administração do {SITE_CONFIG.brandName} visualiza apenas informações
-          cadastrais básicas e status de assinatura para suporte e faturamento —{' '}
+          cadastrais básicas e status de assinatura para suporte e faturamento, e{' '}
           <strong>nunca acessa conteúdo de prontuários ou anotações privadas</strong>.
         </p>
       </section>

@@ -88,7 +88,7 @@ export function GuiaPublicoPage({ slug }: GuiaPublicoPageProps) {
           <span className="text-stone-700 font-medium">{guide.shortTitle}</span>
         </nav>
 
-        {/* Abertura editorial clara — 1 único H1 + resposta direta */}
+        {/* Abertura editorial clara: 1 único H1 + resposta direta */}
         <article className="space-y-10">
           <header className="space-y-4">
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#2563EB]">

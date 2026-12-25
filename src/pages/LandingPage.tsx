@@ -158,11 +158,11 @@ export function LandingPage() {
       className="relative min-h-screen overflow-x-clip bg-[#FAF8F4] text-[#132E53] antialiased selection:bg-[#DBEAFE] selection:text-[#132E53]"
     >
       {/* =================================================================== */}
-      {/* TOPO FIXO — LOGO COMPLETA NA POSIÇÃO DE SEMPRE + ENTRAR / TESTAR    */}
+      {/* TOPO FIXO: LOGO COMPLETA NA POSIÇÃO DE SEMPRE + ENTRAR / TESTAR    */}
       {/* =================================================================== */}
       <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0F3278]">
         <div className="mx-auto flex h-16 sm:h-18 w-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
-          <a href="#inicio" className="shrink-0" aria-label="GimPsique — Sistema para Psicólogos">
+          <a href="#inicio" className="shrink-0" aria-label="GimPsique, Sistema para Psicólogos">
             <GimPsiqueLogo variant="light" size="sm" showSubtitle />
           </a>
 
@@ -210,10 +210,10 @@ export function LandingPage() {
 
       <main className="relative">
         {/* =================================================================== */}
-        {/* 1. ABERTURA — AZUL PROFUNDO COM SINAPSES (SÓ NESTA FAIXA DE CIMA)    */}
+        {/* 1. ABERTURA: AZUL PROFUNDO E CALMO COM REDE ORGÂNICA (SÓ NO TOPO)   */}
         {/* =================================================================== */}
-        <section id="inicio" className="relative bg-[#040A1C]">
-          {/* Rede orgânica de sinapses (pausa fora da tela e respeita reduced-motion) */}
+        <section id="inicio" className="relative bg-[#081733]">
+          {/* Rede orgânica calma (pausa fora da tela e respeita reduced-motion) */}
           <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
             <SynapseNetworkCanvas />
           </div>
@@ -229,10 +229,10 @@ export function LandingPage() {
 
               <HeroRotatingHeadline />
 
-              <p className="mx-auto max-w-2xl text-sm sm:text-lg text-slate-300 leading-relaxed">
+              <p className="mx-auto max-w-2xl text-sm sm:text-lg text-slate-200 leading-relaxed">
                 Agenda com agendamento online, prontuário seguro, financeiro com Receita Saúde,
-                documentos revisados por você e jogos calmos pro paciente — num só lugar, claro e
-                sem complicação.
+                documentos revisados por você e jogos calmos pro paciente, tudo num só lugar, claro
+                e sem complicação.
               </p>
 
               {/* Botões bem distribuídos e limpos sem competir com o movimento */}
@@ -262,7 +262,7 @@ export function LandingPage() {
               </p>
             </div>
 
-            {/* Faixa arquitetônica de âncoras — aproveita o espaço sem área morta */}
+            {/* Faixa arquitetônica de âncoras, aproveita o espaço sem área morta */}
             <div className="mt-12 sm:mt-14 border-t border-white/10 pt-6">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 text-center">
                 {[
@@ -285,7 +285,7 @@ export function LandingPage() {
             </div>
           </div>
 
-          {/* Borda viva: corte recortado com pulso de luz entre o azul profundo e o claro */}
+          {/* Corte reto e limpo entre o azul profundo e a parte clara (sem degradê) */}
           <SynapseEdge className="relative z-10" />
         </section>
 
@@ -305,7 +305,7 @@ export function LandingPage() {
                 <p className="text-base text-stone-600 leading-relaxed">
                   Agende sessões avulsas ou recorrentes com aviso de conflito e de fora do seu
                   expediente. Compartilhe seu link próprio de agendamento online para pacientes
-                  escolherem horários livres — sem nunca expor quem já está agendado.
+                  escolherem horários livres, sem nunca expor quem já está agendado.
                 </p>
 
                 <ul className="space-y-3 pt-1 text-sm text-[#132E53]">
@@ -419,7 +419,7 @@ export function LandingPage() {
               <div className="lg:col-span-5 space-y-2.5">
                 <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
                   Veja separado o que já entrou, o que está pendente de sessões realizadas e a
-                  previsão do mês — sem misturar faltas não cobradas nem sessões futuras.
+                  previsão do mês, sem misturar faltas não cobradas nem sessões futuras.
                 </p>
                 <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs sm:text-sm font-semibold">
                   <Link
@@ -488,7 +488,7 @@ export function LandingPage() {
                 Personalização ao vivo
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] text-[#132E53] leading-[1.1]">
-                Consultório digital com a sua cara — teste as cores agora.
+                Consultório digital com a sua cara: teste as cores agora.
               </h2>
               <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
                 Troque a cor principal, alterne entre tema claro e escuro dentro do sistema, adicione
@@ -570,7 +570,7 @@ export function LandingPage() {
         </section>
 
         {/* =================================================================== */}
-        {/* 4. PREÇO POR ÚLTIMO — BLOCO SÓLIDO ARQUITETÔNICO (SEM DEGRADÊ)      */}
+        {/* 4. PREÇO POR ÚLTIMO: BLOCO SÓLIDO ARQUITETÔNICO (SEM DEGRADÊ)       */}
         {/* =================================================================== */}
         <section
           id="preco"

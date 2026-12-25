@@ -256,7 +256,7 @@ export function SegurancaContaSection() {
   function handleDownloadRecoveryCodes() {
     if (!recoveryCodes) return
     const text = [
-      'GimPsique — Códigos de recuperação (2FA)',
+      'GimPsique: Códigos de recuperação (2FA)',
       'Cada código pode ser usado apenas uma vez. Guarde em local seguro.',
       '',
       ...recoveryCodes,
@@ -441,7 +441,7 @@ export function SegurancaContaSection() {
               volta exatamente para a mesma tela e texto.
             </li>
             <li>
-              • <strong>Respeita o Cantinho Lúdico:</strong> nunca tranca no meio de um jogo —
+              • <strong>Respeita o Cantinho Lúdico:</strong> nunca tranca no meio de um jogo,
               espera você sair do jogo.
             </li>
             <li>

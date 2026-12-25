@@ -418,7 +418,7 @@ export function ReceitaSaudeSection({
 
           {resumo.quantidadeArquivos > 1 && (
             <p className="text-xs text-blue-800 bg-blue-50/60 border border-blue-200 rounded-xl px-3.5 py-2">
-              Este mês tem <strong>{resumo.aptos.length}</strong> pagamentos prontos — como o limite
+              Este mês tem <strong>{resumo.aptos.length}</strong> pagamentos prontos. Como o limite
               oficial da Receita Federal é de <strong>{RECEITA_SAUDE_MAX_ROWS_PER_FILE}</strong>{' '}
               linhas por arquivo, o GimPsique dividirá automaticamente em{' '}
               <strong>{resumo.quantidadeArquivos} arquivos CSV</strong>.
@@ -525,7 +525,7 @@ export function ReceitaSaudeSection({
           <div>
             <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
               <FileSpreadsheet className="h-5 w-5 text-blue-700" />
-              Pagamentos recebidos prontos para o Receita Saúde — {mesNome}/{selectedYear}
+              Pagamentos recebidos prontos para o Receita Saúde ({mesNome}/{selectedYear})
             </CardTitle>
             <CardDescription>
               Somente sessões efetivamente pagas (status Pago) com data de recebimento até hoje em{' '}
@@ -617,7 +617,7 @@ export function ReceitaSaudeSection({
           className="flex w-full items-center justify-between px-5 py-3.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
         >
           <span>
-            Ver especificações do layout oficial CSV (Carnê-Leão Web / Receita Saúde — Psicólogo)
+            Ver especificações do layout oficial CSV (Carnê-Leão Web / Receita Saúde, Psicólogo)
           </span>
           {showLayoutDetails ? (
             <ChevronUp className="h-4 w-4 text-slate-400" />

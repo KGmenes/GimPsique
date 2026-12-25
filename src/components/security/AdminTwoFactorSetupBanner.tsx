@@ -135,7 +135,7 @@ export function AdminTwoFactorSetupBanner({
   function handleDownloadCodes() {
     if (!recoveryCodes) return
     const content = [
-      'GimPsique — Códigos de Recuperação (2FA do Administrador)',
+      'GimPsique: Códigos de Recuperação (2FA do Administrador)',
       `Conta: ${email}`,
       '',
       'Cada código abaixo funciona uma única vez. Guarde em local seguro e fora do celular:',

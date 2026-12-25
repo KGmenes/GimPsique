@@ -301,7 +301,7 @@ function openDocPdfWindow(params: {
 </head>
 <body>
   <div class="toolbar">
-    <span>${escapeHtml(params.windowTitle)} — clique em <strong>Salvar / Imprimir PDF</strong> e escolha "Salvar como PDF".</span>
+    <span>${escapeHtml(params.windowTitle)}: clique em <strong>Salvar / Imprimir PDF</strong> e escolha "Salvar como PDF".</span>
     <button onclick="window.print()">Salvar / Imprimir PDF</button>
   </div>
   <div class="page">
@@ -336,7 +336,7 @@ function openDocPdfWindow(params: {
     ${params.bodyHtml}
 
     <footer class="doc-footer">
-      GimPsique — SISTEMA PARA PSICÓLOGOS • Documentação interna v${escapeHtml(DOC_VERSION)} (${escapeHtml(DOC_DATE)})
+      GimPsique · SISTEMA PARA PSICÓLOGOS • Documentação interna v${escapeHtml(DOC_VERSION)} (${escapeHtml(DOC_DATE)})
     </footer>
   </div>
 </body>
@@ -349,7 +349,7 @@ function openDocPdfWindow(params: {
 
 export function exportarPdfAssunto(assunto: DocAssunto) {
   openDocPdfWindow({
-    windowTitle: `GimPsique — ${assunto.numero} ${assunto.titulo} (v${DOC_VERSION})`,
+    windowTitle: `GimPsique: ${assunto.numero} ${assunto.titulo} (v${DOC_VERSION})`,
     coverTag: `Documentação do Sistema • Parte ${assunto.numero}`,
     coverTitle: assunto.titulo,
     coverSubtitle: assunto.resumo,
@@ -359,7 +359,7 @@ export function exportarPdfAssunto(assunto: DocAssunto) {
 
 export function exportarPdfCiberseguranca() {
   openDocPdfWindow({
-    windowTitle: `GimPsique — Documentação de Cibersegurança (v${DOC_VERSION})`,
+    windowTitle: `GimPsique: Documentação de Cibersegurança (v${DOC_VERSION})`,
     coverTag: 'Documento Separado • Cibersegurança',
     coverTitle: DOC_CIBERSEGURANCA.titulo,
     coverSubtitle: DOC_CIBERSEGURANCA.resumo,
@@ -374,7 +374,7 @@ export function exportarPdfCompleto() {
   ).join('')
   const histRows = DOC_HISTORICO.map(
     (h) =>
-      `<li><strong>v${escapeHtml(h.versao)} (${escapeHtml(h.data)}) — ${escapeHtml(h.titulo)}:</strong> ${escapeHtml(h.resumo)}</li>`,
+      `<li><strong>v${escapeHtml(h.versao)} (${escapeHtml(h.data)}), ${escapeHtml(h.titulo)}:</strong> ${escapeHtml(h.resumo)}</li>`,
   ).join('')
 
   const bodyHtml = `
@@ -391,7 +391,7 @@ export function exportarPdfCompleto() {
   `
 
   openDocPdfWindow({
-    windowTitle: `GimPsique — Documentação Completa do Sistema (v${DOC_VERSION})`,
+    windowTitle: `GimPsique: Documentação Completa do Sistema (v${DOC_VERSION})`,
     coverTag: 'Documentação Completa • Interno',
     coverTitle: 'Documentação Completa do Sistema',
     coverSubtitle:

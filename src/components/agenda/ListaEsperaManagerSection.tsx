@@ -610,7 +610,7 @@ export function ListaEsperaManagerSection({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="wl-obs">Observação interna (opcional — nunca enviada)</Label>
+                  <Label htmlFor="wl-obs">Observação interna (opcional, nunca enviada)</Label>
                   <Textarea
                     id="wl-obs"
                     rows={2}
@@ -959,7 +959,7 @@ export function ListaEsperaManagerSection({
                   />
                   <span className="text-xs text-slate-700">
                     <strong className="block text-slate-900">Retirar da lista de espera</strong>
-                    Atendimento confirmado — sai da lista automaticamente.
+                    Atendimento confirmado, sai da lista automaticamente.
                   </span>
                 </label>
                 <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 p-3 cursor-pointer">

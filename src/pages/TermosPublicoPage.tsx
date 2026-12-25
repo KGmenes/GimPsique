@@ -16,7 +16,7 @@ export function TermosPublicoPage() {
   }, [])
 
   usePageSeo({
-    title: 'Termos de Uso | GimPsique — Sistema para Psicólogos',
+    title: 'Termos de Uso | GimPsique, Sistema para Psicólogos',
     description:
       'Termos de Uso do GimPsique em português simples: responsabilidade clínica, sigilo (LGPD), teste de 14 dias grátis sem cartão, R$ 49/mês sem fidelidade e foro de São Paulo/SP.',
     canonicalPath: '/termos',
@@ -25,7 +25,7 @@ export function TermosPublicoPage() {
     jsonLd: {
       '@context': 'https://schema.org',
       '@type': 'WebPage',
-      name: 'Termos de Uso — GimPsique',
+      name: 'Termos de Uso | GimPsique',
       url: `${SITE_CONFIG.siteUrl}/termos`,
       dateModified: SITE_CONFIG.legalUpdatedIso,
       inLanguage: 'pt-BR',

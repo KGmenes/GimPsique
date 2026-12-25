@@ -322,7 +322,7 @@ export function SystemPreviewCarousel() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="font-display text-base font-bold text-slate-900">
-                        Agenda da Semana — Terça-feira
+                        Agenda da Semana: Terça-feira
                       </p>
                       <p className="text-xs text-slate-500">
                         4 sessões organizadas • Recorrência semanal ativa
@@ -421,7 +421,7 @@ export function SystemPreviewCarousel() {
                           demoPrivacyBlur && 'privacy-blur',
                         )}
                       >
-                        Lucas Pereira — Sessão #14
+                        Lucas Pereira · Sessão #14
                       </p>
                       <p className="text-xs text-slate-500">
                         Sessão realizada • Humor 7/10 • Ansiedade 4/10
@@ -439,14 +439,14 @@ export function SystemPreviewCarousel() {
                       <div className="mt-2 h-2 w-full rounded-full bg-slate-100 overflow-hidden">
                         <div className="h-full w-[70%] rounded-full bg-emerald-500" />
                       </div>
-                      <p className="mt-1.5 text-xs font-bold text-emerald-700">7 / 10 — Estável</p>
+                      <p className="mt-1.5 text-xs font-bold text-emerald-700">7 / 10 (Estável)</p>
                     </div>
                     <div className="rounded-2xl border border-slate-200 bg-white p-3.5">
                       <p className="text-[11px] font-semibold text-slate-500">Nível de Ansiedade</p>
                       <div className="mt-2 h-2 w-full rounded-full bg-slate-100 overflow-hidden">
                         <div className="h-full w-[40%] rounded-full bg-blue-600" />
                       </div>
-                      <p className="mt-1.5 text-xs font-bold text-blue-700">4 / 10 — Em redução</p>
+                      <p className="mt-1.5 text-xs font-bold text-blue-700">4 / 10 (Em redução)</p>
                     </div>
                   </div>
 
@@ -472,7 +472,7 @@ export function SystemPreviewCarousel() {
                           Anotações Privadas Sigilosas
                         </p>
                         <p className="text-[11px] text-blue-800/80 truncate">
-                          Ocultas por padrão — nunca entram em recibos, relatórios ou IA
+                          Ocultas por padrão, nunca entram em recibos, relatórios ou IA
                         </p>
                       </div>
                     </div>

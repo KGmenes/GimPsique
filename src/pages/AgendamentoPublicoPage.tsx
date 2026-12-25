@@ -421,7 +421,7 @@ export function AgendamentoPublicoPage() {
       {/* Cabeçalho fixo com a logo completa do GimPsique */}
       <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <Link to="/" className="shrink-0" aria-label="GimPsique — Página inicial">
+          <Link to="/" className="shrink-0" aria-label="GimPsique, Página inicial">
             <GimPsiqueLogo size="sm" showSubtitle />
           </Link>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] sm:text-xs font-semibold text-slate-600">
@@ -565,16 +565,15 @@ export function AgendamentoPublicoPage() {
                                 {profissional.enderecos[0].nome_local}
                               </span>
                               <span className="text-slate-600">
-                                {' '}
-                                — {profissional.enderecos[0].endereco_completo}
+                                : {profissional.enderecos[0].endereco_completo}
                               </span>
                             </>
                           ) : (
                             <span>
                               <strong className="text-slate-900">
                                 {profissional.enderecos.length} endereços de atendimento
-                              </strong>{' '}
-                              — você poderá escolher o local na confirmação do horário.
+                              </strong>
+                              : você poderá escolher o local na confirmação do horário.
                             </span>
                           )}
                         </div>
@@ -598,7 +597,7 @@ export function AgendamentoPublicoPage() {
                     <p className="text-sm text-slate-600 leading-relaxed">
                       Seu horário foi reservado provisoriamente e enviado para{' '}
                       <strong>{profissional.nome}</strong>. O status atual é{' '}
-                      <strong>Aguardando confirmação</strong> — em breve você receberá o retorno
+                      <strong>Aguardando confirmação</strong>. Em breve você receberá o retorno
                       pelo WhatsApp informado.
                     </p>
                   </div>
@@ -1000,7 +999,7 @@ export function AgendamentoPublicoPage() {
                               <div className="flex items-start gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
                                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
                                 <span>
-                                  <strong>Local:</strong> {profissional.enderecos[0].nome_local} —{' '}
+                                  <strong>Local:</strong> {profissional.enderecos[0].nome_local},{' '}
                                   {profissional.enderecos[0].endereco_completo}
                                 </span>
                               </div>
@@ -1094,7 +1093,7 @@ export function AgendamentoPublicoPage() {
         <div className="mx-auto flex max-w-4xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6">
           <div className="flex flex-col items-center gap-1.5 sm:items-start">
             <span className="text-[11px] font-medium text-slate-500">Agendamento por</span>
-            <Link to="/" aria-label="GimPsique — Sistema para Psicólogos">
+            <Link to="/" aria-label="GimPsique, Sistema para Psicólogos">
               <GimPsiqueLogo size="sm" showSubtitle />
             </Link>
           </div>
@@ -1105,7 +1104,7 @@ export function AgendamentoPublicoPage() {
         </div>
       </footer>
 
-      {/* Botão flutuante oficial do WhatsApp — compacto na borda, encolhe ao rolar e fica atrás de modais */}
+      {/* Botão flutuante oficial do WhatsApp: compacto na borda, encolhe ao rolar e fica atrás de modais */}
       <a
         href={whatsappHref}
         target="_blank"

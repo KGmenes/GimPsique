@@ -646,7 +646,7 @@ export function DocumentoEditorModal({
                       fases: [
                         ...prev.fases,
                         {
-                          fase: `Fase ${prev.fases.length + 1} — Nova Etapa`,
+                          fase: `Fase ${prev.fases.length + 1}: Nova Etapa`,
                           foco: '',
                           intervencoes: [''],
                         },
@@ -1064,7 +1064,7 @@ export function DocumentoEditorModal({
                   <Label htmlFor="man-titulo">Título</Label>
                   <Input
                     id="man-titulo"
-                    placeholder="Ex.: Resumo Evolutivo — 1º Trimestre"
+                    placeholder="Ex.: Resumo Evolutivo: 1º Trimestre"
                     value={manualTitulo}
                     onChange={(e) => setManualTitulo(e.target.value)}
                   />

@@ -99,7 +99,7 @@ export function CadastroPage() {
   return (
     <AuthLayout
       title="Criar conta profissional"
-      subtitle="Comece seus 14 dias grátis no GimPsique — sem cartão de crédito."
+      subtitle="Comece seus 14 dias grátis no GimPsique, sem cartão de crédito."
     >
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         {error && (

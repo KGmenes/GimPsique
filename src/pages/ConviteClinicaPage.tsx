@@ -170,7 +170,7 @@ export function ConviteClinicaPage() {
   return (
     <AuthLayout
       title={convite ? `Convite da clínica ${convite.clinica_nome}` : 'Convite de clínica'}
-      subtitle="Acesso individual com login e senha próprios — nunca senha compartilhada."
+      subtitle="Acesso individual com login e senha próprios, nunca senha compartilhada."
     >
       {loading ? (
         <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-600">
@@ -216,7 +216,7 @@ export function ConviteClinicaPage() {
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
               <span>
                 {convite.papel === 'secretaria'
-                  ? 'Você verá apenas agenda para marcar, remarcar e confirmar presença, nome/telefone dos pacientes e pagamentos — nunca prontuários ou anotações clínicas.'
+                  ? 'Você verá apenas agenda para marcar, remarcar e confirmar presença, nome/telefone dos pacientes e pagamentos, nunca prontuários ou anotações clínicas.'
                   : 'Sigilo absoluto: só você vê seus pacientes, prontuários, evoluções e financeiro. A clínica e colegas nunca veem seus prontuários. Os 14 dias grátis valem uma vez para a clínica na entrada da conta principal (sem teste grátis separado por convidado).'}
               </span>
             </div>

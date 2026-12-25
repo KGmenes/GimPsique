@@ -346,9 +346,9 @@ export function ImportarPacientesModal({
                 Importar pacientes (CSV ou Excel)
               </h2>
               <p className="text-[11px] sm:text-xs text-blue-200">
-                {step === 'upload' && 'Passo 1 de 3 — Envie sua planilha de pacientes'}
-                {step === 'review' && 'Passo 2 de 3 — Confira as colunas e a prévia antes de importar'}
-                {step === 'report' && 'Passo 3 de 3 — Resultado da importação'}
+                {step === 'upload' && 'Passo 1 de 3: Envie sua planilha de pacientes'}
+                {step === 'review' && 'Passo 2 de 3: Confira as colunas e a prévia antes de importar'}
+                {step === 'report' && 'Passo 3 de 3: Resultado da importação'}
               </p>
             </div>
           </div>
@@ -755,7 +755,7 @@ export function ImportarPacientesModal({
                         className="flex flex-col gap-0.5 px-4 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
                       >
                         <span className="font-semibold text-slate-800">
-                          Linha {item.rowNumber} — {maskPatientName(privacyMode, item.label)}
+                          Linha {item.rowNumber}: {maskPatientName(privacyMode, item.label)}
                         </span>
                         <span className="text-slate-600">{item.reason}</span>
                       </div>

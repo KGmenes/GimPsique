@@ -25,7 +25,7 @@ export function PrivacidadePublicoPage() {
     jsonLd: {
       '@context': 'https://schema.org',
       '@type': 'WebPage',
-      name: 'Política de Privacidade e Sigilo (LGPD) — GimPsique',
+      name: 'Política de Privacidade e Sigilo (LGPD) | GimPsique',
       url: `${SITE_CONFIG.siteUrl}/privacidade`,
       dateModified: SITE_CONFIG.legalUpdatedIso,
       inLanguage: 'pt-BR',

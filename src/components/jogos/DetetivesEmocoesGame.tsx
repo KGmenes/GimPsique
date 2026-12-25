@@ -220,7 +220,7 @@ export function DetetivesEmocoesGame({
                 {outrasAceitas.length > 0 && (
                   <p className="text-xs sm:text-sm text-slate-700">
                     Dica legal: nessa mesma situação, outra pessoa também poderia se sentir{' '}
-                    <strong>{outrasAceitas.join(' ou ')}</strong> — cada pessoa sente do seu jeito.
+                    <strong>{outrasAceitas.join(' ou ')}</strong>, pois cada pessoa sente do seu jeito.
                   </p>
                 )}
               </div>

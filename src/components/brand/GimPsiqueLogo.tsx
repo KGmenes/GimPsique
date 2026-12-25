@@ -72,7 +72,7 @@ export function GimPsiqueLogo({
   return (
     <div
       className={cn('inline-flex items-center select-none', cfg.gap, className)}
-      aria-label="GimPsique — Sistema para Psicólogos"
+      aria-label="GimPsique, Sistema para Psicólogos"
     >
       <img
         src={markSrc}

@@ -117,7 +117,7 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <title>${escapeHtml(title)} — GimPsique</title>
+  <title>${escapeHtml(title)} | GimPsique</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -418,8 +418,8 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
       </div>
     </div>
     <div class="footer-note">
-      <span>Gerado pelo GimPsique — Sistema para Psicólogos</span>
-      <span>Sigilo profissional — Resolução CFP</span>
+      <span>Gerado pelo GimPsique, Sistema para Psicólogos</span>
+      <span>Sigilo profissional (Resolução CFP)</span>
     </div>
   </div>
 </body>
@@ -533,11 +533,11 @@ export function printReciboSessao(params: {
   if (motivo === 'falta_cobrada') {
     descricaoFato = `cobrança de falta referente à sessão de psicoterapia agendada para <strong>${escapeHtml(
       dataSessao,
-    )}</strong> às <strong>${escapeHtml(horaSessao)}</strong> (${sessao.duracao_minutos} minutos — modalidade ${modalidadeLabel})`
+    )}</strong> às <strong>${escapeHtml(horaSessao)}</strong> (${sessao.duracao_minutos} minutos, modalidade ${modalidadeLabel})`
   } else if (motivo === 'pagamento_antecipado') {
     descricaoFato = `pagamento antecipado referente à sessão de psicoterapia agendada para <strong>${escapeHtml(
       dataSessao,
-    )}</strong> às <strong>${escapeHtml(horaSessao)}</strong> (${sessao.duracao_minutos} minutos — modalidade ${modalidadeLabel})`
+    )}</strong> às <strong>${escapeHtml(horaSessao)}</strong> (${sessao.duracao_minutos} minutos, modalidade ${modalidadeLabel})`
   } else if (motivo === 'cancelamento_mantido') {
     descricaoFato = `honorários mantidos referentes à sessão agendada para <strong>${escapeHtml(
       dataSessao,
@@ -545,7 +545,7 @@ export function printReciboSessao(params: {
   } else {
     descricaoFato = `sessão de psicoterapia realizada em <strong>${escapeHtml(
       dataSessao,
-    )}</strong> às <strong>${escapeHtml(horaSessao)}</strong> (${sessao.duracao_minutos} minutos — modalidade ${modalidadeLabel})`
+    )}</strong> às <strong>${escapeHtml(horaSessao)}</strong> (${sessao.duracao_minutos} minutos, modalidade ${modalidadeLabel})`
   }
 
   const numeroRecibo =
@@ -858,7 +858,7 @@ export function printReciboAssinaturaGimPsique(params: {
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <title>Recibo ${escapeHtml(reciboNum)} — GimPsique</title>
+  <title>Recibo ${escapeHtml(reciboNum)} | GimPsique</title>
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; padding: 36px; font-family: 'Segoe UI', Inter, Arial, sans-serif; color: #0f172a; background: #f8fafc; }
@@ -902,7 +902,7 @@ export function printReciboAssinaturaGimPsique(params: {
       <div class="brand">
         <div class="brand-mark"><img src="${logoIconUrl}" alt="GimPsique" /></div>
         <div>
-          <p class="clinic-name">GimPsique — Plataforma de Gestão Clínica</p>
+          <p class="clinic-name">GimPsique: Plataforma de Gestão Clínica</p>
           <p class="prof-meta">Administração: ${escapeHtml(params.emissorNome)} • ${escapeHtml(params.emissorEmail)}</p>
         </div>
       </div>
@@ -922,7 +922,7 @@ export function printReciboAssinaturaGimPsique(params: {
           params.clienteCrp ? ` (CRP ${escapeHtml(params.clienteCrp)})` : ''
         }, e-mail <strong>${escapeHtml(params.clienteEmail)}</strong>, a importância de
         <strong>${escapeHtml(formatCurrency(params.valor))}</strong>, referente a
-        <strong>${escapeHtml(params.descricao)}</strong> — competência <strong>${escapeHtml(competenciaLabel)}</strong>.
+        <strong>${escapeHtml(params.descricao)}</strong>, competência <strong>${escapeHtml(competenciaLabel)}</strong>.
       </p>
       <div class="box">
         <div class="grid">
@@ -957,7 +957,7 @@ export function printReciboAssinaturaGimPsique(params: {
         <p class="date-line">${cidadeUf}, ${todayFormatted}.</p>
         <div class="sig-line"></div>
         <p class="sig-name">${escapeHtml(params.emissorNome)}</p>
-        <p class="sig-sub">GimPsique — Administração & Licenciamento de Software</p>
+        <p class="sig-sub">GimPsique: Administração & Licenciamento de Software</p>
       </div>
     </div>
     <div class="footer-note">

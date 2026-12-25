@@ -58,7 +58,7 @@ const SHARING_OPTIONS: { value: ClinicSharingLevel; label: string; desc: string 
   {
     value: 'agenda_completa',
     label: 'Agenda completa (sem prontuário)',
-    desc: 'Colegas veem horários e nome do paciente — nunca prontuário nem notas.',
+    desc: 'Colegas veem horários e nome do paciente, nunca prontuário nem notas.',
   },
 ]
 
@@ -332,10 +332,10 @@ export function ClinicaEquipePage() {
                     onChange={(e) => setModoCobranca(e.target.value as ClinicBillingMode)}
                   >
                     <option value="centralizada">
-                      Centralizada (padrão) — a conta principal paga todos os acessos numa cobrança só
+                      Centralizada (padrão): a conta principal paga todos os acessos numa cobrança só
                     </option>
                     <option value="compartilhada">
-                      Compartilhada — cada psicólogo paga o próprio acesso de R$ 49/mês
+                      Compartilhada: cada psicólogo paga o próprio acesso de R$ 49/mês
                     </option>
                   </Select>
                   <p className="mt-1 text-[11px] text-slate-500">
@@ -389,7 +389,7 @@ export function ClinicaEquipePage() {
             <CardContent className="space-y-3 text-xs text-slate-700 leading-relaxed">
               <p>
                 <strong>1. Login individual:</strong> cada profissional cria o próprio login e
-                senha — nunca existe senha compartilhada.
+                senha, nunca existe senha compartilhada.
               </p>
               <p>
                 <strong>2. Sigilo absoluto (CFP):</strong> cada psicólogo vê só os próprios
@@ -398,7 +398,7 @@ export function ClinicaEquipePage() {
               </p>
               <p>
                 <strong>3. 1 secretária grátis por clínica:</strong> vê a agenda da equipe para
-                marcar/remarcar/confirmar presença, nome/telefone e pagamentos — nunca prontuário e
+                marcar/remarcar/confirmar presença, nome/telefone e pagamentos, nunca prontuário e
                 nunca entra na mensalidade.
               </p>
               <p>
@@ -543,7 +543,7 @@ export function ClinicaEquipePage() {
                       Psicólogo(a) ({formatCurrency(resumo.valor_novo_acesso ?? 49)}/mês)
                     </option>
                     <option value="secretaria" disabled={Boolean(resumo.tem_secretaria_gratis)}>
-                      Secretária / Recepção (grátis — 1 por clínica)
+                      Secretária / Recepção (grátis, 1 por clínica)
                     </option>
                   </Select>
                 </div>
@@ -570,7 +570,7 @@ export function ClinicaEquipePage() {
                   <p>
                     <strong>Acesso gratuito (R$ 0,00):</strong> cada clínica tem direito a 1
                     secretária grátis. Ela vê agenda (marcar, remarcar, confirmar), nome/telefone
-                    dos pacientes e pagamentos — <strong>nunca</strong> prontuários, notas clínicas
+                    dos pacientes e pagamentos, <strong>nunca</strong> prontuários, notas clínicas
                     nem configurações de preço/assinatura.
                   </p>
                 ) : (
@@ -633,7 +633,7 @@ export function ClinicaEquipePage() {
                 Acessos da clínica ({estado?.membros.length ?? 0})
               </CardTitle>
               <CardDescription>
-                Você pode desligar qualquer acesso a qualquer hora — quem sai perde o acesso da
+                Você pode desligar qualquer acesso a qualquer hora: quem sai perde o acesso da
                 clínica na hora e para de contar na próxima cobrança.
               </CardDescription>
             </CardHeader>
@@ -679,7 +679,7 @@ export function ClinicaEquipePage() {
                         </strong>
                         {m.pricing.descontoAplicado && (
                           <span className="ml-1.5 text-emerald-700 font-medium">
-                            (de {formatCurrency(m.pricing.valorBase)} — {m.pricing.descontoMotivo}
+                            (de {formatCurrency(m.pricing.valorBase)}, {m.pricing.descontoMotivo}
                             {m.pricing.descontoFim ? ` até ${formatShortDatePtBr(m.pricing.descontoFim)}` : ''})
                           </span>
                         )}
@@ -786,10 +786,10 @@ export function ClinicaEquipePage() {
                       onChange={(e) => setModoCobranca(e.target.value as ClinicBillingMode)}
                     >
                       <option value="centralizada">
-                        Centralizada — conta principal paga todos os acessos numa cobrança só
+                        Centralizada: conta principal paga todos os acessos numa cobrança só
                       </option>
                       <option value="compartilhada">
-                        Compartilhada — cada psicólogo paga o próprio acesso
+                        Compartilhada: cada psicólogo paga o próprio acesso
                       </option>
                     </Select>
                     <p className="mt-1 text-[11px] text-slate-500">
@@ -886,7 +886,7 @@ export function ClinicaEquipePage() {
                       className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs"
                     >
                       <div>
-                        <strong className="text-slate-900">{item.ator_nome}</strong> —{' '}
+                        <strong className="text-slate-900">{item.ator_nome}</strong>:{' '}
                         <span>{AUDIT_LABELS[item.acao] || item.acao}</span>
                         {item.alvo_nome && (
                           <span className="text-slate-600"> ({item.alvo_nome})</span>

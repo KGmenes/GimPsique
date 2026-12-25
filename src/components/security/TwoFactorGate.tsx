@@ -146,7 +146,7 @@ export function TwoFactorGate({
 
   function handleDownloadCodes(codes: string[]) {
     const content = [
-      'GimPsique — Códigos de Recuperação (Verificação em Duas Etapas)',
+      'GimPsique: Códigos de Recuperação (Verificação em Duas Etapas)',
       `Conta: ${email}`,
       '',
       'Cada código abaixo funciona uma única vez. Guarde em local seguro e offline:',

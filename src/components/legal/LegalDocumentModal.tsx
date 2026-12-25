@@ -24,7 +24,7 @@ export function LegalDocumentModal({ doc, onClose, onSwitchDoc }: LegalDocumentM
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={isTermos ? 'Termos de Uso — GimPsique' : 'Política de Privacidade — GimPsique'}
+      aria-label={isTermos ? 'Termos de Uso, GimPsique' : 'Política de Privacidade, GimPsique'}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-4 backdrop-blur-[2px]"
       onClick={onClose}
     >

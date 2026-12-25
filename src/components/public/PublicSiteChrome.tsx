@@ -21,7 +21,7 @@ export function PublicSiteHeader({ activePath }: { activePath?: string }) {
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-[#0F3278]">
       <div className="mx-auto flex h-16 sm:h-18 w-full max-w-6xl items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
-        <Link to="/" className="shrink-0" aria-label="GimPsique — Sistema para Psicólogos">
+        <Link to="/" className="shrink-0" aria-label="GimPsique, Sistema para Psicólogos">
           <GimPsiqueLogo variant="light" size="sm" showSubtitle />
         </Link>
 
@@ -150,7 +150,7 @@ export function PublicSiteFooter({
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 space-y-10">
         <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
           <div className="md:col-span-4 space-y-3.5">
-            <Link to="/" aria-label="GimPsique — Sistema para Psicólogos" className="inline-block">
+            <Link to="/" aria-label="GimPsique, Sistema para Psicólogos" className="inline-block">
               <GimPsiqueLogo size="md" showSubtitle />
             </Link>
             <p className="max-w-sm text-xs sm:text-sm text-stone-600 leading-relaxed">

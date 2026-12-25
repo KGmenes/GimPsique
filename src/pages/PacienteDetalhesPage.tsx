@@ -393,9 +393,9 @@ export function PacienteDetalhesPage() {
           <div>
             <p className="font-semibold">
               {paciente.nivel_risco === 'alto'
-                ? 'Alerta Clínico — Nível de Risco Alto'
+                ? 'Alerta Clínico: Nível de Risco Alto'
                 : paciente.nivel_risco === 'moderado'
-                  ? 'Atenção Clínica — Nível de Risco Moderado'
+                  ? 'Atenção Clínica: Nível de Risco Moderado'
                   : 'Alerta Clínico Registrado'}
             </p>
             {paciente.alertas_clinicos && (

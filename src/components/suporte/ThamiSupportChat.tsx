@@ -150,7 +150,7 @@ function ThamiAvatar({
     >
       <img
         src={THAMI_AVATAR_URL}
-        alt="Thami — Suporte GimPsique"
+        alt="Thami, Suporte GimPsique"
         width={512}
         height={512}
         decoding="async"
@@ -747,7 +747,7 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
                   disabled={sending || actionBusy || limitReached}
                   placeholder={
                     limitReached
-                      ? 'Limite diário atingido — volta amanhã!'
+                      ? 'Limite diário atingido. Volta amanhã!'
                       : 'Pergunte ou peça um resumo para a Thami...'
                   }
                   className="max-h-24 flex-1 resize-none bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none disabled:opacity-60"
@@ -855,7 +855,7 @@ export function ThamiSupportChat({ pageTitle }: ThamiSupportChatProps) {
             </button>
             <img
               src={THAMI_AVATAR_URL}
-              alt="Thami — Assistente de Suporte do GimPsique"
+              alt="Thami, Assistente de Suporte do GimPsique"
               className="max-h-[70dvh] w-full max-w-[380px] rounded-2xl object-contain bg-sky-50"
             />
             <div className="text-center">

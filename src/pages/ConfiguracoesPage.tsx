@@ -1454,7 +1454,7 @@ export function ConfiguracoesPage() {
             <Label htmlFor="cfg-cidade">Cidade / UF (usado na data dos documentos)</Label>
             <Input
               id="cfg-cidade"
-              placeholder="Ex.: São Paulo — SP"
+              placeholder="Ex.: São Paulo, SP"
               value={cidadeUf}
               onChange={(e) => setCidadeUf(e.target.value)}
               disabled={saving}
@@ -1938,7 +1938,7 @@ export function ConfiguracoesPage() {
               </p>
               <p className="text-xs text-slate-500">
                 Exibida no recibo/comprovante e na mensagem de cobrança enviada ao paciente. A chave
-                é apenas exibida — o GimPsique nunca movimenta dinheiro nem pede senha de banco.
+                é apenas exibida: o GimPsique nunca movimenta dinheiro nem pede senha de banco.
               </p>
             </div>
 
@@ -2007,7 +2007,7 @@ export function ConfiguracoesPage() {
                   </span>
                   <span className="block text-xs text-slate-600 mt-0.5">
                     Mostra a lista &ldquo;Pagamentos pendentes para cobrar&rdquo; com o texto pronto
-                    e o botão &ldquo;Cobrar no WhatsApp&rdquo; — nada é enviado pelo WhatsApp sem
+                    e o botão &ldquo;Cobrar no WhatsApp&rdquo;. Nada é enviado pelo WhatsApp sem
                     você conferir e apertar enviar.
                   </span>
                 </div>
@@ -2034,7 +2034,7 @@ export function ConfiguracoesPage() {
                     </span>
                     {emailServiceConfigured === false && (
                       <span className="mt-1 inline-block rounded-lg bg-amber-100/80 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-                        Serviço de e-mail ainda não ativado no ambiente — use o WhatsApp enquanto
+                        Serviço de e-mail ainda não ativado no ambiente. Use o WhatsApp enquanto
                         isso.
                       </span>
                     )}
@@ -2218,7 +2218,7 @@ export function ConfiguracoesPage() {
               <Alert tone="warning" title="Serviço de envio de e-mail ainda não ativado">
                 O envio automático de lembretes por e-mail depende da ativação do serviço de e-mail
                 pelo administrador do sistema. Enquanto não estiver ativado, nenhum e-mail
-                automático será disparado — use o botão{' '}
+                automático será disparado. Use o botão{' '}
                 <strong>&ldquo;Lembrar no WhatsApp&rdquo;</strong> ou{' '}
                 <strong>&ldquo;Copiar link de confirmação&rdquo;</strong> na Agenda normalmente.
               </Alert>
@@ -2291,7 +2291,7 @@ export function ConfiguracoesPage() {
                   Mensagem padrão de WhatsApp (botão &ldquo;Lembrar no WhatsApp&rdquo;)
                 </p>
                 <p className="text-xs text-slate-500">
-                  Abre o WhatsApp do paciente com a mensagem pronta para você conferir e enviar — o
+                  Abre o WhatsApp do paciente com a mensagem pronta para você conferir e enviar. O
                   sistema não envia mensagens automáticas pelo WhatsApp.
                 </p>
               </div>
@@ -2352,7 +2352,7 @@ export function ConfiguracoesPage() {
                 </p>
                 <p className="text-xs text-slate-500">
                   Usada quando abre um horário cancelado e você decide oferecer a vaga para alguém
-                  da lista de espera — sem nenhum dado clínico.
+                  da lista de espera, sem nenhum dado clínico.
                 </p>
               </div>
               <button
@@ -2483,7 +2483,7 @@ export function ConfiguracoesPage() {
                             subscriptionAccess.trialEndsAt
                           ? `Teste grátis até ${formatShortDatePtBr(subscriptionAccess.trialEndsAt)}`
                           : subscriptionAccess.graceUntil
-                            ? `Período vencido — tolerância até ${formatShortDatePtBr(
+                            ? `Período vencido, tolerância até ${formatShortDatePtBr(
                                 subscriptionAccess.graceUntil,
                               )}`
                             : 'Período de teste grátis'}
@@ -2677,7 +2677,7 @@ export function ConfiguracoesPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-base">
                 <Database className="h-4.5 w-4.5 text-blue-700" />
-                Meus dados — Backup no seu ritmo e Exportação
+                Meus dados: Backup no seu ritmo e Exportação
               </CardTitle>
               <Badge tone={backupSchedule.isOverdue ? 'amber' : 'emerald'}>
                 {backupSchedule.isOverdue
@@ -2775,7 +2775,7 @@ export function ConfiguracoesPage() {
               <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
                 Seu backup passou do prazo escolhido ({getBackupIntervalLabel(backupIntervaloDias).toLowerCase()}).
                 Clique em <strong>Fazer backup agora</strong> para baixar uma cópia completa dos
-                seus dados — você pode continuar usando o sistema normalmente.
+                seus dados. Você pode continuar usando o sistema normalmente.
               </p>
             )}
           </div>
@@ -2922,7 +2922,7 @@ export function ConfiguracoesPage() {
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">
                   {backupIntervaloDias === 0
-                    ? 'Com a frequência em "Só manual", o envio automático fica pausado — você ainda pode clicar em "Enviar backup agora" quando quiser.'
+                    ? 'Com a frequência em "Só manual", o envio automático fica pausado, mas você ainda pode clicar em "Enviar backup agora" quando quiser.'
                     : `Seguindo a frequência escolhida (${getBackupIntervalLabel(backupIntervaloDias).toLowerCase()}), o GimPsique envia para o seu e-mail uma cópia de segurança em Excel (pacientes + financeiro do mês) como anexo.`}
                 </p>
               </div>
@@ -2950,8 +2950,8 @@ export function ConfiguracoesPage() {
                     ? 'escolha uma frequência acima'
                     : getBackupIntervalLabel(backupIntervaloDias).toLowerCase()}
                   )
-                </strong>{' '}
-                — receber cópia de pacientes e financeiro do mês em Excel no seu e-mail.
+                </strong>
+                : receber cópia de pacientes e financeiro do mês em Excel no seu e-mail.
               </span>
             </label>
 
@@ -3145,7 +3145,7 @@ export function ConfiguracoesPage() {
       {/* Barra limpa de salvar no rodapé do formulário (persiste dados de todas as seções) */}
       <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-3 shadow-md backdrop-blur-md">
         <p className="text-xs text-slate-600">
-          Suas alterações nas seções acima ficam guardadas ao abrir ou recolher — clique para salvar
+          Suas alterações nas seções acima ficam guardadas ao abrir ou recolher. Clique para salvar
           tudo.
         </p>
         <Button type="submit" size="lg" disabled={saving}>

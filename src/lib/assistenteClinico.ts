@@ -146,7 +146,7 @@ export function createEmptyPlanoTerapeutico(abordagem?: string | null): PlanoTer
     },
     fases: [
       {
-        fase: 'Fase 1 — Acolhimento e Avaliação Inicial',
+        fase: 'Fase 1: Acolhimento e Avaliação Inicial',
         foco: '',
         intervencoes: [''],
       },
@@ -365,11 +365,11 @@ async function callAssistenteApi<T>(body: Record<string, unknown>): Promise<T> {
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new Error(
-        'A geração com IA demorou mais do que o esperado (cerca de 2 minutos). Esta tentativa não foi descontada do seu limite mensal e seu texto foi mantido — clique em "Tentar novamente".',
+        'A geração com IA demorou mais do que o esperado (cerca de 2 minutos). Esta tentativa não foi descontada do seu limite mensal e seu texto foi mantido. Clique em "Tentar novamente".',
       )
     }
     throw new Error(
-      'Falha de conexão ao comunicar com o Assistente Clínico. Esta tentativa não foi descontada do seu limite mensal — verifique sua internet e tente novamente.',
+      'Falha de conexão ao comunicar com o Assistente Clínico. Esta tentativa não foi descontada do seu limite mensal. Verifique sua internet e tente novamente.',
     )
   } finally {
     window.clearTimeout(timeoutId)

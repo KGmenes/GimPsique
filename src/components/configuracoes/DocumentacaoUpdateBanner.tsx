@@ -77,7 +77,7 @@ export function DocumentacaoUpdateBanner({
         <BookOpen className="h-4.5 w-4.5 shrink-0 text-blue-700 mt-0.5" />
         <div className="min-w-0">
           <p className="font-semibold text-blue-900">
-            Documentação atualizada — v{latest.versao} ({latest.data})
+            Documentação atualizada: v{latest.versao} ({latest.data})
           </p>
           <p className="text-xs text-blue-800/90 leading-relaxed">
             {latest.titulo}: {latest.resumo}

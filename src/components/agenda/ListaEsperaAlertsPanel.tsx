@@ -240,7 +240,7 @@ export function ListaEsperaAlertsPanel({
                 <p className="font-display text-sm sm:text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
                   <Clock className="h-4 w-4 text-emerald-600 shrink-0" />
                   <span>
-                    Horário livre {slot.tituloCurto} — {slot.matches.length}{' '}
+                    Horário livre {slot.tituloCurto}: {slot.matches.length}{' '}
                     {slot.matches.length === 1
                       ? 'pessoa na lista de espera combina'
                       : 'pessoas na lista de espera combinam'}

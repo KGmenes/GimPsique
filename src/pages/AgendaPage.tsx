@@ -270,7 +270,7 @@ export function AgendaPage() {
     const first = daysToDisplay[0]
     const last = daysToDisplay[daysToDisplay.length - 1]
     const fmt = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' })
-    return `${fmt.format(first)} – ${fmt.format(last)} de ${last.getFullYear()}`
+    return `${fmt.format(first)} a ${fmt.format(last)} de ${last.getFullYear()}`
   }, [viewMode, cursorDate, daysToDisplay])
 
   function navigatePeriod(direction: -1 | 1) {
@@ -717,7 +717,7 @@ export function AgendaPage() {
                   : 'sessões ainda sem confirmação'}
               </p>
               <span className="text-[11px] text-amber-900/80">
-                A sessão segue agendada normalmente — envie o link pelo WhatsApp se desejar
+                A sessão segue agendada normalmente. Envie o link pelo WhatsApp se desejar
               </span>
             </div>
             <div className="flex flex-wrap gap-2">

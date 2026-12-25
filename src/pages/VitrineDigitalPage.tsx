@@ -33,7 +33,7 @@ const VITRINE_OPTIONS: VitrineOption[] = [
     titulo: 'Site próprio',
     subtitulo: 'Seu consultório com endereço próprio na internet',
     descricao:
-      'Um site institucional pensado para apresentar sua formação, abordagem, formas de atendimento e contato — com a sua identidade visual e integrado ao seu link de agendamento.',
+      'Um site institucional pensado para apresentar sua formação, abordagem, formas de atendimento e contato, com a sua identidade visual e integrado ao seu link de agendamento.',
     pontos: [
       'Apresentação clara da sua trajetória, CRP e forma de trabalho',
       'Botão direto para WhatsApp e página de agendamento',
@@ -59,7 +59,7 @@ const VITRINE_OPTIONS: VitrineOption[] = [
     titulo: 'Aplicativo / sistema sob medida',
     subtitulo: 'Ferramenta criada para a necessidade específica da sua clínica',
     descricao:
-      'Para quem precisa de um recurso exclusivo fora do padrão do consultório — como um portal de equipe, fluxo próprio para clínica com vários profissionais ou aplicativo dedicado.',
+      'Para quem precisa de um recurso exclusivo fora do padrão do consultório, como um portal de equipe, fluxo próprio para clínica com vários profissionais ou aplicativo dedicado.',
     pontos: [
       'Conversa inicial para entender a sua rotina antes de qualquer proposta',
       'Desenvolvimento planejado junto com quem já criou o GimPsique',
@@ -206,7 +206,7 @@ export function VitrineDigitalPage() {
       <div className="flex items-start gap-3 rounded-2xl border border-blue-200/90 bg-blue-50/70 px-4 py-3.5 text-sm text-blue-950">
         <Clock className="mt-0.5 h-4.5 w-4.5 shrink-0 text-blue-700" />
         <p className="font-medium leading-relaxed">
-          Em breve — a <strong>Vitrine Digital</strong> está em preparação para profissionais do
+          Em breve: a <strong>Vitrine Digital</strong> está em preparação para profissionais do
           GimPsique. Você já pode registrar interesse em qualquer opção abaixo sem compromisso.
         </p>
       </div>
@@ -311,7 +311,7 @@ export function VitrineDigitalPage() {
                   </Button>
                   {saved && (
                     <p className="text-center text-[11px] text-emerald-700 font-medium">
-                      Interesse salvo em {formatShortDatePtBr(saved.created_at)} — clique novamente
+                      Interesse salvo em {formatShortDatePtBr(saved.created_at)}. Clique novamente
                       se quiser abrir o WhatsApp.
                     </p>
                   )}
@@ -327,7 +327,7 @@ export function VitrineDigitalPage() {
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
         <p>
           Ao clicar em <strong>Quero saber mais</strong>, enviamos apenas o seu nome e o tipo de
-          projeto escolhido — nenhum dado de paciente ou prontuário é compartilhado. Conversa
+          projeto escolhido, nenhum dado de paciente ou prontuário é compartilhado. Conversa
           inicial sem compromisso, sem promessa de prazo, preço ou resultado fixo.
         </p>
       </div>

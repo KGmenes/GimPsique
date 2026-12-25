@@ -136,15 +136,15 @@ function friendlySaveErrorMessage(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? '')
   const lower = raw.toLowerCase()
   if (lower.includes('jwt') || lower.includes('unauthorized') || lower.includes('401') || lower.includes('session')) {
-    return 'Sua sessão precisou ser renovada. Clique em "Salvar material" novamente — seu rascunho foi mantido.'
+    return 'Sua sessão precisou ser renovada. Clique em "Salvar material" novamente; seu rascunho foi mantido.'
   }
   if (lower.includes('row-level security') || lower.includes('permission') || lower.includes('403')) {
-    return 'Não foi possível validar a permissão para salvar neste paciente. Atualize a página ou tente novamente — seu rascunho não foi perdido.'
+    return 'Não foi possível validar a permissão para salvar neste paciente. Atualize a página ou tente novamente; seu rascunho não foi perdido.'
   }
   if (lower.includes('fetch') || lower.includes('network') || lower.includes('failed to fetch')) {
-    return 'Falha de conexão ao salvar o material. Verifique sua internet e clique em salvar novamente — seu rascunho foi mantido.'
+    return 'Falha de conexão ao salvar o material. Verifique sua internet e clique em salvar novamente; seu rascunho foi mantido.'
   }
-  return 'Não foi possível salvar o material agora. Seu rascunho foi mantido — clique em tentar novamente.'
+  return 'Não foi possível salvar o material agora. Seu rascunho foi mantido, clique em tentar novamente.'
 }
 
 const FAIXA_LABELS: Record<FaixaEtariaMaterial, string> = {
@@ -890,7 +890,7 @@ export function MateriaisPacienteSection({
                 Ou gere um rascunho personalizado com IA
               </p>
               <span className="text-[11px] text-blue-800/80">
-                Não envia prontuário nem dados do paciente — apenas tema e linguagem
+                Não envia prontuário nem dados do paciente, apenas tema e linguagem
               </span>
             </div>
 
@@ -929,7 +929,7 @@ export function MateriaisPacienteSection({
 
             <div>
               <Label htmlFor="mat-extra">
-                Orientação adicional para a IA (opcional — sem nome ou dado sigiloso)
+                Orientação adicional para a IA (opcional, sem nome ou dado sigiloso)
               </Label>
               <Input
                 id="mat-extra"
@@ -943,7 +943,7 @@ export function MateriaisPacienteSection({
               <Alert tone="warning" title="Limite mensal do Assistente IA atingido">
                 {aiLimitMessage ??
                   `Você atingiu o limite de ${usoIA?.limite ?? 30} gerações deste mês. O contador renova automaticamente no dia 1º${usoIA?.proximaRenovacao ? ` (${usoIA.proximaRenovacao})` : ''}.`}{' '}
-                Seu texto foi mantido — você pode usar os modelos prontos ou criar manualmente sem
+                Seu texto foi mantido. Você pode usar os modelos prontos ou criar manualmente sem
                 limite.
               </Alert>
             )}
@@ -957,7 +957,7 @@ export function MateriaisPacienteSection({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="flex items-center gap-1.5 text-[11px] text-slate-600">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                A IA cria apenas o rascunho — você revisa e edita tudo antes de salvar ou entregar.
+                A IA cria apenas o rascunho. Você revisa e edita tudo antes de salvar ou entregar.
               </p>
               <Button
                 type="button"
