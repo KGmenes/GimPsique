@@ -58,8 +58,11 @@ import {
   formatPeriodKey,
   getLastClosedMonthPeriod,
   getMonthLabelPt,
+  getNextMonthPeriod,
   getPreviousMonthPeriod,
+  isClosedPeriod,
   listAvailableClosedPeriods,
+  listSelectableClosedPeriods,
   marcarRelatorioMensalVisto,
   type MetricDelta,
   type MonthlyReportPeriod,
@@ -158,7 +161,7 @@ export function RelatorioMensalPage() {
           pacientes: loadedPac,
           accountCreatedAt: psicologo?.created_at,
         })
-        if (available.length > 0) {
+        if (!isRefresh && available.length > 0) {
           setSelectedPeriod((prev) => {
             const exists = available.some(
               (item) => item.year === prev.year && item.month === prev.month,
@@ -184,7 +187,7 @@ export function RelatorioMensalPage() {
     void loadData(false)
   }, [loadData])
 
-  const availablePeriods = useMemo(
+  const periodsWithRecords = useMemo(
     () =>
       listAvailableClosedPeriods({
         sessoes,
@@ -194,6 +197,31 @@ export function RelatorioMensalPage() {
       }),
     [sessoes, transacoes, pacientes, psicologo?.created_at],
   )
+
+  const selectablePeriods = useMemo(
+    () =>
+      listSelectableClosedPeriods({
+        periodsWithRecords,
+        selectedPeriod,
+      }),
+    [periodsWithRecords, selectedPeriod],
+  )
+
+  const recordKeysSet = useMemo(() => {
+    const set = new Set<string>()
+    for (const p of periodsWithRecords) {
+      const check = computeMonthlyReport({
+        year: p.year,
+        month: p.month,
+        sessoes,
+        transacoes,
+        pacientes,
+        graceDays: psicologo?.cobranca_gentil_dias_apos_sessao ?? 3,
+      })
+      if (check.hasAnyData) set.add(formatPeriodKey(p.year, p.month))
+    }
+    return set
+  }, [periodsWithRecords, sessoes, transacoes, pacientes, psicologo?.cobranca_gentil_dias_apos_sessao])
 
   const graceDays = psicologo?.cobranca_gentil_dias_apos_sessao ?? 3
 
@@ -273,10 +301,13 @@ export function RelatorioMensalPage() {
     report.ultimaAtualizacaoDadosIso,
   ])
 
-  // Histórico visual dos últimos meses fechados (até 6 meses com registros, ordem cronológica)
+  // Histórico visual dos últimos meses fechados com dados (até 6 meses, ordem cronológica)
   const recentMonthsHistory = useMemo(() => {
-    const slice = availablePeriods.slice(0, 6).reverse()
-    return slice.map((p) =>
+    const withData = periodsWithRecords
+      .filter((p) => recordKeysSet.has(formatPeriodKey(p.year, p.month)))
+      .slice(0, 6)
+      .reverse()
+    return withData.map((p) =>
       computeMonthlyReport({
         year: p.year,
         month: p.month,
@@ -286,13 +317,15 @@ export function RelatorioMensalPage() {
         graceDays,
       }),
     )
-  }, [availablePeriods, sessoes, transacoes, pacientes, graceDays])
+  }, [periodsWithRecords, recordKeysSet, sessoes, transacoes, pacientes, graceDays])
 
-  const selectedIndex = availablePeriods.findIndex(
-    (p) => p.year === selectedPeriod.year && p.month === selectedPeriod.month,
+  const nextClosedCandidate = useMemo(() => getNextMonthPeriod(selectedPeriod), [selectedPeriod])
+  const hasNewerClosed = isClosedPeriod(nextClosedCandidate)
+  const hasOlderClosed = selectedPeriod.year > 2020 || selectedPeriod.month > 1
+  const latestWithDataPeriod = useMemo(
+    () => periodsWithRecords.find((p) => recordKeysSet.has(formatPeriodKey(p.year, p.month))) ?? null,
+    [periodsWithRecords, recordKeysSet],
   )
-  const hasNewerClosed = selectedIndex > 0
-  const hasOlderClosed = selectedIndex >= 0 && selectedIndex < availablePeriods.length - 1
 
   if (loading) {
     return (
@@ -340,57 +373,60 @@ export function RelatorioMensalPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
-              {availablePeriods.length > 0 && (
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={!hasOlderClosed}
-                    onClick={() => {
-                      if (hasOlderClosed) setSelectedPeriod(availablePeriods[selectedIndex + 1])
-                    }}
-                    aria-label="Mês fechado anterior"
-                    title="Mês anterior"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </Button>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!hasOlderClosed}
+                  onClick={() => {
+                    if (hasOlderClosed) setSelectedPeriod(getPreviousMonthPeriod(selectedPeriod))
+                  }}
+                  aria-label="Mês fechado anterior"
+                  title="Mês anterior"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
 
-                  <Select
-                    aria-label="Escolher mês fechado"
-                    value={formatPeriodKey(selectedPeriod.year, selectedPeriod.month)}
-                    onChange={(e) => {
-                      const [yStr, mStr] = e.target.value.split('-')
-                      const y = Number(yStr)
-                      const m = Number(mStr)
-                      if (Number.isFinite(y) && Number.isFinite(m)) {
-                        setSelectedPeriod({ year: y, month: m })
-                      }
-                    }}
-                    className="h-9 min-w-[175px] text-xs sm:text-sm font-medium"
-                  >
-                    {availablePeriods.map((p) => (
-                      <option key={formatPeriodKey(p.year, p.month)} value={formatPeriodKey(p.year, p.month)}>
+                <Select
+                  aria-label="Escolher mês fechado"
+                  value={formatPeriodKey(selectedPeriod.year, selectedPeriod.month)}
+                  onChange={(e) => {
+                    const [yStr, mStr] = e.target.value.split('-')
+                    const y = Number(yStr)
+                    const m = Number(mStr)
+                    if (Number.isFinite(y) && Number.isFinite(m) && isClosedPeriod({ year: y, month: m })) {
+                      setSelectedPeriod({ year: y, month: m })
+                    }
+                  }}
+                  className="h-9 min-w-[190px] text-xs sm:text-sm font-medium"
+                >
+                  {selectablePeriods.map((p) => {
+                    const key = formatPeriodKey(p.year, p.month)
+                    const hasData = recordKeysSet.has(key)
+                    return (
+                      <option key={key} value={key}>
                         {getMonthLabelPt(p.year, p.month)}
+                        {hasData ? '' : ' (sem registros)'}
                       </option>
-                    ))}
-                  </Select>
+                    )
+                  })}
+                </Select>
 
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={!hasNewerClosed}
-                    onClick={() => {
-                      if (hasNewerClosed) setSelectedPeriod(availablePeriods[selectedIndex - 1])
-                    }}
-                    aria-label="Mês fechado mais recente"
-                    title="Próximo mês fechado"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </Button>
-                </div>
-              )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!hasNewerClosed}
+                  onClick={() => {
+                    if (hasNewerClosed) setSelectedPeriod(nextClosedCandidate)
+                  }}
+                  aria-label="Mês fechado mais recente"
+                  title="Próximo mês fechado"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
 
               <Button
                 type="button"
@@ -439,24 +475,36 @@ export function RelatorioMensalPage() {
         </CardContent>
       </Card>
 
-      {/* Caso o psicólogo ainda não tenha nenhum mês fechado com registros */}
-      {availablePeriods.length === 0 ? (
+      {/* Mês sem registro mostra vazio com calma, sem erro e sem inventar número */}
+      {!report.hasAnyData ? (
         <Card className="border-slate-200/80">
-          <CardContent className="p-8 text-center space-y-3">
+          <CardContent className="p-7 sm:p-8 text-center space-y-3.5">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
               <CalendarDays className="h-6 w-6" />
             </div>
             <h2 className="font-display text-lg font-bold text-slate-900">
-              Seu primeiro relatório mensal aparecerá quando este mês fechar
+              Nenhum registro em {report.monthLabel}
             </h2>
             <p className="mx-auto max-w-md text-sm text-slate-600 leading-relaxed">
-              No começo do próximo mês, você verá aqui o resumo completo deste mês — com sessões
-              realizadas, pacientes novos, faltas, cancelamentos e valores sempre separados.
+              Não houve sessões, pacientes novos nem lançamentos financeiros registrados na sua
+              conta em {report.monthLabel}. Você pode navegar para outro mês pelo seletor ou pelas
+              setas acima.
             </p>
-            <div className="pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              {latestWithDataPeriod &&
+                (latestWithDataPeriod.year !== selectedPeriod.year ||
+                  latestWithDataPeriod.month !== selectedPeriod.month) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setSelectedPeriod(latestWithDataPeriod)}
+                  >
+                    Ir para {getMonthLabelPt(latestWithDataPeriod.year, latestWithDataPeriod.month)}
+                  </Button>
+                )}
               <Link to="/financeiro">
                 <Button size="sm" variant="outline">
-                  Ver Financeiro do mês atual
+                  Ver Financeiro
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </Link>
@@ -908,43 +956,49 @@ export function RelatorioMensalPage() {
             </div>
           )}
 
-          {/* 5. ACESSO RÁPIDO AOS MESES ANTERIORES */}
-          {availablePeriods.length > 1 && (
-            <Card className="border-slate-200/80 print:hidden">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base">Meses anteriores</CardTitle>
-                <CardDescription>
-                  Toque em qualquer mês fechado para abrir o resumo correspondente.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="flex flex-wrap gap-2">
-                  {availablePeriods.map((p) => {
-                    const isSelected =
-                      p.year === selectedPeriod.year && p.month === selectedPeriod.month
-                    const label = getMonthLabelPt(p.year, p.month)
-                    return (
-                      <button
-                        key={formatPeriodKey(p.year, p.month)}
-                        type="button"
-                        onClick={() => setSelectedPeriod(p)}
-                        className={cn(
-                          'inline-flex items-center rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer',
-                          isSelected
-                            ? 'border-blue-700 bg-blue-700 text-white shadow-2xs'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-800',
-                        )}
-                      >
-                        {label}
-                      </button>
-                    )
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-          )}
         </>
       )}
+
+      {/* 5. ACESSO RÁPIDO AOS MESES ANTERIORES (SEMPRE ACESSÍVEL, COM DESTAQUE PARA MESES COM REGISTROS) */}
+      <Card className="border-slate-200/80 print:hidden">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Meses anteriores</CardTitle>
+          <CardDescription>
+            Escolha qualquer mês fechado para abrir o resumo correspondente. Meses sem lançamento
+            aparecem vazios, sem inventar números.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap gap-2">
+            {selectablePeriods.map((p) => {
+              const key = formatPeriodKey(p.year, p.month)
+              const isSelected = p.year === selectedPeriod.year && p.month === selectedPeriod.month
+              const hasData = recordKeysSet.has(key)
+              const label = getMonthLabelPt(p.year, p.month)
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSelectedPeriod(p)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer',
+                    isSelected
+                      ? 'border-blue-700 bg-blue-700 text-white shadow-2xs'
+                      : hasData
+                        ? 'border-blue-200 bg-blue-50/50 text-blue-900 hover:border-blue-400 hover:bg-blue-50'
+                        : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700',
+                  )}
+                >
+                  <span>{label}</span>
+                  {hasData && !isSelected && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden="true" />
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Rodapé discreto de sigilo */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-4 text-[11px] text-slate-500">

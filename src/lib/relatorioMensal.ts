@@ -255,6 +255,48 @@ export function listAvailableClosedPeriods(params: {
 }
 
 /**
+ * Lista todos os meses fechados selecionáveis no seletor do Relatório do Mês:
+ * sempre inclui os últimos 12 meses fechados consecutivos (mesmo sem registro,
+ * para a psicóloga poder navegar livremente pelas setas e seletor) somados a
+ * qualquer mês fechado mais antigo em que exista registro real, além do período
+ * atualmente selecionado caso ela tenha navegado mais para trás pelas setas.
+ */
+export function listSelectableClosedPeriods(params: {
+  periodsWithRecords: MonthlyReportPeriod[]
+  selectedPeriod?: MonthlyReportPeriod | null
+  minRecentMonths?: number
+  now?: Date
+}): MonthlyReportPeriod[] {
+  const { periodsWithRecords, selectedPeriod, minRecentMonths = 12, now = new Date() } = params
+  const lastClosed = getLastClosedMonthPeriod(now)
+  const map = new Map<string, MonthlyReportPeriod>()
+
+  const addIfClosed = (p: MonthlyReportPeriod) => {
+    if (p.year < 2020 || p.month < 1 || p.month > 12) return
+    if (!isClosedPeriod(p, now)) return
+    map.set(formatPeriodKey(p.year, p.month), { year: p.year, month: p.month })
+  }
+
+  let cursor = lastClosed
+  for (let i = 0; i < minRecentMonths; i += 1) {
+    addIfClosed(cursor)
+    cursor = getPreviousMonthPeriod(cursor)
+  }
+
+  for (const p of periodsWithRecords) {
+    addIfClosed(p)
+  }
+
+  if (selectedPeriod) {
+    addIfClosed(selectedPeriod)
+  }
+
+  return [...map.values()].sort((a, b) =>
+    a.year !== b.year ? b.year - a.year : b.month - a.month,
+  )
+}
+
+/**
  * Calcula o relatório determinístico de um mês fechado usando exatamente a mesma fonte
  * e as mesmas regras de negócio da página Financeiro (sessionBilling.ts + linkedSessionIds).
  * Zero IA, zero nomes de pacientes, dinheiro sempre separado em Recebido, A receber e Vencido.
