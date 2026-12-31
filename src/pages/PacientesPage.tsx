@@ -89,8 +89,13 @@ export function PacientesPage() {
           }
         }
 
-        // Próxima sessão: apenas agendada/confirmada no futuro (a mais próxima)
-        if ((s.status === 'agendada' || s.status === 'confirmada') && ms >= nowMs) {
+        // Próxima sessão: qualquer sessão futura marcada (agendada, confirmada ou aguardando confirmação)
+        if (
+          (s.status === 'agendada' ||
+            s.status === 'confirmada' ||
+            s.status === 'aguardando_confirmacao') &&
+          ms >= nowMs
+        ) {
           const prev = nextUpcomingByPatient[s.paciente_id]
           if (!prev || ms < new Date(prev).getTime()) {
             nextUpcomingByPatient[s.paciente_id] = s.data_hora
@@ -174,12 +179,13 @@ export function PacientesPage() {
       <Card>
         <CardContent className="p-5 space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative flex-1 max-w-xl">
+            <div className="relative w-full sm:flex-1 sm:max-w-xl">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar por nome, queixa principal, objetivo ou telefone..."
+                placeholder="Buscar por nome, queixa ou telefone"
+                aria-label="Buscar paciente por nome, queixa ou telefone"
                 className="pl-10"
               />
             </div>
@@ -346,7 +352,7 @@ export function PacientesPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <h3
                           className={cn(
-                            'font-display text-base font-bold text-slate-900 group-hover:text-blue-800 transition-colors truncate',
+                            'font-display text-base font-bold text-slate-900 group-hover:text-blue-800 transition-colors break-words leading-snug',
                             privacyMode && 'text-slate-500 italic select-none',
                           )}
                         >

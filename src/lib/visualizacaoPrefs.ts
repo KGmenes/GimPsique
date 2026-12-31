@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
 import { neon } from '@/lib/neon'
 import type { PreferenciasVisualizacao } from '@/types/database'
@@ -11,7 +11,7 @@ function readCachedPrefs(psicologoId?: string | null): PreferenciasVisualizacao 
     const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${psicologoId}`)
     if (!raw) return {}
     const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? (parsed as PreferenciasVisualizacao) : {}
+    return sanitizePrefs(parsed)
   } catch {
     return {}
   }
@@ -48,7 +48,7 @@ function sanitizePrefs(raw: unknown): PreferenciasVisualizacao {
 
 /**
  * Persiste preferências de expandir/encolher por psicólogo no banco (psicologos.preferencias_visualizacao)
- * com cache local por conta, garantindo que a escolha continue após sair e entrar novamente.
+ * com cache local por conta, garantindo que a escolha continue após recarregar, sair e entrar novamente.
  */
 export function useVisualizacaoPrefs() {
   const { psicologo, refreshProfile } = useAuth()
@@ -60,37 +60,70 @@ export function useVisualizacaoPrefs() {
     return readCachedPrefs(psicologoId)
   })
 
+  const prefsRef = useRef<PreferenciasVisualizacao>(prefs)
+  const pendingUpdatesRef = useRef<PreferenciasVisualizacao>({})
+  const inFlightCountRef = useRef(0)
+
+  // Mantém a ref sempre alinhada ao estado atual
+  prefsRef.current = prefs
+
   // Sincroniza quando o perfil do servidor carrega ou quando troca de conta
   useEffect(() => {
     if (!psicologoId) {
+      pendingUpdatesRef.current = {}
+      prefsRef.current = {}
       setPrefs({})
       return
     }
     const fromServer = sanitizePrefs(psicologo?.preferencias_visualizacao)
-    setPrefs(fromServer)
-    writeCachedPrefs(psicologoId, fromServer)
+    const cached = readCachedPrefs(psicologoId)
+    const serverHasAny = Object.keys(fromServer).length > 0
+
+    // Se houver gravação em andamento, preserva os campos pendentes até o servidor confirmar
+    const base = serverHasAny ? fromServer : inFlightCountRef.current > 0 ? cached : fromServer
+    const next: PreferenciasVisualizacao = {
+      ...base,
+      ...pendingUpdatesRef.current,
+    }
+    prefsRef.current = next
+    setPrefs(next)
+    writeCachedPrefs(psicologoId, next)
   }, [psicologoId, psicologo?.preferencias_visualizacao])
 
   const setPref = useCallback(
     async <K extends keyof PreferenciasVisualizacao>(key: K, value: boolean) => {
       if (!psicologoId) return
-      let merged: PreferenciasVisualizacao = {}
-      setPrefs((prev) => {
-        merged = { ...prev, [key]: value }
-        writeCachedPrefs(psicologoId, merged)
-        return merged
-      })
 
+      // Calcula o objeto completo de forma síncrona (nunca dentro de updater do setState)
+      const merged: PreferenciasVisualizacao = {
+        ...prefsRef.current,
+        [key]: value,
+      }
+      prefsRef.current = merged
+      pendingUpdatesRef.current = {
+        ...pendingUpdatesRef.current,
+        [key]: value,
+      }
+      setPrefs(merged)
+      writeCachedPrefs(psicologoId, merged)
+
+      inFlightCountRef.current += 1
       try {
         const { error } = await neon
           .from('psicologos')
           .update({ preferencias_visualizacao: merged })
           .eq('id', psicologoId)
+
         if (!error) {
-          void refreshProfile()
+          await refreshProfile()
+          if (pendingUpdatesRef.current[key] === value) {
+            delete pendingUpdatesRef.current[key]
+          }
         }
       } catch {
-        // mantém estado local otimista se offline momentaneamente
+        // mantém cache local e estado otimista se houver oscilação momentânea de rede
+      } finally {
+        inFlightCountRef.current = Math.max(0, inFlightCountRef.current - 1)
       }
     },
     [psicologoId, refreshProfile],

@@ -375,8 +375,8 @@ export function RelatorioMensalPage() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
-              <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:shrink-0 print:hidden">
+              <div className="flex items-center gap-1.5 w-full sm:w-auto">
                 <Button
                   type="button"
                   size="sm"
@@ -387,6 +387,7 @@ export function RelatorioMensalPage() {
                   }}
                   aria-label="Mês fechado anterior"
                   title="Mês anterior"
+                  className="shrink-0"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
@@ -402,7 +403,7 @@ export function RelatorioMensalPage() {
                       setSelectedPeriod({ year: y, month: m })
                     }
                   }}
-                  className="h-9 min-w-[190px] text-xs sm:text-sm font-medium"
+                  className="h-9 flex-1 sm:flex-none sm:min-w-[260px] pr-8 text-xs sm:text-sm font-medium"
                 >
                   {selectablePeriods.map((p) => {
                     const key = formatPeriodKey(p.year, p.month)
@@ -410,7 +411,7 @@ export function RelatorioMensalPage() {
                     return (
                       <option key={key} value={key}>
                         {getMonthLabelPt(p.year, p.month)}
-                        {hasData ? '' : ' (sem registros)'}
+                        {hasData ? '' : ' (vazio)'}
                       </option>
                     )
                   })}
@@ -426,6 +427,7 @@ export function RelatorioMensalPage() {
                   }}
                   aria-label="Mês fechado mais recente"
                   title="Próximo mês fechado"
+                  className="shrink-0"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </Button>

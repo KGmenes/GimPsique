@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowRight,
@@ -37,6 +37,7 @@ import {
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { ListaEsperaAlertsPanel } from '@/components/agenda/ListaEsperaAlertsPanel'
+import { RemarcarSessaoModal } from '@/components/agenda/RemarcarSessaoModal'
 import { NovidadesVersaoCard } from '@/components/dashboard/NovidadesVersaoCard'
 import { CadastroProgressoCard } from '@/components/onboarding/CadastroProgressoCard'
 import { CobrancaGentilPanel } from '@/components/financeiro/CobrancaGentilPanel'
@@ -203,7 +204,6 @@ export function DashboardPage() {
   const { user, psicologo, loading: authLoading } = useAuth()
   const { privacyMode } = usePrivacy()
   const { palette, isDark } = useThemePreferences()
-  const navigate = useNavigate()
   const { prefs, setPref } = useVisualizacaoPrefs()
   const chartStroke = isDark ? palette.chartStrokeDark : palette.chartStroke
   const chartFill = isDark ? palette.chartStrokeDark : palette.chartFill
@@ -221,9 +221,12 @@ export function DashboardPage() {
   const [error, setError] = useState<string | null>(null)
   const [bookingActionId, setBookingActionId] = useState<string | null>(null)
   const [bookingFeedback, setBookingFeedback] = useState<string | null>(null)
+  const [bookingFeedbackPacienteId, setBookingFeedbackPacienteId] = useState<string | null>(null)
   const [copiedConfirmId, setCopiedConfirmId] = useState<string | null>(null)
   const [postActionBusyId, setPostActionBusyId] = useState<string | null>(null)
-  const [rescheduleModalSessao, setRescheduleModalSessao] = useState<Sessao | null>(null)
+  const [showAllPastAwaiting, setShowAllPastAwaiting] = useState(false)
+  const [rescheduleGuidedSessao, setRescheduleGuidedSessao] = useState<Sessao | null>(null)
+  const [paidEditModalSessao, setPaidEditModalSessao] = useState<Sessao | null>(null)
   const [chartMetric, setChartMetric] = useState<'sessoes' | 'receita'>('sessoes')
   const [unreadMonthlyReport, setUnreadMonthlyReport] = useState<{
     period: MonthlyReportPeriod
@@ -337,7 +340,7 @@ export function DashboardPage() {
 
     const activePatients = pacientes.filter((p) => p.status === 'ativo')
 
-    // Sessões da semana atual — detalhamento completo para a conta sempre fechar
+    // Sessões da semana atual: detalhamento completo para a conta sempre fechar
     const weekAllSessions = sessoes.filter((s) => {
       const dt = new Date(s.data_hora)
       return dt >= weekStart && dt <= weekEnd
@@ -359,9 +362,11 @@ export function DashboardPage() {
       weekAbsences +
       weekRescheduled
 
-    // Solicitações de agendamento online aguardando confirmação do psicólogo
+    // Somente agendamentos vindos da página pública entram em "Novos agendamentos online"
     const pendingOnlineBookings = sessoes
-      .filter((s) => s.status === 'aguardando_confirmacao')
+      .filter(
+        (s) => s.status === 'aguardando_confirmacao' && Boolean(s.origem_agendamento_online),
+      )
       .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
 
     // Sessões em que o paciente clicou em "Preciso remarcar" no link de confirmação
@@ -373,12 +378,14 @@ export function DashboardPage() {
       )
       .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
 
-    // Próxima sessão agendada ou confirmada (mesmo que seja na semana seguinte)
+    // Próxima sessão futura (incluindo aguardando confirmação)
     const nextUpcomingSession =
       sessoes
         .filter(
           (s) =>
-            (s.status === 'agendada' || s.status === 'confirmada') &&
+            (s.status === 'agendada' ||
+              s.status === 'confirmada' ||
+              s.status === 'aguardando_confirmacao') &&
             new Date(s.data_hora) >= now,
         )
         .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())[0] ??
@@ -437,7 +444,9 @@ export function DashboardPage() {
       const patientSessions = sessoes.filter((s) => s.paciente_id === patient.id)
       const hasUpcoming = patientSessions.some(
         (s) =>
-          (s.status === 'agendada' || s.status === 'confirmada') &&
+          (s.status === 'agendada' ||
+            s.status === 'confirmada' ||
+            s.status === 'aguardando_confirmacao') &&
           new Date(s.data_hora) >= now,
       )
       if (hasUpcoming) continue
@@ -554,6 +563,8 @@ export function DashboardPage() {
     if (postActionBusyId) return
     setPostActionBusyId(sessao.id)
     setError(null)
+    setBookingFeedback(null)
+    setBookingFeedbackPacienteId(null)
     try {
       const { error: updErr } = await neon
         .from('sessoes')
@@ -563,7 +574,9 @@ export function DashboardPage() {
       setSessoes((prev) =>
         prev.map((s) => (s.id === sessao.id ? { ...s, status: 'realizada' } : s)),
       )
-      navigate(`/pacientes/${sessao.paciente_id}`)
+      const pacName = pacientesById.get(sessao.paciente_id)?.nome ?? 'Paciente'
+      setBookingFeedback(`Sessão de ${maskPatientName(privacyMode, pacName)} marcada como realizada.`)
+      setBookingFeedbackPacienteId(sessao.paciente_id)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível registrar a sessão.')
     } finally {
@@ -575,11 +588,13 @@ export function DashboardPage() {
     if (postActionBusyId) return
     // Se a sessão já teve pagamento, abre o modal para decidir manter receita, estorno ou crédito
     if (getSessionReceivedAmount(sessao) > 0) {
-      setRescheduleModalSessao(sessao)
+      setPaidEditModalSessao(sessao)
       return
     }
     setPostActionBusyId(sessao.id)
     setError(null)
+    setBookingFeedback(null)
+    setBookingFeedbackPacienteId(null)
     try {
       const { error: updErr } = await neon
         .from('sessoes')
@@ -591,7 +606,8 @@ export function DashboardPage() {
           s.id === sessao.id ? { ...s, status: 'falta', cobrar_falta: false } : s,
         ),
       )
-      setBookingFeedback('Sessão registrada como falta.')
+      const pacName = pacientesById.get(sessao.paciente_id)?.nome ?? 'Paciente'
+      setBookingFeedback(`Sessão de ${maskPatientName(privacyMode, pacName)} registrada como falta.`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível registrar a falta.')
     } finally {
@@ -815,7 +831,29 @@ export function DashboardPage() {
 
       {bookingFeedback && (
         <Alert tone="success" title="Atualizado">
-          {bookingFeedback}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{bookingFeedback}</span>
+            <div className="flex items-center gap-2">
+              {bookingFeedbackPacienteId && (
+                <Link
+                  to={`/pacientes/${bookingFeedbackPacienteId}`}
+                  className="text-xs font-semibold text-emerald-800 underline hover:text-emerald-950"
+                >
+                  Abrir prontuário
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setBookingFeedback(null)
+                  setBookingFeedbackPacienteId(null)
+                }}
+                className="text-xs font-medium text-emerald-800/80 hover:text-emerald-950 cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
         </Alert>
       )}
 
@@ -840,7 +878,10 @@ export function DashboardPage() {
             </div>
           </CardHeader>
           <CardContent className="pt-3.5 space-y-2">
-            {metrics.pastAwaitingRegistration.map((sessao) => {
+            {(showAllPastAwaiting
+              ? metrics.pastAwaitingRegistration
+              : metrics.pastAwaitingRegistration.slice(0, 5)
+            ).map((sessao) => {
               const patient = pacientesById.get(sessao.paciente_id)
               const patientName = patient?.nome ?? 'Paciente'
               const isBusy = postActionBusyId === sessao.id
@@ -889,7 +930,7 @@ export function DashboardPage() {
                       size="sm"
                       variant="outline"
                       disabled={isBusy}
-                      onClick={() => setRescheduleModalSessao(sessao)}
+                      onClick={() => setRescheduleGuidedSessao(sessao)}
                       className="h-8 px-3 text-xs"
                     >
                       Remarcou
@@ -898,6 +939,34 @@ export function DashboardPage() {
                 </div>
               )
             })}
+            {metrics.pastAwaitingRegistration.length > 5 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-xs text-indigo-900/80">
+                  {showAllPastAwaiting
+                    ? `Mostrando todas as ${metrics.pastAwaitingRegistration.length} sessões`
+                    : `Mostrando 5 de ${metrics.pastAwaitingRegistration.length} sessões`}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowAllPastAwaiting((prev) => !prev)}
+                  className="h-8 border-indigo-200 bg-white text-xs text-indigo-900 hover:bg-indigo-50"
+                >
+                  {showAllPastAwaiting ? (
+                    <>
+                      <ChevronUp className="h-3.5 w-3.5" />
+                      Recolher lista
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5" />
+                      Ver todas as {metrics.pastAwaitingRegistration.length} sessões
+                    </>
+                  )}
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
@@ -974,7 +1043,7 @@ export function DashboardPage() {
                         </>
                       )}
                     </button>
-                    {whatsUrl && (
+                    {whatsUrl ? (
                       <a
                         href={whatsUrl}
                         target="_blank"
@@ -984,6 +1053,18 @@ export function DashboardPage() {
                         <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
                         Lembrar no WhatsApp
                       </a>
+                    ) : (
+                      !privacyMode && (
+                        <span className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
+                          Falta cadastrar WhatsApp para lembrar por lá.{' '}
+                          <Link
+                            to={`/pacientes/${sessao.paciente_id}?tab=dados`}
+                            className="font-semibold text-blue-700 hover:underline"
+                          >
+                            Cadastrar
+                          </Link>
+                        </span>
+                      )
                     )}
                   </div>
                 </div>
@@ -1176,7 +1257,7 @@ export function DashboardPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {whatsUrl && (
+                    {whatsUrl ? (
                       <a
                         href={whatsUrl}
                         target="_blank"
@@ -1186,12 +1267,27 @@ export function DashboardPage() {
                         <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
                         Combinar no WhatsApp
                       </a>
+                    ) : (
+                      !privacyMode && (
+                        <span className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600">
+                          Falta cadastrar WhatsApp para combinar por lá.{' '}
+                          <Link
+                            to={`/pacientes/${sessao.paciente_id}?tab=dados`}
+                            className="font-semibold text-blue-700 hover:underline"
+                          >
+                            Cadastrar
+                          </Link>
+                        </span>
+                      )
                     )}
-                    <Link to="/agenda">
-                      <Button size="sm" variant="outline">
-                        Remarcar na Agenda
-                      </Button>
-                    </Link>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setRescheduleGuidedSessao(sessao)}
+                    >
+                      Remarcar horário
+                    </Button>
                   </div>
                 </div>
               )
@@ -1540,7 +1636,7 @@ export function DashboardPage() {
                             Sala
                           </a>
                         )}
-                        {whatsUrl && (
+                        {whatsUrl ? (
                           <a
                             href={whatsUrl}
                             target="_blank"
@@ -1550,6 +1646,16 @@ export function DashboardPage() {
                             <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
                             WhatsApp
                           </a>
+                        ) : (
+                          allowConfirm &&
+                          !privacyMode && (
+                            <Link
+                              to={`/pacientes/${sessao.paciente_id}?tab=dados`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+                            >
+                              Sem WhatsApp · Cadastrar
+                            </Link>
+                          )
                         )}
                         <Link to={`/pacientes/${sessao.paciente_id}`}>
                           <Button size="sm" variant="outline">
@@ -1775,16 +1881,52 @@ export function DashboardPage() {
         )
       })()}
 
-      {/* Modal existente reutilizado ao clicar em Remarcou (ou falta em sessão já paga) */}
+      {/* Modal de remarcação guiada em 1 toque */}
+      <RemarcarSessaoModal
+        open={Boolean(rescheduleGuidedSessao)}
+        sessao={rescheduleGuidedSessao}
+        paciente={
+          rescheduleGuidedSessao
+            ? (pacientesById.get(rescheduleGuidedSessao.paciente_id) ?? null)
+            : null
+        }
+        sessoesExistentes={sessoes}
+        onClose={() => setRescheduleGuidedSessao(null)}
+        onRescheduled={({ originalSessaoId, newSessao, paymentTransferred }) => {
+          setSessoes((prev) => [
+            ...prev.map((s) =>
+              s.id === originalSessaoId
+                ? {
+                    ...s,
+                    status: 'remarcada' as const,
+                    cobrar_falta: false,
+                    confirmacao_paciente_status: null,
+                    ...(paymentTransferred
+                      ? { status_pagamento: 'isento' as const, valor_recebido: 0 }
+                      : {}),
+                  }
+                : s,
+            ),
+            newSessao,
+          ])
+          const pacName = pacientesById.get(newSessao.paciente_id)?.nome ?? 'Paciente'
+          setBookingFeedback(
+            `Sessão de ${maskPatientName(privacyMode, pacName)} remarcada para ${formatShortDatePtBr(newSessao.data_hora)} às ${formatTimePtBr(newSessao.data_hora)}.`,
+          )
+          setBookingFeedbackPacienteId(null)
+        }}
+      />
+
+      {/* Modal de sessão reutilizado caso precise escolher destino do valor de sessão já paga */}
       <SessaoModal
-        open={Boolean(rescheduleModalSessao)}
-        onClose={() => setRescheduleModalSessao(null)}
+        open={Boolean(paidEditModalSessao)}
+        onClose={() => setPaidEditModalSessao(null)}
         onSaved={() => {
-          setRescheduleModalSessao(null)
+          setPaidEditModalSessao(null)
           void loadDashboardData(true)
         }}
         pacientes={pacientes}
-        sessaoInicial={rescheduleModalSessao}
+        sessaoInicial={paidEditModalSessao}
         allowRecurrence={false}
         context="agenda"
       />

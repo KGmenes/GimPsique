@@ -435,8 +435,8 @@ export function AppShell() {
         {/* Brand header */}
         <div
           className={cn(
-            'flex h-20 items-center border-b border-slate-100',
-            isCollapsedDesktop ? 'justify-center px-2' : 'justify-between gap-2 px-4',
+            'flex min-h-20 py-3 items-center border-b border-slate-100',
+            isCollapsedDesktop ? 'justify-center px-2' : 'justify-between gap-2 px-3.5',
           )}
         >
           {!isCollapsedDesktop ? (
@@ -467,16 +467,16 @@ export function AppShell() {
                     </div>
                   )}
                   <div className="min-w-0">
-                    <p className="font-display text-sm font-bold text-slate-900 truncate leading-tight">
+                    <p className="font-display text-sm font-bold text-slate-900 break-words leading-tight">
                       {clinicBrandName}
                     </p>
-                    <p className="text-[11px] font-medium text-slate-500 truncate mt-0.5">
+                    <p className="text-[11px] font-medium text-slate-500 mt-0.5 leading-tight">
                       por <span className="font-semibold text-blue-700">GimPsique</span>
                     </p>
                   </div>
                 </>
               ) : (
-                <GimPsiqueLogo size="sm" showSubtitle />
+                <GimPsiqueLogo size="sm" showSubtitle className="shrink-0" />
               )}
             </Link>
           ) : (
@@ -596,7 +596,7 @@ export function AppShell() {
                     </span>
                     {!isCollapsedDesktop && (
                       <span className="flex flex-1 items-center justify-between gap-2 min-w-0">
-                        <span className="truncate">{label}</span>
+                        <span className="leading-snug whitespace-normal break-words">{label}</span>
                         {showReportDot && (
                           <span
                             aria-label="Novo relatório mensal pronto"
@@ -942,10 +942,10 @@ export function AppShell() {
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-slate-900 leading-tight">
+                  <p className="text-sm font-semibold text-slate-900 leading-tight break-words">
                     {displayName}
                   </p>
-                  <p className="truncate text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 mt-0.5 leading-snug break-words">
                     {isSuperAdmin
                       ? 'Administrador Principal'
                       : psicologo?.role === 'colaborador'
@@ -998,7 +998,7 @@ export function AppShell() {
       <aside
         className={cn(
           'fixed inset-y-0 left-0 z-30 hidden lg:block transition-[width] duration-200 ease-out',
-          sidebarCollapsed ? 'w-[76px]' : 'w-64',
+          sidebarCollapsed ? 'w-[76px]' : 'w-[280px]',
         )}
       >
         {renderSidebarContent(sidebarCollapsed)}
@@ -1012,7 +1012,7 @@ export function AppShell() {
             className="fixed inset-0 bg-slate-900/35 backdrop-blur-[1.5px] transition-opacity"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] shadow-2xl">
+          <aside className="fixed inset-y-0 left-0 z-50 w-[288px] max-w-[88vw] shadow-2xl">
             {renderSidebarContent(false)}
           </aside>
         </div>
@@ -1022,7 +1022,7 @@ export function AppShell() {
       <div
         className={cn(
           'flex min-h-screen flex-col transition-[padding] duration-200 ease-out',
-          sidebarCollapsed ? 'lg:pl-[76px]' : 'lg:pl-64',
+          sidebarCollapsed ? 'lg:pl-[76px]' : 'lg:pl-[280px]',
         )}
       >
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 sm:gap-4 border-b border-slate-200/80 bg-white/95 px-3.5 sm:px-7 lg:px-10 backdrop-blur-md">

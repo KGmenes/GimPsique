@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   Building2,
@@ -25,6 +25,7 @@ import {
 import { AgendaEquipePanel } from '@/components/agenda/AgendaEquipePanel'
 import { ListaEsperaAlertsPanel } from '@/components/agenda/ListaEsperaAlertsPanel'
 import { ListaEsperaManagerSection } from '@/components/agenda/ListaEsperaManagerSection'
+import { RemarcarSessaoModal } from '@/components/agenda/RemarcarSessaoModal'
 import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { SessaoModal } from '@/components/sessao/SessaoModal'
 import { Alert } from '@/components/ui/alert'
@@ -140,7 +141,6 @@ function isSameDate(a: Date, b: Date): boolean {
 export function AgendaPage() {
   const { psicologo } = useAuth()
   const { privacyMode } = usePrivacy()
-  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { prefs, setPref } = useVisualizacaoPrefs()
 
@@ -167,6 +167,12 @@ export function AgendaPage() {
   } | null>(null)
   const [savingPaidCancel, setSavingPaidCancel] = useState(false)
   const [quickRegisterBusyId, setQuickRegisterBusyId] = useState<string | null>(null)
+  const [agendaFeedback, setAgendaFeedback] = useState<{
+    message: string
+    pacienteId?: string
+  } | null>(null)
+  const [showAllPastAwaiting, setShowAllPastAwaiting] = useState(false)
+  const [rescheduleSessao, setRescheduleSessao] = useState<Sessao | null>(null)
 
   // Expansão individual de cartões (padrão fechado para tela limpa; escolha global salva no banco)
   const expandAllDefault = Boolean(prefs.agenda_expandir_todos)
@@ -445,6 +451,7 @@ export function AgendaPage() {
     if (quickRegisterBusyId) return
     setQuickRegisterBusyId(sessao.id)
     setError(null)
+    setAgendaFeedback(null)
     try {
       const { error: updateErr } = await neon
         .from('sessoes')
@@ -454,9 +461,45 @@ export function AgendaPage() {
       setSessoes((prev) =>
         prev.map((s) => (s.id === sessao.id ? { ...s, status: 'realizada' } : s)),
       )
-      navigate(`/pacientes/${sessao.paciente_id}`)
+      const pacName = pacientesById.get(sessao.paciente_id)?.nome ?? 'Paciente'
+      setAgendaFeedback({
+        message: `Sessão de ${maskPatientName(privacyMode, pacName)} marcada como realizada.`,
+        pacienteId: sessao.paciente_id,
+      })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao registrar sessão realizada.')
+    } finally {
+      setQuickRegisterBusyId(null)
+    }
+  }
+
+  async function handlePostSessionFaltou(sessao: Sessao) {
+    if (quickRegisterBusyId) return
+    setAgendaFeedback(null)
+    const paidAmount = getSessionReceivedAmount(sessao)
+    if (paidAmount > 0) {
+      setPendingPaidCancel({ sessao, newStatus: 'falta', paidAmount })
+      return
+    }
+    setQuickRegisterBusyId(sessao.id)
+    setError(null)
+    try {
+      const { error: updateErr } = await neon
+        .from('sessoes')
+        .update({ status: 'falta', cobrar_falta: false })
+        .eq('id', sessao.id)
+      if (updateErr) throw new Error(updateErr.message)
+      setSessoes((prev) =>
+        prev.map((s) =>
+          s.id === sessao.id ? { ...s, status: 'falta', cobrar_falta: false } : s,
+        ),
+      )
+      const pacName = pacientesById.get(sessao.paciente_id)?.nome ?? 'Paciente'
+      setAgendaFeedback({
+        message: `Sessão de ${maskPatientName(privacyMode, pacName)} marcada como falta.`,
+      })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao registrar falta.')
     } finally {
       setQuickRegisterBusyId(null)
     }
@@ -495,6 +538,31 @@ export function AgendaPage() {
               <RefreshCw className="h-3.5 w-3.5" />
               Recarregar
             </Button>
+          </div>
+        </Alert>
+      )}
+
+      {agendaFeedback && (
+        <Alert tone="success" title="Registro salvo">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{agendaFeedback.message}</span>
+            <div className="flex items-center gap-2">
+              {agendaFeedback.pacienteId && (
+                <Link
+                  to={`/pacientes/${agendaFeedback.pacienteId}`}
+                  className="text-xs font-semibold text-emerald-800 underline hover:text-emerald-950"
+                >
+                  Abrir prontuário
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => setAgendaFeedback(null)}
+                className="text-xs font-medium text-emerald-800/80 hover:text-emerald-950 cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
           </div>
         </Alert>
       )}
@@ -746,7 +814,7 @@ export function AgendaPage() {
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {whatsUrl && (
+                      {whatsUrl ? (
                         <a
                           href={whatsUrl}
                           target="_blank"
@@ -756,15 +824,24 @@ export function AgendaPage() {
                           <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
                           Combinar no WhatsApp
                         </a>
+                      ) : (
+                        !privacyMode && (
+                          <span className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
+                            Sem WhatsApp cadastrado para lembrar por lá.{' '}
+                            <Link
+                              to={`/pacientes/${sessao.paciente_id}?tab=dados`}
+                              className="font-semibold text-blue-700 hover:underline"
+                            >
+                              Cadastrar WhatsApp
+                            </Link>
+                          </span>
+                        )
                       )}
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => {
-                          setEditingSessao(sessao)
-                          setModalOpen(true)
-                        }}
+                        onClick={() => setRescheduleSessao(sessao)}
                       >
                         Remarcar horário
                       </Button>
@@ -843,7 +920,7 @@ export function AgendaPage() {
                           </>
                         )}
                       </button>
-                      {whatsUrl && (
+                      {whatsUrl ? (
                         <a
                           href={whatsUrl}
                           target="_blank"
@@ -853,6 +930,18 @@ export function AgendaPage() {
                           <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
                           Lembrar no WhatsApp
                         </a>
+                      ) : (
+                        !privacyMode && (
+                          <span className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
+                            Falta cadastrar WhatsApp para lembrar por lá.{' '}
+                            <Link
+                              to={`/pacientes/${sessao.paciente_id}?tab=dados`}
+                              className="font-semibold text-blue-700 hover:underline"
+                            >
+                              Cadastrar
+                            </Link>
+                          </span>
+                        )
                       )}
                     </div>
                   </div>
@@ -877,7 +966,10 @@ export function AgendaPage() {
               </span>
             </div>
             <div className="space-y-2">
-              {pastAwaitingRegistration.slice(0, 6).map((sessao) => {
+              {(showAllPastAwaiting
+                ? pastAwaitingRegistration
+                : pastAwaitingRegistration.slice(0, 5)
+              ).map((sessao) => {
                 const pac = pacientesById.get(sessao.paciente_id)
                 const pacName = pac?.nome ?? 'Paciente'
                 const busy = quickRegisterBusyId === sessao.id
@@ -914,7 +1006,7 @@ export function AgendaPage() {
                         size="sm"
                         variant="outline"
                         disabled={busy}
-                        onClick={() => void handleQuickStatusChange(sessao.id, 'falta')}
+                        onClick={() => void handlePostSessionFaltou(sessao)}
                         className="border-rose-200 text-rose-700 hover:bg-rose-50 h-8 px-2.5 text-xs"
                       >
                         Faltou
@@ -924,10 +1016,7 @@ export function AgendaPage() {
                         size="sm"
                         variant="outline"
                         disabled={busy}
-                        onClick={() => {
-                          setEditingSessao(sessao)
-                          setModalOpen(true)
-                        }}
+                        onClick={() => setRescheduleSessao(sessao)}
                         className="h-8 px-2.5 text-xs"
                       >
                         Remarcou
@@ -937,6 +1026,34 @@ export function AgendaPage() {
                 )
               })}
             </div>
+            {pastAwaitingRegistration.length > 5 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-xs text-indigo-900/80">
+                  {showAllPastAwaiting
+                    ? `Mostrando todas as ${pastAwaitingRegistration.length} sessões`
+                    : `Mostrando 5 de ${pastAwaitingRegistration.length} sessões`}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowAllPastAwaiting((prev) => !prev)}
+                  className="h-8 border-indigo-200 bg-white text-xs text-indigo-900 hover:bg-indigo-50"
+                >
+                  {showAllPastAwaiting ? (
+                    <>
+                      <ChevronUp className="h-3.5 w-3.5" />
+                      Recolher lista
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5" />
+                      Ver todas as {pastAwaitingRegistration.length} sessões
+                    </>
+                  )}
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
@@ -1201,9 +1318,7 @@ export function AgendaPage() {
                                   <button
                                     type="button"
                                     disabled={quickRegisterBusyId === sessao.id}
-                                    onClick={() =>
-                                      void handleQuickStatusChange(sessao.id, 'falta')
-                                    }
+                                    onClick={() => void handlePostSessionFaltou(sessao)}
                                     className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
                                   >
                                     Faltou
@@ -1211,10 +1326,7 @@ export function AgendaPage() {
                                   <button
                                     type="button"
                                     disabled={quickRegisterBusyId === sessao.id}
-                                    onClick={() => {
-                                      setEditingSessao(sessao)
-                                      setModalOpen(true)
-                                    }}
+                                    onClick={() => setRescheduleSessao(sessao)}
                                     className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                                   >
                                     Remarcou
@@ -1294,7 +1406,7 @@ export function AgendaPage() {
                                     )}
                                   </button>
                                 )}
-                                {whatsUrl && (
+                                {whatsUrl ? (
                                   <a
                                     href={whatsUrl}
                                     target="_blank"
@@ -1304,6 +1416,16 @@ export function AgendaPage() {
                                     <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
                                     WhatsApp
                                   </a>
+                                ) : (
+                                  allowConfirmLink &&
+                                  !privacyMode && (
+                                    <Link
+                                      to={`/pacientes/${sessao.paciente_id}?tab=dados`}
+                                      className="inline-flex items-center gap-1 rounded-md bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-blue-50 hover:text-blue-700"
+                                    >
+                                      Sem WhatsApp · Cadastrar
+                                    </Link>
+                                  )
                                 )}
                               </div>
                             </div>
@@ -1392,6 +1514,37 @@ export function AgendaPage() {
           </div>
         </div>
       )}
+
+      {/* Modal de Remarcação guiada em 1 toque */}
+      <RemarcarSessaoModal
+        open={Boolean(rescheduleSessao)}
+        sessao={rescheduleSessao}
+        paciente={rescheduleSessao ? (pacientesById.get(rescheduleSessao.paciente_id) ?? null) : null}
+        sessoesExistentes={sessoes}
+        onClose={() => setRescheduleSessao(null)}
+        onRescheduled={({ originalSessaoId, newSessao, paymentTransferred }) => {
+          setSessoes((prev) => [
+            ...prev.map((s) =>
+              s.id === originalSessaoId
+                ? {
+                    ...s,
+                    status: 'remarcada' as const,
+                    cobrar_falta: false,
+                    confirmacao_paciente_status: null,
+                    ...(paymentTransferred
+                      ? { status_pagamento: 'isento' as const, valor_recebido: 0 }
+                      : {}),
+                  }
+                : s,
+            ),
+            newSessao,
+          ])
+          const pacName = pacientesById.get(newSessao.paciente_id)?.nome ?? 'Paciente'
+          setAgendaFeedback({
+            message: `Sessão de ${maskPatientName(privacyMode, pacName)} remarcada para ${formatShortDatePtBr(newSessao.data_hora)} às ${formatTimePtBr(newSessao.data_hora)}.`,
+          })
+        }}
+      />
 
       {/* Modal Agendar / Editar Sessão */}
       <SessaoModal

@@ -68,6 +68,10 @@ import {
   shouldCountSessionAsPending,
 } from '@/lib/sessionBilling'
 import {
+  isPastSessionAwaitingRegistration,
+  isSessionConfirmationLinkAllowed,
+} from '@/lib/sessionLifecycle'
+import {
   buildWhatsAppUrl,
   cn,
   formatShortDatePtBr,
@@ -337,11 +341,9 @@ export function SessoesPacienteSection({
               const info = statusMeta[sessao.status]
               const privateOpen = Boolean(revealedPrivateIds[sessao.id])
               const effectivePayStatus = getEffectivePaymentStatus(sessao)
-              const isUpcomingConfirmable =
-                sessao.status === 'agendada' ||
-                sessao.status === 'confirmada' ||
-                sessao.status === 'aguardando_confirmacao'
-              const canWhatsRemind = !privacyMode && isUpcomingConfirmable
+              const awaitingPostRegister = isPastSessionAwaitingRegistration(sessao)
+              const allowConfirmLink = isSessionConfirmationLinkAllowed(sessao)
+              const canWhatsRemind = !privacyMode && allowConfirmLink
               const reminderBadge = getSessionReminderBadgeInfo({
                 sessao,
                 paciente,
@@ -374,7 +376,11 @@ export function SessoesPacienteSection({
                             {formatShortDatePtBr(sessao.data_hora)} às{' '}
                             {formatTimePtBr(sessao.data_hora)}
                           </span>
-                          <Badge tone={info.tone}>{info.label}</Badge>
+                          {awaitingPostRegister ? (
+                            <Badge tone="amber">Aguardando registro</Badge>
+                          ) : (
+                            <Badge tone={info.tone}>{info.label}</Badge>
+                          )}
                           {sessao.confirmacao_paciente_status === 'confirmada' && (
                             <Badge tone="emerald">
                               <CheckCircle2 className="h-3 w-3" />
@@ -501,7 +507,7 @@ export function SessoesPacienteSection({
                           </>
                         )}
 
-                        {isUpcomingConfirmable && (
+                        {allowConfirmLink && (
                           <Button
                             type="button"
                             size="sm"
@@ -536,7 +542,7 @@ export function SessoesPacienteSection({
                           </Button>
                         )}
 
-                        {sessaoWhatsUrl && (
+                        {sessaoWhatsUrl ? (
                           <a
                             href={sessaoWhatsUrl}
                             target="_blank"
@@ -546,6 +552,18 @@ export function SessoesPacienteSection({
                             <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
                             Lembrar no WhatsApp
                           </a>
+                        ) : (
+                          canWhatsRemind && (
+                            <span className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
+                              Falta cadastrar WhatsApp para lembrar por lá.{' '}
+                              <a
+                                href={`/pacientes/${paciente.id}?tab=dados`}
+                                className="font-semibold text-blue-700 hover:underline"
+                              >
+                                Cadastrar WhatsApp
+                              </a>
+                            </span>
+                          )
                         )}
 
                         {shouldCountSessionAsPending(sessao) && (
