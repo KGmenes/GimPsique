@@ -218,7 +218,7 @@ export function LandingPage() {
             <SynapseNetworkCanvas />
           </div>
 
-          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pt-24 pb-20 sm:pt-20 sm:pb-12 lg:pt-24 lg:pb-14">
+          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 pt-28 pb-24 sm:pt-20 sm:pb-12 lg:pt-24 lg:pb-14">
             <div className="mx-auto max-w-4xl text-center space-y-6 sm:space-y-7">
               <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-1.5 text-xs font-semibold text-blue-100">
                 <CalendarClock className="h-3.5 w-3.5 text-[#7DB2FF]" />

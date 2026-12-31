@@ -155,10 +155,10 @@ function isLowPowerDevice(): boolean {
     connection?: { saveData?: boolean }
   }
   if (nav.connection?.saveData) return true
-  if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency > 0 && nav.hardwareConcurrency <= 2) {
+  if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency > 0 && nav.hardwareConcurrency <= 1) {
     return true
   }
-  if (typeof nav.deviceMemory === 'number' && nav.deviceMemory > 0 && nav.deviceMemory <= 2) {
+  if (typeof nav.deviceMemory === 'number' && nav.deviceMemory > 0 && nav.deviceMemory <= 1) {
     return true
   }
   return false
@@ -278,84 +278,84 @@ function buildNeurons(width: number, height: number): ClassroomNeuron[] {
   // Composições sob medida para deixar o centro 100% livre para título, subtítulo e botões
   const blueprints: NeuronBlueprint[] = isMobile
     ? [
-        // Faixa superior aberta (acima do título): par sináptico horizontal claro
+        // Faixa superior aberta (bem acima do selo e título): par sináptico horizontal limpo
         {
           id: 0,
           somaX: 0.14,
-          somaY: 0.068,
+          somaY: 0.052,
           scale: 0.68 * sizeUnit,
-          depthAlpha: 0.95,
+          depthAlpha: 0.96,
           ctrl1X: 0.27,
-          ctrl1Y: 0.032,
+          ctrl1Y: 0.022,
           ctrl2X: 0.42,
-          ctrl2Y: 0.075,
+          ctrl2Y: 0.062,
           axonEndX: 0.56,
-          axonEndY: 0.058,
+          axonEndY: 0.048,
           targetNeuronId: 1,
         },
         {
           id: 1,
           somaX: 0.82,
-          somaY: 0.072,
+          somaY: 0.056,
           scale: 0.64 * sizeUnit,
           depthAlpha: 0.92,
-          ctrl1X: 0.9,
-          ctrl1Y: 0.13,
-          ctrl2X: 0.95,
-          ctrl2Y: 0.2,
-          axonEndX: 0.94,
-          axonEndY: 0.28,
+          ctrl1X: 0.91,
+          ctrl1Y: 0.11,
+          ctrl2X: 0.96,
+          ctrl2Y: 0.18,
+          axonEndX: 0.955,
+          axonEndY: 0.25,
           targetNeuronId: 4,
           incomingFromX: 0.56,
-          incomingFromY: 0.058,
+          incomingFromY: 0.048,
         },
-        // Faixa inferior aberta (embaixo dos botões/âncoras): segundo par sináptico
+        // Faixa inferior aberta (abaixo dos botões de atalho, sem sobrepor texto): segundo par sináptico
         {
           id: 2,
-          somaX: 0.14,
-          somaY: 0.915,
+          somaX: 0.15,
+          somaY: 0.946,
           scale: 0.66 * sizeUnit,
-          depthAlpha: 0.92,
-          ctrl1X: 0.28,
-          ctrl1Y: 0.955,
+          depthAlpha: 0.94,
+          ctrl1X: 0.29,
+          ctrl1Y: 0.972,
           ctrl2X: 0.45,
-          ctrl2Y: 0.895,
-          axonEndX: 0.59,
-          axonEndY: 0.925,
+          ctrl2Y: 0.928,
+          axonEndX: 0.58,
+          axonEndY: 0.946,
           targetNeuronId: 3,
         },
         {
           id: 3,
-          somaX: 0.84,
-          somaY: 0.918,
-          scale: 0.6 * sizeUnit,
-          depthAlpha: 0.86,
+          somaX: 0.83,
+          somaY: 0.946,
+          scale: 0.62 * sizeUnit,
+          depthAlpha: 0.88,
           ctrl1X: 0.91,
-          ctrl1Y: 0.86,
-          ctrl2X: 0.95,
-          ctrl2Y: 0.8,
-          axonEndX: 0.95,
-          axonEndY: 0.72,
+          ctrl1Y: 0.9,
+          ctrl2X: 0.955,
+          ctrl2Y: 0.84,
+          axonEndX: 0.955,
+          axonEndY: 0.77,
           targetNeuronId: null,
-          incomingFromX: 0.59,
-          incomingFromY: 0.925,
+          incomingFromX: 0.58,
+          incomingFromY: 0.946,
         },
-        // Neurônio menor e mais apagado ao fundo na lateral direita
+        // Neurônio menor e mais apagado ao fundo na borda direita
         {
           id: 4,
-          somaX: 0.94,
-          somaY: 0.42,
+          somaX: 0.955,
+          somaY: 0.39,
           scale: 0.44 * sizeUnit,
-          depthAlpha: 0.36,
-          ctrl1X: 0.95,
-          ctrl1Y: 0.52,
-          ctrl2X: 0.92,
-          ctrl2Y: 0.62,
-          axonEndX: 0.9,
-          axonEndY: 0.7,
+          depthAlpha: 0.34,
+          ctrl1X: 0.965,
+          ctrl1Y: 0.49,
+          ctrl2X: 0.94,
+          ctrl2Y: 0.58,
+          axonEndX: 0.93,
+          axonEndY: 0.66,
           targetNeuronId: null,
-          incomingFromX: 0.94,
-          incomingFromY: 0.28,
+          incomingFromX: 0.955,
+          incomingFromY: 0.25,
         },
       ]
     : [
@@ -561,8 +561,8 @@ function buildNeurons(width: number, height: number): ClassroomNeuron[] {
           y: target.soma.y + Math.sin(receptorRootAngle) * (target.somaRadius * 0.85),
         }
         const receptorCtrl: Point = {
-          x: (receptorStart.x + receptorTip.x) * 0.5 + Math.cos(receptorRootAngle + (k - 1) * 0.9) * 5 * target.scale,
-          y: (receptorStart.y + receptorTip.y) * 0.5 + Math.sin(receptorRootAngle + (k - 1) * 0.9) * 5 * target.scale,
+          x: (receptorStart.x + receptorTip.x) * 0.5 + Math.cos(receptorRootAngle + (k - 1) * 1.15) * 9 * target.scale,
+          y: (receptorStart.y + receptorTip.y) * 0.5 + Math.sin(receptorRootAngle + (k - 1) * 1.15) * 9 * target.scale,
         }
         target.dendrites.push({
           start: receptorStart,
@@ -813,19 +813,31 @@ export function SynapseNetworkCanvas({ className = '' }: { className?: string })
       const n = neurons.find((item) => item.id === neuronId)
       if (!n) return
 
-      // Evita empilhar sinais demais no mesmo axônio
-      const alreadyActive = impulses.some((imp) => imp.neuronId === neuronId && imp.progress < 0.35)
       n.somaTarget = Math.max(n.somaTarget, Math.min(1, strength))
-      n.dendriteGlow = Math.max(n.dendriteGlow, strength * 0.78)
-      if (alreadyActive) return
+      if (isUserTriggered) {
+        // Resposta imediata perceptível no toque ou passagem do mouse
+        n.somaGlow = Math.max(n.somaGlow, Math.min(0.68, strength * 0.68))
+      }
+      n.dendriteGlow = Math.max(n.dendriteGlow, strength * 0.85)
 
-      const maxImpulses = isMobile ? 5 : 8
+      // Se já houver um sinal espontâneo rodando nesse neurônio e o usuário tocou, promove imediatamente
+      const existing = impulses.find((imp) => imp.neuronId === neuronId && imp.progress < 0.45)
+      if (existing) {
+        if (isUserTriggered && !existing.isUserTriggered) {
+          existing.isUserTriggered = true
+          existing.strength = Math.max(existing.strength, strength)
+          existing.durationMs = 780
+        }
+        return
+      }
+
+      const maxImpulses = isMobile ? 6 : 8
       if (impulses.length >= maxImpulses) return
 
       impulses.push({
         neuronId,
         progress: 0,
-        durationMs: isUserTriggered ? 860 : 1220,
+        durationMs: isUserTriggered ? 780 : 1240,
         strength,
         isUserTriggered,
         synapseReleased: false,
@@ -866,7 +878,7 @@ export function SynapseNetworkCanvas({ className = '' }: { className?: string })
             delayMs: k * (isUserTriggered ? 85 : 130) + tIdx * 30,
             durationMs: isUserTriggered ? 520 : 720,
             strength,
-            radius: isUserTriggered ? 1.55 + (k === 0 ? 0.35 : 0) : 1.25,
+            radius: isUserTriggered ? Math.max(1.85, 1.7 * fromNeuron.scale) + (k === 0 ? 0.35 : 0) : 1.2,
             isUserTriggered,
             delivered: false,
             isPrimaryRelay: !primaryAssigned,
@@ -1069,16 +1081,18 @@ export function SynapseNetworkCanvas({ className = '' }: { className?: string })
           ctx.lineWidth = Math.max(2.0, (2.7 + (imp.isUserTriggered ? 0.9 : 0.2)) * n.scale)
           ctx.stroke()
 
-          // Pulso quente macio na ponta do sinal
+          // Pulso quente macio na ponta do sinal (nítido também em telas de celular)
           const head = cubicPoint(n.axon.p0, n.axon.p1, n.axon.p2, n.axon.p3, tHead)
+          const haloR = Math.max(imp.isUserTriggered ? 6.2 : 4.2, (5.8 + (imp.isUserTriggered ? 2.4 : 0.6)) * n.scale)
+          const coreR = Math.max(imp.isUserTriggered ? 2.6 : 1.8, (2.4 + (imp.isUserTriggered ? 0.8 : 0.2)) * n.scale)
           ctx.beginPath()
-          ctx.arc(head.x, head.y, (5.8 + (imp.isUserTriggered ? 2.2 : 0.6)) * n.scale, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(255, 228, 174, ${(power * 0.22).toFixed(3)})`
+          ctx.arc(head.x, head.y, haloR, 0, Math.PI * 2)
+          ctx.fillStyle = `rgba(255, 228, 174, ${(power * (imp.isUserTriggered ? 0.3 : 0.2)).toFixed(3)})`
           ctx.fill()
 
           ctx.beginPath()
-          ctx.arc(head.x, head.y, (2.4 + (imp.isUserTriggered ? 0.7 : 0.2)) * n.scale, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(255, 245, 222, ${(Math.min(0.95, power * 0.92)).toFixed(3)})`
+          ctx.arc(head.x, head.y, coreR, 0, Math.PI * 2)
+          ctx.fillStyle = `rgba(255, 245, 222, ${(Math.min(0.98, power * 0.96)).toFixed(3)})`
           ctx.fill()
         }
 
@@ -1214,6 +1228,7 @@ export function SynapseNetworkCanvas({ className = '' }: { className?: string })
     }
 
     function onPointerDown(e: PointerEvent) {
+      if (e.pointerType === 'touch') return
       const pt = toCanvasPoint(e.clientX, e.clientY)
       if (!pt) return
       triggerUserStimulus(pt.x, pt.y, true)
