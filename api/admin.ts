@@ -392,6 +392,7 @@ export async function executarAdminAction(params: {
            p.email_confirmado_em,
            p.email_confirmacao_envio_status,
            p.created_at,
+          p.codigo_id,
            COALESCE(u_cur.geracoes_usadas, 0)::int AS ia_uso_mes_atual,
            COALESCE(tm_cur.mensagens_usadas, 0)::int AS thami_uso_mes_atual,
            COALESCE(td_cur.mensagens_usadas, 0)::int AS thami_uso_hoje,

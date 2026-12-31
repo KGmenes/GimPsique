@@ -25,6 +25,7 @@ import {
   Shield,
   Sparkles,
   Sprout,
+  UserCheck,
   UserPlus,
   Users,
   Wallet,
@@ -32,6 +33,7 @@ import {
 } from 'lucide-react'
 import { GimPsiqueLogo } from '@/components/brand/GimPsiqueLogo'
 import { isSecretaryProfile } from '@/components/auth/RouteGuards'
+import { ColaboradorAlertBar } from '@/components/colaboradores/ColaboradorAlertBar'
 import { DocumentacaoUpdateBanner } from '@/components/configuracoes/DocumentacaoUpdateBanner'
 import { PrimeiroAcessoTutorial } from '@/components/onboarding/PrimeiroAcessoTutorial'
 import { FeedbackModal } from '@/components/suporte/FeedbackModal'
@@ -72,6 +74,7 @@ const navItems = [
   { label: 'Pacientes', to: '/pacientes', icon: Users, end: false },
   { label: 'Financeiro', to: '/financeiro', icon: Wallet, end: false },
   { label: 'Relatório do Mês', to: '/relatorio-mensal', icon: BarChart3, end: false },
+  { label: 'Colaboradores', to: '/colaboradores', icon: UserCheck, end: false },
   { label: 'Clínica / Equipe', to: '/clinica', icon: Building2, end: false },
   { label: 'Configurações', to: '/configuracoes', icon: Settings, end: false },
 ]
@@ -123,6 +126,18 @@ function getPageMeta(pathname: string): { title: string; subtitle: string } {
     return {
       title: 'Relatório do Mês',
       subtitle: 'Resumo calmo do mês fechado com números reais e valores sempre separados',
+    }
+  }
+  if (pathname.startsWith('/colaboradores/workspace')) {
+    return {
+      title: 'Modo Colaborador',
+      subtitle: 'Acesso restrito às funções liberadas, sem acesso ao prontuário',
+    }
+  }
+  if (pathname.startsWith('/colaboradores')) {
+    return {
+      title: 'Colaboradores',
+      subtitle: 'Convites por ID ou e-mail, controle de entrada e histórico completo',
     }
   }
   if (pathname.startsWith('/clinica')) {
@@ -954,6 +969,11 @@ export function AppShell() {
                           ? `CRP ${psicologo.crp}`
                           : psicologo?.abordagem || user?.email}
                   </p>
+                  {psicologo?.codigo_id && (
+                    <p className="mt-1 inline-block rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-800">
+                      ID: {psicologo.codigo_id}
+                    </p>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -1093,6 +1113,9 @@ export function AppShell() {
             )}
           </div>
         </header>
+
+        {/* Barra global de solicitações de entrada e avisos de colaboradores */}
+        {!isSecretaria && <ColaboradorAlertBar />}
 
         {/* Aviso discreto de período de teste ou janela de tolerância de 3 dias */}
         {!isSecretaria &&

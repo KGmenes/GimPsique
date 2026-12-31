@@ -91,6 +91,7 @@ export interface PreferenciasVisualizacao {
 export interface Psicologo {
   id: string
   auth_user_id: string
+  codigo_id?: string | null
   nome: string
   email: string
   crp: string | null
@@ -187,6 +188,7 @@ export interface Psicologo {
 export interface Paciente {
   id: string
   psicologo_id: string
+  codigo_id?: string | null
   nome: string
   status: PacienteStatus
   data_nascimento: string | null

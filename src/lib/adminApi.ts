@@ -31,6 +31,7 @@ export type FormaPagamentoAssinatura =
 export interface AdminPsicologoRow {
   id: string
   auth_user_id: string
+  codigo_id?: string | null
   nome: string
   email: string
   crp: string | null

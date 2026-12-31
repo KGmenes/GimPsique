@@ -22,6 +22,8 @@ import { AgendamentoPublicoPage } from '@/pages/AgendamentoPublicoPage'
 import { AgendaPage } from '@/pages/AgendaPage'
 import { CadastroPage } from '@/pages/CadastroPage'
 import { CantinhoLudicoPage } from '@/pages/CantinhoLudicoPage'
+import { ColaboradoresPage } from '@/pages/ColaboradoresPage'
+import { ColaboradorWorkspacePage } from '@/pages/ColaboradorWorkspacePage'
 import { ConfiguracoesPage } from '@/pages/ConfiguracoesPage'
 import { ConfirmarEmailPage } from '@/pages/ConfirmarEmailPage'
 import { ConfirmarPresencaPage } from '@/pages/ConfirmarPresencaPage'
@@ -189,6 +191,11 @@ export function App() {
               <Route element={<AppShell />}>
                 <Route path="/agenda" element={<RoleAwareAgendaPage />} />
                 <Route path="/financeiro" element={<RoleAwareFinanceiroPage />} />
+                <Route path="/colaboradores" element={<ColaboradoresPage />} />
+                <Route
+                  path="/colaboradores/workspace/:vinculoId"
+                  element={<ColaboradorWorkspacePage />}
+                />
                 <Route path="/configuracoes" element={<ConfiguracoesPage />} />
 
                 {/* Rotas clínicas e de gestão exclusivas para psicólogos (secretária nunca acessa prontuários!) */}

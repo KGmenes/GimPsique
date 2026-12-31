@@ -12,6 +12,7 @@ import {
   Edit3,
   FileCheck2,
   Globe,
+  Headphones,
   History,
   KeyRound,
   Loader2,
@@ -41,6 +42,7 @@ import { ClinicaAdminCard } from '@/components/admin/ClinicaAdminCard'
 import { FinanceiroSaasSection } from '@/components/admin/FinanceiroSaasSection'
 import { MundoPsicologiaAdminSection } from '@/components/admin/MundoPsicologiaAdminSection'
 import { RedundanciaAdminSection } from '@/components/admin/RedundanciaAdminSection'
+import { SuporteAdminSection } from '@/components/admin/SuporteAdminSection'
 import { AdminTwoFactorSetupBanner } from '@/components/security/AdminTwoFactorSetupBanner'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -102,6 +104,7 @@ import {
 
 type AdminTab =
   | 'psicologos'
+  | 'suporte'
   | 'financeiro_saas'
   | 'uso_ia'
   | 'feedbacks'
@@ -462,6 +465,7 @@ export function AdminPage() {
       return (
         item.nome.toLowerCase().includes(q) ||
         item.email.toLowerCase().includes(q) ||
+        (item.codigo_id ?? '').toLowerCase().includes(q) ||
         (item.crp ?? '').toLowerCase().includes(q) ||
         (item.clinica_nome ?? '').toLowerCase().includes(q)
       )
@@ -1226,6 +1230,20 @@ export function AdminPage() {
           <>
             <button
               type="button"
+              onClick={() => setActiveTab('suporte')}
+              className={cn(
+                'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
+                activeTab === 'suporte'
+                  ? 'bg-blue-700 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-800',
+              )}
+            >
+              <Headphones className="h-4 w-4" />
+              Suporte
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('financeiro_saas')}
               className={cn(
                 'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
@@ -1416,6 +1434,9 @@ export function AdminPage() {
         />
       )}
 
+      {/* ABA SUPORTE (somente psicólogos que adicionaram ADM001 como colaborador) */}
+      {activeTab === 'suporte' && isSuperAdmin && <SuporteAdminSection />}
+
       {/* ABA 1: PSICÓLOGOS */}
       {activeTab === 'psicologos' && (
         <Card>
@@ -1591,6 +1612,11 @@ export function AdminPage() {
                             <span className="font-display text-sm sm:text-base font-bold text-slate-900 break-words">
                               {item.nome}
                             </span>
+                            {item.codigo_id && (
+                              <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[11px] font-bold text-blue-800">
+                                {item.codigo_id}
+                              </span>
+                            )}
                             <Badge tone={seloAcesso.tone}>{seloAcesso.label}</Badge>
                             {isSuperAdmin && access.expiringSoon && (
                               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700">

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Pool, type PoolClient } from 'pg'
+import { handleColaboradoresActions } from '../scripts/colaboradores-core.mjs'
 
 const MAX_BODY_BYTES = 64 * 1024
 const DEFAULT_PLAN_PRICE = 49.0
@@ -2397,6 +2398,22 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
   }
 
   const acao = typeof reqData.acao === 'string' ? reqData.acao.trim() : ''
+
+  if (acao.startsWith('colab_') || acao.startsWith('suporte_')) {
+    const result = await handleColaboradoresActions({
+      acao,
+      reqData,
+      authHeader: req.headers.authorization,
+      originHeader: req.headers.origin,
+      databaseUrl: process.env.DATABASE_URL,
+      neonDataApiUrl: process.env.VITE_NEON_DATA_API_URL,
+      resendApiKey: process.env.RESEND_API_KEY,
+      emailFrom: process.env.EMAIL_FROM,
+      appUrl: process.env.APP_URL,
+    })
+    sendJson(res, result.status, result.payload)
+    return
+  }
 
   if (acao.startsWith('clinica_')) {
     const result = await handleClinicActions({

@@ -431,6 +431,11 @@ export function PacienteDetalhesPage() {
                   >
                     {maskPatientName(privacyMode, paciente.nome)}
                   </h2>
+                  {!privacyMode && paciente.codigo_id && (
+                    <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-xs font-semibold text-blue-800">
+                      {paciente.codigo_id}
+                    </span>
+                  )}
                   <Badge tone={statusInfo.tone}>{statusInfo.label}</Badge>
                   {paciente.origem_agendamento_online && (
                     <Badge tone="blue">Agendamento online</Badge>

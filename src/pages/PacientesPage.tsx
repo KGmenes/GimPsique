@@ -141,6 +141,7 @@ export function PacientesPage() {
       const searchable = normalizeSearchText(
         [
           p.nome,
+          p.codigo_id ?? '',
           p.queixa_principal ?? '',
           p.objetivo_texto ?? '',
           ...(p.objetivos_terapeuticos ?? []),
@@ -358,6 +359,11 @@ export function PacientesPage() {
                         >
                           {maskPatientName(privacyMode, paciente.nome)}
                         </h3>
+                        {!privacyMode && paciente.codigo_id && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
+                            {paciente.codigo_id}
+                          </span>
+                        )}
                         {!privacyMode && age !== null && (
                           <span className="text-xs font-medium text-slate-400 whitespace-nowrap">
                             {`${age} ${age === 1 ? 'ano' : 'anos'}`}
