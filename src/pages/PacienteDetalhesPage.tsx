@@ -157,6 +157,17 @@ export function PacienteDetalhesPage() {
 
   const loadAll = useCallback(async () => {
     if (!id) return
+    const isValidUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id.trim())
+    if (!isValidUuid) {
+      setPaciente(null)
+      setSessoes([])
+      setDocumentos([])
+      setMateriais([])
+      setLoading(false)
+      setError(null)
+      return
+    }
     setLoading(true)
     setError(null)
 
@@ -185,20 +196,17 @@ export function PacienteDetalhesPage() {
           .order('created_at', { ascending: true }),
       ])
 
-      if (pacRes.error) throw new Error(pacRes.error.message)
-      if (sesRes.error) throw new Error(sesRes.error.message)
-      if (docRes.error) throw new Error(docRes.error.message)
-      if (matRes.error) throw new Error(matRes.error.message)
+      if (pacRes.error || sesRes.error || docRes.error || matRes.error) {
+        throw new Error('Não foi possível carregar os dados deste paciente agora.')
+      }
 
       setPaciente((pacRes.data as Paciente | null) ?? null)
       setSessoes((sesRes.data as Sessao[] | null) ?? [])
       setDocumentos((docRes.data as DocumentoClinico[] | null) ?? [])
       setMateriais((matRes.data as MaterialPaciente[] | null) ?? [])
       setConsultorioEnderecos((endRes.data as ConsultorioEndereco[] | null) ?? [])
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Não foi possível carregar o perfil do paciente.',
-      )
+    } catch {
+      setError('Não foi possível carregar o perfil do paciente no momento.')
     } finally {
       setLoading(false)
     }

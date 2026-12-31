@@ -2,6 +2,7 @@ import {
   getAccentPalette,
   getClinicDisplayName,
   normalizeLogoFormato,
+  sanitizeSafeImageUrl,
 } from '@/lib/personalizacao'
 import type {
   CorPrincipal,
@@ -611,7 +612,7 @@ export function printMaterialPacientePdf(params: {
   const clinicName = getClinicDisplayName(psicologo)
   const profName = (psicologo?.nome ?? '').trim()
   const crp = (psicologo?.crp ?? '').trim()
-  const logoUrl = (psicologo?.logo_url ?? '').trim()
+  const logoUrl = sanitizeSafeImageUrl(psicologo?.logo_url) ?? ''
   const logoRadius = normalizeLogoFormato(psicologo?.logo_formato) === 'redondo' ? '9999px' : '12px'
   const topicIcon = getTopicIconKey(tema || mapa?.titulo || folha?.titulo)
 

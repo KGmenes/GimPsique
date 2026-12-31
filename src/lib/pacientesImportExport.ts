@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx'
+import { validarArquivoUploadServidor } from '@/lib/accountSecurity'
 import {
   formatCpf,
   formatCurrency,
@@ -384,6 +385,9 @@ export async function parseSpreadsheetFile(file: File): Promise<ParsedSpreadshee
   if (file.size > MAX_IMPORT_FILE_BYTES) {
     throw new Error('O arquivo ultrapassa o limite de 5 MB. Divida em arquivos menores.')
   }
+
+  // Valida tipo real (magic bytes) e tamanho também no servidor, sem jamais executar o arquivo
+  await validarArquivoUploadServidor(file, 'importacao_pacientes')
 
   const buffer = await file.arrayBuffer()
   const bytes = new Uint8Array(buffer)

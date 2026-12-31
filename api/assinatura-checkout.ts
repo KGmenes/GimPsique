@@ -2,6 +2,10 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Pool, type PoolClient } from 'pg'
 import { handleColaboradoresActions } from '../scripts/colaboradores-core.mjs'
+import {
+  applyStrictApiOriginGuard,
+  sanitizePublicErrorMessage,
+} from '../scripts/security-guard.mjs'
 
 const MAX_BODY_BYTES = 64 * 1024
 const DEFAULT_PLAN_PRICE = 49.0
@@ -2332,16 +2336,20 @@ function sendJson(res: VercelLikeResponse, statusCode: number, payload: Record<s
   res.setHeader('Cache-Control', 'no-store, max-age=0')
   res.setHeader('Pragma', 'no-cache')
   res.setHeader('X-Content-Type-Options', 'nosniff')
+  const safePayload =
+    typeof payload.error === 'string'
+      ? { ...payload, error: sanitizePublicErrorMessage(payload.error) }
+      : payload
   if (typeof res.status === 'function' && typeof res.json === 'function') {
     const withStatus = res.status(statusCode)
     if (typeof withStatus.json === 'function') {
-      withStatus.json(payload)
+      withStatus.json(safePayload)
       return
     }
   }
   res.statusCode = statusCode
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
-  res.end(JSON.stringify(payload))
+  res.end(JSON.stringify(safePayload))
 }
 
 async function readJsonBody(req: VercelLikeRequest): Promise<Record<string, unknown>> {
@@ -2374,6 +2382,10 @@ async function readJsonBody(req: VercelLikeRequest): Promise<Record<string, unkn
 }
 
 export default async function handler(req: VercelLikeRequest, res: VercelLikeResponse) {
+  if (!applyStrictApiOriginGuard(req, res)) {
+    return
+  }
+
   if (req.method === 'OPTIONS') {
     res.statusCode = 204
     res.end()
@@ -2429,6 +2441,30 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     })
     sendJson(res, result.status, result.payload)
     return
+  }
+
+  // Rejeita qualquer tentativa do navegador de enviar preço, desconto ou liberação de assinatura
+  const forbiddenBillingKeys = [
+    'valor',
+    'value',
+    'price',
+    'preco',
+    'valor_final',
+    'valorFinal',
+    'desconto',
+    'discount',
+    'desconto_percent',
+    'paid_until',
+    'trial_ends_at',
+    'status_assinatura',
+  ]
+  for (const key of forbiddenBillingKeys) {
+    if (key in reqData && reqData[key] !== undefined && reqData[key] !== null) {
+      sendJson(res, 400, {
+        error: 'O valor da assinatura é definido exclusivamente pelo servidor e não pode ser alterado pelo navegador.',
+      })
+      return
+    }
   }
 
   const result = await executarCriarCheckoutAsaas({

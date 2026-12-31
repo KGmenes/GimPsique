@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Pool } from 'pg'
+import { applyStrictApiOriginGuard } from '../scripts/security-guard.mjs'
 
 const SUPER_ADMIN_EMAIL = 'gimeneskevin@gmail.com'
 const TWO_FACTOR_COOKIE_NAME = 'gp_2fa_session'
@@ -1033,6 +1034,10 @@ async function readJsonBody(req: VercelLikeRequest): Promise<unknown> {
 }
 
 export default async function handler(req: VercelLikeRequest, res: VercelLikeResponse) {
+  if (!applyStrictApiOriginGuard(req, res)) {
+    return
+  }
+
   if (req.method === 'OPTIONS') {
     res.statusCode = 204
     res.end()

@@ -1,6 +1,10 @@
 import { GoogleGenAI, Type, type Schema } from '@google/genai'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Pool } from 'pg'
+import {
+  applyStrictApiOriginGuard,
+  sanitizePublicErrorMessage,
+} from '../scripts/security-guard.mjs'
 
 type AcaoAssistente =
   | 'plano_terapeutico'
@@ -958,6 +962,10 @@ async function readJsonBody(req: VercelLikeRequest): Promise<unknown> {
 }
 
 export default async function handler(req: VercelLikeRequest, res: VercelLikeResponse) {
+  if (!applyStrictApiOriginGuard(req, res)) {
+    return
+  }
+
   if (req.method === 'OPTIONS') {
     res.statusCode = 204
     res.end()
@@ -998,5 +1006,9 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     databaseUrl: process.env.DATABASE_URL,
     resolvedAuth,
   })
-  sendJson(res, result.status, result.payload)
+  const safePayload =
+    typeof result.payload.error === 'string'
+      ? { ...result.payload, error: sanitizePublicErrorMessage(result.payload.error) }
+      : result.payload
+  sendJson(res, result.status, safePayload)
 }

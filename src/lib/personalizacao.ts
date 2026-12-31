@@ -172,6 +172,15 @@ export const DEFAULT_PERSONALIZACAO_RESET = {
   tela_inicial: 'dashboard' as TelaInicial,
 }
 
+export function sanitizeSafeImageUrl(url: string | null | undefined): string | null {
+  const raw = (url ?? '').trim()
+  if (!raw || raw.length > 1_800_000) return null
+  if (/^https:\/\/[^\s<>"]{3,1024}$/i.test(raw)) return raw
+  if (/^\/brand\/[a-z0-9._-]+$/i.test(raw)) return raw
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(raw)) return raw
+  return null
+}
+
 export function normalizeCorPrincipal(value: string | null | undefined): CorPrincipal {
   if (value && value in ACCENT_PALETTES) return value as CorPrincipal
   return 'azul'

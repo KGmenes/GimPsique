@@ -6,6 +6,7 @@ import {
   runEncryptedDatabaseBackupToBlob,
   runHealthChecksAndAlerts,
 } from '../scripts/redundancia-core.mjs'
+import { applyStrictApiOriginGuard } from '../scripts/security-guard.mjs'
 
 const MAX_BODY_BYTES = 16 * 1024
 const DEFAULT_BACKUP_FROM = 'GimPsique Backup <backup@gimpsique.com.br>'
@@ -742,6 +743,10 @@ function sendJson(res: VercelLikeResponse, statusCode: number, payload: Record<s
 }
 
 export default async function handler(req: VercelLikeRequest, res: VercelLikeResponse) {
+  if (!applyStrictApiOriginGuard(req, res)) {
+    return
+  }
+
   if (req.method === 'OPTIONS') {
     res.statusCode = 204
     res.end()

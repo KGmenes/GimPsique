@@ -226,3 +226,36 @@ export function getBackupIntervalLabel(dias: number): string {
   if (found) return found.label.replace(' (padrão)', '')
   return dias === 0 ? 'Só manual' : `A cada ${dias} dias`
 }
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  return window.btoa(binary)
+}
+
+/**
+ * Confere o tipo real (assinatura binária / magic bytes) e o tamanho do arquivo no servidor
+ * antes de processar logo, foto, assinatura ou planilha de importação.
+ */
+export async function validarArquivoUploadServidor(
+  file: File,
+  kind: 'logo' | 'foto' | 'assinatura' | 'importacao_pacientes',
+): Promise<void> {
+  const sampleBuf = await file.slice(0, 1024).arrayBuffer()
+  const base64Sample = uint8ToBase64(new Uint8Array(sampleBuf))
+
+  const res = await postAuthSecurity<{ ok: boolean; detectedType?: string; error?: string }>({
+    acao: 'validar_arquivo_upload',
+    kind,
+    fileName: file.name,
+    mimeType: file.type || '',
+    base64Sample,
+    totalBytes: file.size,
+  })
+
+  if (!res.ok) {
+    throw new Error(res.error || 'Arquivo recusado pela validação de segurança.')
+  }
+}

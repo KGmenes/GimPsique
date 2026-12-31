@@ -1,3 +1,5 @@
+import { validarArquivoUploadServidor } from '@/lib/accountSecurity'
+
 export const MAX_IMAGE_UPLOAD_BYTES = 2 * 1024 * 1024 // 2 MB
 
 const ALLOWED_EXTENSIONS = ['.png', '.jpg', '.jpeg']
@@ -75,9 +77,10 @@ function loadImageElement(file: File): Promise<HTMLImageElement> {
  */
 export async function processSquareImageUpload(
   file: File,
-  options?: { size?: number; preserveTransparency?: boolean },
+  options?: { size?: number; preserveTransparency?: boolean; kind?: 'logo' | 'foto' },
 ): Promise<string> {
   const kind = await validatePngOrJpgFile(file)
+  await validarArquivoUploadServidor(file, options?.kind ?? 'logo')
   const img = await loadImageElement(file)
   const size = options?.size ?? 256
   const keepPng = kind === 'png' && (options?.preserveTransparency ?? true)
@@ -125,6 +128,7 @@ export async function processSquareImageUpload(
  */
 export async function processSignatureImageUpload(file: File): Promise<string> {
   const kind = await validatePngOrJpgFile(file)
+  await validarArquivoUploadServidor(file, 'assinatura')
   const img = await loadImageElement(file)
 
   const srcWidth = img.naturalWidth || img.width

@@ -1279,6 +1279,26 @@ export async function handleColaboradoresActions({
         return { status: 429, payload: { error: 'Muitas tentativas incorretas. Solicite um novo código.' } }
       }
 
+      const colabLockHash = sha256(`colab_code:${actor.id}:${sol.vinculo_id}`)
+      const { rows: lockRows } = await pool.query(
+        `SELECT failed_count, last_failed_at, locked_until
+           FROM public.auth_login_attempts
+          WHERE scope = 'colab_code' AND identifier_hash = $1
+          LIMIT 1`,
+        [colabLockHash],
+      )
+      const activeLock = lockRows[0]
+      if (activeLock?.locked_until && new Date(activeLock.locked_until).getTime() > Date.now()) {
+        const secs = Math.ceil((new Date(activeLock.locked_until).getTime() - Date.now()) / 1000)
+        return {
+          status: 429,
+          payload: {
+            error: `Muitas tentativas incorretas de código. Aguarde ${secs < 60 ? `${secs} segundos` : `${Math.ceil(secs / 60)} minutos`} e tente novamente.`,
+            retry_after_seconds: secs,
+          },
+        }
+      }
+
       const providedHash = hashAccessCode(sol.vinculo_id, codigo)
       if (!sol.codigo_hash || !safeHexEqual(sol.codigo_hash, providedHash)) {
         await pool.query(
@@ -1287,6 +1307,53 @@ export async function handleColaboradoresActions({
             WHERE id = $1`,
           [sol.id],
         )
+
+        const now = new Date()
+        const prevFail = activeLock
+        const withinWindow =
+          prevFail && now.getTime() - new Date(prevFail.last_failed_at).getTime() <= 30 * 60_000
+        const nextFailCount = withinWindow ? prevFail.failed_count + 1 : 1
+        const lockSecs =
+          nextFailCount < 5 ? 0 : nextFailCount === 5 ? 30 : nextFailCount <= 7 ? 120 : nextFailCount <= 9 ? 300 : 900
+        const lockedUntil = lockSecs > 0 ? new Date(now.getTime() + lockSecs * 1000).toISOString() : null
+        await pool.query(
+          `INSERT INTO public.auth_login_attempts
+            (scope, identifier_hash, failed_count, first_failed_at, last_failed_at, locked_until)
+           VALUES ('colab_code', $1, $2, $3, $3, $4)
+           ON CONFLICT (scope, identifier_hash)
+           DO UPDATE SET
+             failed_count = EXCLUDED.failed_count,
+             last_failed_at = EXCLUDED.last_failed_at,
+             locked_until = EXCLUDED.locked_until`,
+          [colabLockHash, nextFailCount, now.toISOString(), lockedUntil],
+        )
+
+        if (nextFailCount === 5 || nextFailCount === 8) {
+          await sendColabEmail({
+            resendApiKey,
+            emailFrom,
+            to: sol.dono_email,
+            subject: 'Alerta: tentativas incorretas de código de colaborador no GimPsique',
+            heading: 'Várias tentativas de código incorreto',
+            bodyLines: [
+              `Foram registradas ${nextFailCount} tentativas incorretas de código de liberação por ${actor.nome} (${actor.codigo_id || actor.email}).`,
+              'Se não reconhece este pedido, pause o colaborador em Colaboradores imediatamente.',
+            ],
+            ctaLabel: 'Revisar Colaboradores',
+            ctaUrl: `${baseUrl}/colaboradores`,
+          })
+        }
+
+        if (lockSecs > 0) {
+          return {
+            status: 429,
+            payload: {
+              error: `Muitas tentativas incorretas de código. Aguarde ${lockSecs < 60 ? `${lockSecs} segundos` : `${Math.ceil(lockSecs / 60)} minutos`} e solicite um novo código.`,
+              retry_after_seconds: lockSecs,
+            },
+          }
+        }
+
         const left = Math.max(0, CODE_MAX_ATTEMPTS - (sol.codigo_tentativas + 1))
         return {
           status: 400,
@@ -1298,6 +1365,14 @@ export async function handleColaboradoresActions({
           },
         }
       }
+
+      await pool
+        .query(
+          `DELETE FROM public.auth_login_attempts
+            WHERE scope = 'colab_code' AND identifier_hash = $1`,
+          [colabLockHash],
+        )
+        .catch(() => {})
 
       const grant = computeGrantColumns(sol.liberacao_periodo_minutos)
       await pool.query(

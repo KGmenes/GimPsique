@@ -7,6 +7,10 @@ import {
   runEncryptedDatabaseBackupToBlob,
   runHealthChecksAndAlerts,
 } from '../scripts/redundancia-core.mjs'
+import {
+  applyStrictApiOriginGuard,
+  sanitizePublicErrorMessage,
+} from '../scripts/security-guard.mjs'
 
 const SUPER_ADMIN_EMAIL = 'gimeneskevin@gmail.com'
 const MAX_BODY_BYTES = 32 * 1024
@@ -3424,16 +3428,20 @@ function sendJson(res: VercelLikeResponse, statusCode: number, payload: Record<s
   res.setHeader('Cache-Control', 'no-store, max-age=0')
   res.setHeader('Pragma', 'no-cache')
   res.setHeader('X-Content-Type-Options', 'nosniff')
+  const safePayload =
+    typeof payload.error === 'string'
+      ? { ...payload, error: sanitizePublicErrorMessage(payload.error) }
+      : payload
   if (typeof res.status === 'function' && typeof res.json === 'function') {
     const withStatus = res.status(statusCode)
     if (typeof withStatus.json === 'function') {
-      withStatus.json(payload)
+      withStatus.json(safePayload)
       return
     }
   }
   res.statusCode = statusCode
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
-  res.end(JSON.stringify(payload))
+  res.end(JSON.stringify(safePayload))
 }
 
 async function readJsonBody(req: VercelLikeRequest): Promise<unknown> {
@@ -3463,6 +3471,10 @@ async function readJsonBody(req: VercelLikeRequest): Promise<unknown> {
 }
 
 export default async function handler(req: VercelLikeRequest, res: VercelLikeResponse) {
+  if (!applyStrictApiOriginGuard(req, res)) {
+    return
+  }
+
   if (req.method === 'OPTIONS') {
     res.statusCode = 204
     res.end()

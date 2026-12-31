@@ -2,6 +2,7 @@ import {
   formatChavePixTipoLabel,
   getAccentPalette,
   normalizeLogoFormato,
+  sanitizeSafeImageUrl,
 } from '@/lib/personalizacao'
 import { getReciboMotivoSessao, getSessionReceivedAmount } from '@/lib/sessionBilling'
 import { formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
@@ -46,7 +47,9 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
 
   const palette = getAccentPalette(psicologo?.cor_principal)
   const logoFormato = normalizeLogoFormato(psicologo?.logo_formato)
-  const hasCustomLogo = Boolean(psicologo?.logo_url?.trim())
+  const safeLogoUrl = sanitizeSafeImageUrl(psicologo?.logo_url)
+  const safeAssinaturaUrl = sanitizeSafeImageUrl(psicologo?.assinatura_url)
+  const hasCustomLogo = Boolean(safeLogoUrl)
   const rawClinicName = psicologo?.clinica_nome?.trim() || ''
   const rawProfName = psicologo?.nome?.trim() || ''
   const hasDistinctClinicName =
@@ -64,13 +67,13 @@ function openPrintDocument(title: string, bodyHtml: string, psicologo: Psicologo
   const bioAssinatura = psicologo?.bio_assinatura
     ? `<p class="signature-bio">${escapeHtml(psicologo.bio_assinatura)}</p>`
     : ''
-  const signatureImgHtml = psicologo?.assinatura_url?.trim()
-    ? `<img src="${escapeHtml(psicologo.assinatura_url.trim())}" alt="Assinatura" class="sig-image" />`
+  const signatureImgHtml = safeAssinaturaUrl
+    ? `<img src="${escapeHtml(safeAssinaturaUrl)}" alt="Assinatura" class="sig-image" />`
     : ''
 
   const origin = window.location.origin
-  const logoIconUrl = hasCustomLogo
-    ? escapeHtml(psicologo!.logo_url!.trim())
+  const logoIconUrl = safeLogoUrl
+    ? escapeHtml(safeLogoUrl)
     : `${origin}/brand/logo-mark.png`
   const logoWordmarkUrl = `${origin}/brand/logo-wordmark.png`
   const logoRadius = logoFormato === 'redondo' ? '999px' : '12px'

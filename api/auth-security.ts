@@ -10,6 +10,11 @@ import {
 } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Pool } from 'pg'
+import {
+  applyStrictApiOriginGuard,
+  sanitizePublicErrorMessage,
+  validateUploadedFileBytes,
+} from '../scripts/security-guard.mjs'
 
 interface VercelLikeRequest extends IncomingMessage {
   body?: unknown
@@ -707,9 +712,91 @@ async function getActiveLockSeconds(
   return maxRetrySeconds
 }
 
+async function sendFailedLoginAlertEmail(params: {
+  resendApiKey: string
+  emailFrom: string
+  toEmail: string
+  nome: string
+  failedCount: number
+  lockSeconds: number
+  ip: string
+  aparelho: string
+}): Promise<void> {
+  if (!params.resendApiKey?.trim()) return
+  const whenBr = formatSaoPauloDateTime(new Date())
+  const waitLabel = formatWaitDuration(params.lockSeconds)
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 540px; margin: 0 auto; padding: 28px 20px; color: #0f172a; background: #ffffff;">
+      <div style="border-bottom: 1px solid #e2e8f0; padding-bottom: 14px; margin-bottom: 20px;">
+        <div style="font-size: 20px; font-weight: 700; color: #0b2447;">GimPsique</div>
+        <div style="font-size: 11px; font-weight: 600; color: #64748b; letter-spacing: 0.14em; text-transform: uppercase;">Sistema para Psicólogos</div>
+      </div>
+      <h1 style="font-size: 18px; font-weight: 700; color: #b91c1c; margin: 0 0 12px;">Alerta de tentativas de senha incorreta</h1>
+      <p style="font-size: 14px; line-height: 1.6; color: #334155; margin: 0 0 14px;">
+        Olá, ${escapeHtml(params.nome)}. Identificamos ${params.failedCount} tentativas seguidas de senha incorreta na sua conta GimPsique. Por proteção, novas tentativas foram temporariamente pausadas por ${escapeHtml(waitLabel)}.
+      </p>
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; font-size: 13px; color: #334155; margin-bottom: 16px;">
+        <p style="margin: 0 0 6px;"><strong>Data e hora (Brasília):</strong> ${escapeHtml(whenBr)}</p>
+        <p style="margin: 0 0 6px;"><strong>Aparelho / navegador:</strong> ${escapeHtml(params.aparelho)}</p>
+        <p style="margin: 0;"><strong>Endereço IP:</strong> ${escapeHtml(params.ip)}</p>
+      </div>
+      <p style="font-size: 13px; line-height: 1.6; color: #334155; margin: 0;">
+        <strong>Se não foi você:</strong> recomendamos trocar sua senha imediatamente em "Esqueci minha senha" na tela de login ou nas Configurações de Segurança. Você nunca fica travado para sempre: sempre pode recuperar o acesso pelo seu e-mail.
+      </p>
+    </div>
+  `.trim()
+
+  const text = `Alerta de segurança GimPsique\n\nOlá, ${params.nome}. Identificamos ${params.failedCount} tentativas seguidas de senha incorreta na sua conta.\nData e hora (Brasília): ${whenBr}\nAparelho: ${params.aparelho}\nIP: ${params.ip}\n\nSe não foi você, troque sua senha assim que possível usando "Esqueci minha senha" em https://www.gimpsique.com.br/esqueci-senha`
+
+  try {
+    await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${params.resendApiKey.trim()}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: params.emailFrom,
+        to: [params.toEmail],
+        subject: 'Alerta: tentativas seguidas de senha incorreta no GimPsique',
+        html,
+        text,
+      }),
+    })
+  } catch (err) {
+    console.error('[GimPsique /api/auth-security] Falha ao enviar alerta de senha errada:', err)
+  }
+}
+
+async function getSingleBucketLockSeconds(
+  pool: Pool,
+  scope: 'tfa_user' | 'email_confirm' | 'colab_code',
+  identifierHash: string,
+): Promise<number> {
+  const { rows } = await pool.query<AttemptRow>(
+    `SELECT scope, failed_count, last_failed_at, locked_until
+     FROM public.auth_login_attempts
+     WHERE scope = $1 AND identifier_hash = $2
+     LIMIT 1`,
+    [scope, identifierHash],
+  )
+  const row = rows[0]
+  if (!row?.locked_until) return 0
+  const lockMs = new Date(row.locked_until).getTime()
+  const nowMs = Date.now()
+  return lockMs > nowMs ? Math.ceil((lockMs - nowMs) / 1000) : 0
+}
+
 async function recordFailureBucket(
   pool: Pool,
-  scope: 'email' | 'ip' | 'reset_email' | 'reset_ip',
+  scope:
+    | 'email'
+    | 'ip'
+    | 'reset_email'
+    | 'reset_ip'
+    | 'tfa_user'
+    | 'email_confirm'
+    | 'colab_code',
   identifierHash: string,
   windowMs: number,
   computeLockSeconds: (count: number) => number,
@@ -892,6 +979,33 @@ export async function executarAuthSecurityAction(params: {
         recordFailureBucket(pool, 'email', emailHash, LOGIN_WINDOW_MS, calculateEmailLockSeconds),
         recordFailureBucket(pool, 'ip', ipHash, LOGIN_WINDOW_MS, calculateIpLockSeconds),
       ])
+
+      // Avisa o dono da conta por e-mail quando houver muitas tentativas seguidas (sem jamais revelar na resposta se o e-mail existe)
+      if (
+        resolvedResendKey &&
+        (emailRes.failedCount === 5 || emailRes.failedCount === 8 || emailRes.failedCount === 12)
+      ) {
+        try {
+          const { rows: targetRows } = await pool.query<{ nome: string; email: string }>(
+            `SELECT nome, email FROM public.psicologos WHERE lower(email) = $1 LIMIT 1`,
+            [email],
+          )
+          if (targetRows[0]) {
+            await sendFailedLoginAlertEmail({
+              resendApiKey: resolvedResendKey,
+              emailFrom: resolvedFrom,
+              toEmail: targetRows[0].email,
+              nome: targetRows[0].nome,
+              failedCount: emailRes.failedCount,
+              lockSeconds: Math.max(emailRes.lockSeconds, 30),
+              ip: clientIp,
+              aparelho: summarizeUserAgent(req.headers['user-agent']),
+            })
+          }
+        } catch {
+          // nunca altera a resposta genérica de login
+        }
+      }
 
       const retryAfterSeconds = Math.max(emailRes.lockSeconds, ipRes.lockSeconds)
       if (retryAfterSeconds > 0) {
@@ -1240,6 +1354,22 @@ export async function executarAuthSecurityAction(params: {
         }
       }
 
+      const emailConfirmHash = sha256(`email_confirm:${profile.id}`)
+      const confirmLockSeconds = await getSingleBucketLockSeconds(
+        pool,
+        'email_confirm',
+        emailConfirmHash,
+      )
+      if (confirmLockSeconds > 0) {
+        return {
+          status: 429,
+          payload: {
+            error: buildGenericThrottleMessage(confirmLockSeconds),
+            retry_after_seconds: confirmLockSeconds,
+          },
+        }
+      }
+
       const expectedHash = hashVerificationCode(profile.email, 'confirmacao_email', code)
       if (!safeHexEqual(expectedHash, record.codigo_hash)) {
         const nextAttempts = record.tentativas + 1
@@ -1249,12 +1379,29 @@ export async function executarAuthSecurityAction(params: {
            WHERE id = $2`,
           [nextAttempts, record.id],
         )
+        const throttleRes = await recordFailureBucket(
+          pool,
+          'email_confirm',
+          emailConfirmHash,
+          LOGIN_WINDOW_MS,
+          calculateEmailLockSeconds,
+        )
+        if (throttleRes.lockSeconds > 0) {
+          return {
+            status: 429,
+            payload: {
+              error: buildGenericThrottleMessage(throttleRes.lockSeconds),
+              retry_after_seconds: throttleRes.lockSeconds,
+              remainingAttempts: 0,
+            },
+          }
+        }
         const remaining = Math.max(0, record.max_tentativas - nextAttempts)
         if (remaining === 0) {
           return {
             status: 429,
             payload: {
-              error: `Código incorreto. Limite de ${record.max_tentativas} tentativas atingido — clique em "Reenviar código".`,
+              error: `Código incorreto. Limite de ${record.max_tentativas} tentativas atingido. Clique em "Reenviar código".`,
               remainingAttempts: 0,
             },
           }
@@ -1267,6 +1414,14 @@ export async function executarAuthSecurityAction(params: {
           },
         }
       }
+
+      await pool
+        .query(
+          `DELETE FROM public.auth_login_attempts
+           WHERE scope = 'email_confirm' AND identifier_hash = $1`,
+          [emailConfirmHash],
+        )
+        .catch(() => {})
 
       const client = await pool.connect()
       try {
@@ -1541,8 +1696,9 @@ export async function executarAuthSecurityAction(params: {
 
         await client.query(
           `DELETE FROM public.auth_login_attempts
-           WHERE scope = 'email' AND identifier_hash = $1`,
-          [emailHash],
+           WHERE (scope = 'email' AND identifier_hash = $1)
+              OR (scope = 'ip' AND identifier_hash = $2)`,
+          [emailHash, ipHash],
         )
 
         await client.query(
@@ -2144,7 +2300,6 @@ export async function executarAuthSecurityAction(params: {
       const recoveryCodes = generateRecoveryCodes(8)
       const rawSessionToken = randomBytes(32).toString('hex')
       const sessionFingerprint = sha256(rawSessionToken)
-      const clientIp = extractClientIp(req)
       const deviceSummary = summarizeUserAgent(req.headers['user-agent'])
 
       const { rows: psiRows } = await pool.query<{ role: string; email: string }>(
@@ -2260,6 +2415,18 @@ export async function executarAuthSecurityAction(params: {
         }
       }
 
+      const tfaBucketHash = sha256(`tfa:${profile.id}`)
+      const tfaLockSeconds = await getSingleBucketLockSeconds(pool, 'tfa_user', tfaBucketHash)
+      if (tfaLockSeconds > 0) {
+        return {
+          status: 429,
+          payload: {
+            error: buildGenericThrottleMessage(tfaLockSeconds),
+            retry_after_seconds: tfaLockSeconds,
+          },
+        }
+      }
+
       const secret = decryptTotpSecret(tfa.secret_encrypted, databaseUrl.trim())
       let matched = Boolean(secret && verifyTotpCode(secret, rawCode))
       let usedRecoveryCode = false
@@ -2283,6 +2450,35 @@ export async function executarAuthSecurityAction(params: {
       }
 
       if (!matched) {
+        const failRes = await recordFailureBucket(
+          pool,
+          'tfa_user',
+          tfaBucketHash,
+          LOGIN_WINDOW_MS,
+          calculateEmailLockSeconds,
+        )
+        if (resolvedResendKey && (failRes.failedCount === 5 || failRes.failedCount === 8)) {
+          await sendAdminSecurityAlertEmail({
+            resendApiKey: resolvedResendKey,
+            emailFrom: resolvedFrom,
+            toEmail: profile.email,
+            titulo: 'Tentativas incorretas de verificação em duas etapas (2FA)',
+            mensagem:
+              'Foram registradas várias tentativas seguidas de código incorreto na verificação em duas etapas da sua conta. Se não foi você, troque sua senha imediatamente.',
+            ip: clientIp,
+            aparelho: summarizeUserAgent(req.headers['user-agent']),
+            urgente: true,
+          })
+        }
+        if (failRes.lockSeconds > 0) {
+          return {
+            status: 429,
+            payload: {
+              error: buildGenericThrottleMessage(failRes.lockSeconds),
+              retry_after_seconds: failRes.lockSeconds,
+            },
+          }
+        }
         return {
           status: 401,
           payload: {
@@ -2292,9 +2488,16 @@ export async function executarAuthSecurityAction(params: {
         }
       }
 
+      await pool
+        .query(
+          `DELETE FROM public.auth_login_attempts
+           WHERE scope = 'tfa_user' AND identifier_hash = $1`,
+          [tfaBucketHash],
+        )
+        .catch(() => {})
+
       const rawSessionToken = randomBytes(32).toString('hex')
       const sessionFingerprint = sha256(rawSessionToken)
-      const clientIp = extractClientIp(req)
       const deviceSummary = summarizeUserAgent(req.headers['user-agent'])
 
       await pool.query(
@@ -2731,6 +2934,38 @@ export async function executarAuthSecurityAction(params: {
       }
     }
 
+    // ------------------------------------------------------------------------
+    // 18. VALIDAÇÃO DE TIPO REAL (MAGIC BYTES) E TAMANHO DE ARQUIVO NO SERVIDOR
+    // ------------------------------------------------------------------------
+    if (acao === 'validar_arquivo_upload') {
+      const profile = await resolveAuthenticatedProfile(req.headers.authorization, neonDataApiUrl)
+      if (!profile) {
+        return { status: 401, payload: { error: 'Sessão expirada. Faça login novamente.' } }
+      }
+
+      const kind = typeof reqData.kind === 'string' ? reqData.kind.trim() : ''
+      if (!['logo', 'foto', 'assinatura', 'importacao_pacientes'].includes(kind)) {
+        return { status: 400, payload: { error: 'Tipo de envio inválido.' } }
+      }
+
+      const validation = validateUploadedFileBytes({
+        kind: kind as 'logo' | 'foto' | 'assinatura' | 'importacao_pacientes',
+        fileName: typeof reqData.fileName === 'string' ? reqData.fileName : '',
+        mimeType: typeof reqData.mimeType === 'string' ? reqData.mimeType : '',
+        base64Sample: typeof reqData.base64Sample === 'string' ? reqData.base64Sample.slice(0, 4096) : '',
+        totalBytes: Number(reqData.totalBytes ?? 0),
+      })
+
+      if (!validation.ok) {
+        return { status: 400, payload: { ok: false, error: validation.error || 'Arquivo recusado por segurança.' } }
+      }
+
+      return {
+        status: 200,
+        payload: { ok: true, detectedType: validation.detectedType },
+      }
+    }
+
     return { status: 400, payload: { error: 'Ação de segurança não reconhecida.' } }
   } catch (err) {
     console.error('[GimPsique /api/auth-security] Erro inesperado:', err)
@@ -2745,16 +2980,20 @@ function sendJson(res: VercelLikeResponse, statusCode: number, payload: Record<s
   res.setHeader('Cache-Control', 'no-store, max-age=0')
   res.setHeader('Pragma', 'no-cache')
   res.setHeader('X-Content-Type-Options', 'nosniff')
+  const safePayload =
+    typeof payload.error === 'string'
+      ? { ...payload, error: sanitizePublicErrorMessage(payload.error) }
+      : payload
   if (typeof res.status === 'function' && typeof res.json === 'function') {
     const withStatus = res.status(statusCode)
     if (typeof withStatus.json === 'function') {
-      withStatus.json(payload)
+      withStatus.json(safePayload)
       return
     }
   }
   res.statusCode = statusCode
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
-  res.end(JSON.stringify(payload))
+  res.end(JSON.stringify(safePayload))
 }
 
 async function readJsonBody(req: VercelLikeRequest): Promise<unknown> {
@@ -2784,6 +3023,10 @@ async function readJsonBody(req: VercelLikeRequest): Promise<unknown> {
 }
 
 export default async function handler(req: VercelLikeRequest, res: VercelLikeResponse) {
+  if (!applyStrictApiOriginGuard(req, res)) {
+    return
+  }
+
   if (req.method === 'OPTIONS') {
     res.statusCode = 204
     res.end()

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Pool } from 'pg'
+import { applyStrictApiOriginGuard } from '../scripts/security-guard.mjs'
 
 interface VercelLikeRequest extends IncomingMessage {
   body?: unknown
@@ -876,6 +877,10 @@ function extractSlugFromReq(req: VercelLikeRequest): string | undefined {
 }
 
 export default async function handler(req: VercelLikeRequest, res: VercelLikeResponse) {
+  if (!applyStrictApiOriginGuard(req, res)) {
+    return
+  }
+
   if (req.method === 'OPTIONS') {
     res.statusCode = 204
     res.end()

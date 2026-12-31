@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Pool } from 'pg'
+import { applyStrictApiOriginGuard } from '../scripts/security-guard.mjs'
 
 const MAX_BODY_BYTES = 16 * 1024
 const DEFAULT_BILLING_FROM = 'GimPsique <lembretes@gimpsique.com.br>'
@@ -434,6 +435,10 @@ async function readJsonBody(req: VercelLikeRequest): Promise<unknown> {
 }
 
 export default async function handler(req: VercelLikeRequest, res: VercelLikeResponse) {
+  if (!applyStrictApiOriginGuard(req, res)) {
+    return
+  }
+
   if (req.method === 'OPTIONS') {
     res.statusCode = 204
     res.end()
