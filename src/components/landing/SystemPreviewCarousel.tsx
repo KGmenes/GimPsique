@@ -224,12 +224,10 @@ export function SystemPreviewCarousel() {
           onTouchEnd={handleTouchEnd}
           className="flex h-full flex-col overflow-hidden rounded-3xl border border-white/20 bg-white shadow-2xl shadow-black/40"
         >
-          {/* Barra superior de navegador */}
-          <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 bg-slate-100/90 px-4 py-3 sm:px-5">
-            <div className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full bg-rose-400/80" />
-              <span className="h-3 w-3 rounded-full bg-amber-400/80" />
-              <span className="h-3 w-3 rounded-full bg-emerald-400/80" />
+          {/* Barra superior do sistema (sem pontinhos coloridos de janelinha) */}
+          <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 bg-white px-4 py-3 sm:px-5">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+              <span>GimPsique</span>
             </div>
 
             <div className="hidden sm:flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-1 text-xs font-medium text-slate-500">

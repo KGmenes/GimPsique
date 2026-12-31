@@ -242,28 +242,30 @@ function LivePrivacyStageFrame() {
     <BrowserStageFrame
       activeNav="pacientes"
       surface="light"
+      pageTitle="Pacientes"
+      pageSubtitle="Gestão de prontuários, status e anamnese"
       badge={
         <button
           type="button"
           onClick={() => setPrivacyOn((v) => !v)}
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer',
+            'inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer',
             privacyOn
-              ? 'border-[#132E53] bg-[#132E53] text-white'
+              ? 'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100'
               : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
           )}
         >
-          {privacyOn ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-          <span>{privacyOn ? 'Privacidade ON' : 'Privacidade OFF'}</span>
+          {privacyOn ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+          <span>{privacyOn ? 'Privacidade Ativa' : 'Privacidade'}</span>
         </button>
       }
     >
-      <div className="space-y-3.5 text-left">
+      <div className="space-y-3 text-left">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="font-display text-sm font-bold text-slate-900">Pacientes ativos</p>
             <p className="text-[11px] text-slate-500">
-              Clique em “Privacidade ON/OFF” acima para testar agora
+              Clique em &ldquo;Privacidade Ativa&rdquo; acima para testar agora
             </p>
           </div>
           <span
@@ -282,36 +284,65 @@ function LivePrivacyStageFrame() {
         <div className="space-y-2">
           {[
             {
+              iniciais: 'MC',
               nome: 'Mariana Costa',
               queixa: 'Sobrecarga no trabalho e insônia',
-              valor: 'R$ 180,00',
+              ultima: '14/12/2026',
+              proxima: '21/12/2026',
             },
             {
+              iniciais: 'RM',
               nome: 'Rafael Mendes',
               queixa: 'Ansiedade em apresentações',
-              valor: 'R$ 180,00',
+              ultima: '10/12/2026',
+              proxima: '17/12/2026',
             },
             {
+              iniciais: 'BA',
               nome: 'Beatriz Almeida',
               queixa: 'Transição de carreira e rotina',
-              valor: 'R$ 160,00',
+              ultima: '08/12/2026',
+              proxima: '15/12/2026',
             },
           ].map((pac, i) => (
             <div
               key={pac.nome}
-              className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-3.5 py-3"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-3 shadow-2xs"
             >
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-900">
-                  {privacyOn ? `Paciente oculto #${i + 1}` : pac.nome}
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  {privacyOn ? 'Conteúdo clínico oculto no Modo Privacidade' : pac.queixa}
-                </p>
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-xs font-bold text-blue-800 ring-1 ring-blue-200/70">
+                  {privacyOn ? '••' : pac.iniciais}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p
+                      className={cn(
+                        'text-xs font-bold',
+                        privacyOn ? 'text-slate-500 italic select-none' : 'text-slate-900',
+                      )}
+                    >
+                      {privacyOn ? `Paciente oculto #${i + 1}` : pac.nome}
+                    </p>
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                      Ativo
+                    </span>
+                  </div>
+                  <p
+                    className={cn(
+                      'mt-0.5 text-[11px]',
+                      privacyOn ? 'text-slate-400 italic select-none' : 'text-slate-600',
+                    )}
+                  >
+                    {privacyOn
+                      ? 'Queixa e informações clínicas ocultas (Modo Privacidade)'
+                      : pac.queixa}
+                  </p>
+                </div>
               </div>
-              <span className="shrink-0 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700">
-                {privacyOn ? 'R$ •••' : pac.valor}
-              </span>
+              <div className="text-[10.5px] text-slate-500 sm:text-right shrink-0">
+                <p className="font-medium text-slate-700">Última sessão: {pac.ultima}</p>
+                <p className="font-medium text-blue-700">Próxima sessão: {pac.proxima}</p>
+              </div>
             </div>
           ))}
         </div>
@@ -325,21 +356,32 @@ function LiveAiReviewStageFrame() {
     <BrowserStageFrame
       activeNav="pacientes"
       surface="light"
+      pageTitle="Perfil do Paciente"
+      pageSubtitle="Prontuário CFP, evolução emocional e documentos"
       badge={
-        <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-[10px] font-bold text-[#132E53]">
-          <FileEdit className="h-3 w-3 text-[#2563EB]" />
+        <span className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-[#EFF6FF] px-2.5 py-1 text-[10.5px] font-bold text-[#132E53]">
+          <FileEdit className="h-3.5 w-3.5 text-[#2563EB]" />
           Revisão obrigatória
         </span>
       }
     >
-      <div className="space-y-3.5 text-left">
+      <div className="space-y-3 text-left">
+        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-2xs text-[11px] font-semibold">
+          <span className="rounded-xl px-2.5 py-1 text-slate-600">Resumo</span>
+          <span className="rounded-xl px-2.5 py-1 text-slate-600">Sessões & Prontuário</span>
+          <span className="rounded-xl bg-blue-700 px-2.5 py-1 text-white shadow-2xs">
+            Documentos
+          </span>
+          <span className="rounded-xl px-2.5 py-1 text-slate-600">Materiais</span>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="font-display text-sm font-bold text-slate-900">
               Rascunho de documento do paciente
             </p>
             <p className="text-[11px] text-slate-500">
-              A IA monta uma primeira versão; você lê, edita e decide se salva
+              A IA ajuda a escrever documentos do paciente. Você lê, ajusta e só salva se aprovar.
             </p>
           </div>
           <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
@@ -347,7 +389,7 @@ function LiveAiReviewStageFrame() {
           </span>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 space-y-2 shadow-2xs">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
             Texto editável antes de salvar
           </p>
@@ -357,12 +399,12 @@ function LiveAiReviewStageFrame() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-900">
             <Lock className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
             Nada é salvo nem enviado sem a sua aprovação.
           </span>
-          <span className="rounded-lg bg-[#2563EB] px-3 py-1 text-[11px] font-bold text-white">
+          <span className="rounded-xl bg-[#2563EB] px-3 py-1.5 text-[11px] font-bold text-white">
             Aprovar e salvar
           </span>
         </div>
