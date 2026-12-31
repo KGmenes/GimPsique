@@ -1,5 +1,6 @@
 import type { HTMLAttributes, ReactNode } from 'react'
 import { AlertCircle, AlertTriangle, CheckCircle2, Info } from 'lucide-react'
+import { humanizeErrorMessage } from '@/lib/errorMessages'
 import { cn } from '@/lib/utils'
 
 type AlertTone = 'error' | 'success' | 'info' | 'warning'
@@ -34,6 +35,11 @@ export function Alert({ tone = 'info', title, children, className, ...props }: A
           ? AlertTriangle
           : Info
 
+  const safeChildren =
+    tone === 'error' && typeof children === 'string'
+      ? humanizeErrorMessage(children)
+      : children
+
   return (
     <div
       role="alert"
@@ -47,7 +53,7 @@ export function Alert({ tone = 'info', title, children, className, ...props }: A
       <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', iconClasses[tone])} />
       <div className="min-w-0 flex-1">
         {title && <p className="font-semibold mb-0.5">{title}</p>}
-        <div>{children}</div>
+        <div>{safeChildren}</div>
       </div>
     </div>
   )

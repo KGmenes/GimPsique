@@ -37,7 +37,10 @@ import { WhatsAppLogo } from '@/components/brand/SocialIcons'
 import { isSecretaryProfile } from '@/components/auth/RouteGuards'
 import { obterEstadoClinica, type ClinicaEstadoResponse } from '@/lib/clinicaApi'
 import { ConsultorioEnderecosSection } from '@/components/configuracoes/ConsultorioEnderecosSection'
-import { canAccessDocumentacaoSistema } from '@/components/configuracoes/DocumentacaoUpdateBanner'
+import {
+  canAccessDocumentacaoSistema,
+  isPrincipalAdmin,
+} from '@/components/configuracoes/DocumentacaoUpdateBanner'
 import { PaginaPublicaSection } from '@/components/configuracoes/PaginaPublicaSection'
 import {
   PersonalizacaoSection,
@@ -249,6 +252,7 @@ export function ConfiguracoesPage() {
   const { privacyMode } = usePrivacy()
   const { setLivePreview } = useThemePreferences()
   const canViewDocs = canAccessDocumentacaoSistema(psicologo, user?.email)
+  const isAdminPrincipal = isPrincipalAdmin(psicologo, user?.email)
   const signatureInputRef = useRef<HTMLInputElement | null>(null)
   const [searchParams] = useSearchParams()
   const returnedFromCheckout = searchParams.get('checkout') === 'enviado'
@@ -3156,16 +3160,20 @@ export function ConfiguracoesPage() {
       </Card>
       </SettingsAccordionSection>
 
-      {/* Área restrita: Documentação do sistema (somente admin e colaborador autorizado; nunca aparece para psicólogo comum) */}
+      {/* Documentação do sistema: versão completa técnica só para o admin principal (ADM001); guia de uso simples para psicólogos */}
       {canViewDocs && (
         <SettingsAccordionSection
           id="documentacao"
           title="Documentação do sistema"
-          summary="Guias completos em português simples, busca por palavra, PDF por assunto, PDF completo e Cibersegurança"
+          summary={
+            isAdminPrincipal
+              ? 'Documentação completa e técnica em português simples, busca por palavra, PDF por assunto, PDF completo e Cibersegurança.'
+              : 'Guia em português simples de como usar cada recurso do GimPsique no dia a dia, com busca e PDF.'
+          }
           icon={<BookOpen className="h-5 w-5" />}
           open={isSectionOpen('documentacao')}
           onToggle={() => toggleSection('documentacao')}
-          badge={<Badge tone="blue">Restrito</Badge>}
+          badge={isAdminPrincipal ? <Badge tone="blue">Admin</Badge> : undefined}
         >
           <Suspense
             fallback={
@@ -3177,6 +3185,7 @@ export function ConfiguracoesPage() {
           >
             <LazyDocumentacaoSistemaSection
               psicologoId={psicologo?.id}
+              isAdminPrincipal={isAdminPrincipal}
               initialAssuntoId={requestedAssuntoParam}
             />
           </Suspense>

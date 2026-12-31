@@ -5,20 +5,33 @@ import { DOC_HISTORICO, DOC_VERSION } from '@/data/documentacaoSistema'
 import { neon } from '@/lib/neon'
 import type { Psicologo } from '@/types/database'
 
-export function canAccessDocumentacaoSistema(
+/**
+ * Retorna true SOMENTE para o administrador principal (ID ADM001 / super_admin).
+ * Assuntos de bastidor (Asaas, Financeiro SaaS, Painel Admin, Arquitetura técnica e
+ * Cibersegurança interna) só aparecem quando esta função retorna true.
+ */
+export function isPrincipalAdmin(
   psicologo: Psicologo | null | undefined,
   emailFallback?: string | null,
 ): boolean {
   if (!psicologo) return false
   const email = (psicologo.email || emailFallback || '').trim().toLowerCase()
-  if (psicologo.role === 'super_admin' || email === 'gimeneskevin@gmail.com') {
-    return true
-  }
-  return (
-    psicologo.role === 'colaborador' &&
-    psicologo.status_conta === 'ativo' &&
-    Boolean(psicologo.permissoes_colaborador?.pode_ver_documentacao)
-  )
+  const isOwnerIdentity =
+    psicologo.codigo_id === 'ADM001' || email === 'gimeneskevin@gmail.com'
+  return psicologo.role === 'super_admin' && isOwnerIdentity
+}
+
+/**
+ * Todo usuário logado pode consultar o guia de uso do sistema nas Configurações.
+ * Somente o administrador principal vê os assuntos de bastidor e texto técnico completo.
+ */
+export function canAccessDocumentacaoSistema(
+  psicologo: Psicologo | null | undefined,
+  emailFallback?: string | null,
+): boolean {
+  if (!psicologo) return false
+  if (isPrincipalAdmin(psicologo, emailFallback)) return true
+  return true
 }
 
 export function DocumentacaoUpdateBanner({
@@ -28,7 +41,8 @@ export function DocumentacaoUpdateBanner({
   psicologo: Psicologo | null | undefined
   userEmail?: string | null
 }) {
-  const allowed = canAccessDocumentacaoSistema(psicologo, userEmail)
+  // Aviso técnico de alteração na documentação interna aparece somente para o administrador principal
+  const allowed = isPrincipalAdmin(psicologo, userEmail)
   const [visible, setVisible] = useState(false)
 
   useEffect(() => {

@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Badge, Card, CardContent } from '@/components/ui/card'
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { emitToast } from '@/contexts/ToastContext'
+import { humanizeErrorMessage } from '@/lib/errorMessages'
 import { neon } from '@/lib/neon'
 import {
   buildPublicProfileDisplayUrl,
@@ -187,8 +188,9 @@ export function PaginaPublicaSection({
       p_slug_desejado: base,
     })
     if (rpcErr || typeof data !== 'string' || !data.trim()) {
+      if (rpcErr) console.error('[GimPsique PaginaPublica] Erro ao reservar endereço:', rpcErr)
       throw new Error(
-        rpcErr?.message || 'Não foi possível validar o endereço da sua página pública agora.',
+        'Não consegui validar o endereço da sua página agora. Tente de novo em instantes. Se continuar, fale com o suporte.',
       )
     }
     return data.trim().toLowerCase()
@@ -252,7 +254,10 @@ export function PaginaPublicaSection({
         .eq('id', psicologo.id)
 
       if (updateErr) {
-        throw new Error(updateErr.message)
+        console.error('[GimPsique PaginaPublica] Erro ao salvar página pública:', updateErr)
+        throw new Error(
+          'Não consegui salvar sua página pública agora. Tente de novo em instantes. Se continuar, fale com o suporte.',
+        )
       }
 
       setAtiva(nextAtiva)
@@ -286,9 +291,10 @@ export function PaginaPublicaSection({
       await onUpdated()
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível salvar sua página pública agora. Tente novamente.',
+        humanizeErrorMessage(
+          err,
+          'Não consegui salvar sua página pública agora. Tente de novo em instantes. Se continuar, fale com o suporte.',
+        ),
       )
     } finally {
       setSaving(false)

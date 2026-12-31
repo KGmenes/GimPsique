@@ -14,6 +14,10 @@ import { Button } from '@/components/ui/button'
 import { Badge, Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import {
+  DOC_ASSUNTOS_PSICOLOGO,
+  DOC_HISTORICO_PSICOLOGO,
+} from '@/data/documentacaoPsicologo'
+import {
   DOC_ASSUNTOS_SISTEMA,
   DOC_CIBERSEGURANCA,
   DOC_DATE,
@@ -31,6 +35,8 @@ import { cn } from '@/lib/utils'
 
 interface DocumentacaoSistemaSectionProps {
   psicologoId: string | null | undefined
+  /** Somente true para o administrador principal (ID ADM001 / super_admin) */
+  isAdminPrincipal: boolean
   initialAssuntoId?: string | null
   onMarkedRead?: () => void
 }
@@ -63,16 +69,29 @@ function topicMatchesQuery(a: DocAssunto, normQ: string): boolean {
 
 export function DocumentacaoSistemaSection({
   psicologoId,
+  isAdminPrincipal,
   initialAssuntoId,
   onMarkedRead,
 }: DocumentacaoSistemaSectionProps) {
+  const baseAssuntos = isAdminPrincipal ? DOC_ASSUNTOS_SISTEMA : DOC_ASSUNTOS_PSICOLOGO
+  const baseHistorico = isAdminPrincipal ? DOC_HISTORICO : DOC_HISTORICO_PSICOLOGO
+
   const [search, setSearch] = useState('')
-  const [openId, setOpenId] = useState<string | null>(initialAssuntoId || 'visao-geral')
+  const [openId, setOpenId] = useState<string | null>(() => {
+    if (initialAssuntoId && baseAssuntos.some((a) => a.id === initialAssuntoId)) {
+      return initialAssuntoId
+    }
+    return 'visao-geral'
+  })
   const [showHistory, setShowHistory] = useState(false)
   const [markedRead, setMarkedRead] = useState(false)
 
   useEffect(() => {
-    if (initialAssuntoId) {
+    if (
+      initialAssuntoId &&
+      (baseAssuntos.some((a) => a.id === initialAssuntoId) ||
+        (isAdminPrincipal && initialAssuntoId === DOC_CIBERSEGURANCA.id))
+    ) {
       setOpenId(initialAssuntoId)
       const t = window.setTimeout(() => {
         document
@@ -82,11 +101,11 @@ export function DocumentacaoSistemaSection({
       return () => window.clearTimeout(t)
     }
     return undefined
-  }, [initialAssuntoId])
+  }, [initialAssuntoId, baseAssuntos, isAdminPrincipal])
 
-  // Registra silenciosamente a leitura da versão atual para apagar o aviso de atualização
+  // Registro de leitura da documentação interna apenas para o administrador principal
   useEffect(() => {
-    if (!psicologoId) return
+    if (!isAdminPrincipal || !psicologoId) return
     void neon
       .from('documentacao_leitura_admin')
       .upsert(
@@ -103,16 +122,16 @@ export function DocumentacaoSistemaSection({
           onMarkedRead?.()
         }
       })
-  }, [psicologoId, onMarkedRead])
+  }, [isAdminPrincipal, psicologoId, onMarkedRead])
 
   const normQuery = normalize(search.trim())
   const filteredSistema = useMemo(
-    () => DOC_ASSUNTOS_SISTEMA.filter((a) => topicMatchesQuery(a, normQuery)),
-    [normQuery],
+    () => baseAssuntos.filter((a) => topicMatchesQuery(a, normQuery)),
+    [baseAssuntos, normQuery],
   )
   const showSecurityDoc = useMemo(
-    () => topicMatchesQuery(DOC_CIBERSEGURANCA, normQuery),
-    [normQuery],
+    () => isAdminPrincipal && topicMatchesQuery(DOC_CIBERSEGURANCA, normQuery),
+    [isAdminPrincipal, normQuery],
   )
 
   function renderTopicCard(assunto: DocAssunto, isSecurity = false) {
@@ -143,9 +162,11 @@ export function DocumentacaoSistemaSection({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
                 <Badge tone={isSecurity ? 'blue' : 'slate'}>{assunto.categoria}</Badge>
-                {assunto.pendenciasOuLimites && assunto.pendenciasOuLimites.length > 0 && (
-                  <Badge tone="amber">Tem pendência/limite</Badge>
-                )}
+                {isAdminPrincipal &&
+                  assunto.pendenciasOuLimites &&
+                  assunto.pendenciasOuLimites.length > 0 && (
+                    <Badge tone="amber">Tem pendência/limite</Badge>
+                  )}
               </div>
               <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
                 {assunto.titulo}
@@ -169,11 +190,15 @@ export function DocumentacaoSistemaSection({
                 size="sm"
                 variant="outline"
                 onClick={() =>
-                  isSecurity ? exportarPdfCiberseguranca() : exportarPdfAssunto(assunto)
+                  isSecurity && isAdminPrincipal
+                    ? exportarPdfCiberseguranca()
+                    : exportarPdfAssunto(assunto, isAdminPrincipal)
                 }
               >
                 <FileDown className="h-3.5 w-3.5" />
-                {isSecurity ? 'Baixar PDF de Cibersegurança' : 'Baixar PDF deste assunto'}
+                {isSecurity && isAdminPrincipal
+                  ? 'Baixar PDF de Cibersegurança'
+                  : 'Baixar PDF deste assunto'}
               </Button>
             </div>
 
@@ -197,14 +222,14 @@ export function DocumentacaoSistemaSection({
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-1">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                A lógica por trás
+                Por que funciona assim
               </h4>
               <p className="text-sm text-slate-700 leading-relaxed">{assunto.logicaPorTras}</p>
             </div>
 
             <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 space-y-1">
               <h4 className="text-xs font-bold uppercase tracking-wider text-rose-800">
-                O que nunca pode acontecer
+                Regras importantes
               </h4>
               <ul className="list-disc pl-5 space-y-1 text-sm text-rose-900">
                 {assunto.nuncaPodeAcontecer.map((item, i) => (
@@ -213,18 +238,20 @@ export function DocumentacaoSistemaSection({
               </ul>
             </div>
 
-            {assunto.pendenciasOuLimites && assunto.pendenciasOuLimites.length > 0 && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 space-y-1">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-amber-900">
-                  Pendências conhecidas e o que ainda não existe
-                </h4>
-                <ul className="list-disc pl-5 space-y-1 text-sm text-amber-950">
-                  {assunto.pendenciasOuLimites.map((item, i) => (
-                    <li key={i}>{item}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            {isAdminPrincipal &&
+              assunto.pendenciasOuLimites &&
+              assunto.pendenciasOuLimites.length > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 space-y-1">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-amber-900">
+                    Pendências conhecidas e o que ainda não existe
+                  </h4>
+                  <ul className="list-disc pl-5 space-y-1 text-sm text-amber-950">
+                    {assunto.pendenciasOuLimites.map((item, i) => (
+                      <li key={i}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
           </CardContent>
         )}
       </Card>
@@ -243,7 +270,7 @@ export function DocumentacaoSistemaSection({
                 Versão {DOC_VERSION}
               </Badge>
               <span className="text-xs text-slate-500">Atualizada em {DOC_DATE}</span>
-              {markedRead && (
+              {isAdminPrincipal && markedRead && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
                   <CheckCircle2 className="h-3 w-3" />
                   Versão atual lida
@@ -251,25 +278,38 @@ export function DocumentacaoSistemaSection({
               )}
             </div>
             <p className="text-sm text-slate-600">
-              Área interna restrita ao administrador principal e colaboradores autorizados. Sem
-              senhas, chaves, tokens, códigos de recuperação ou dados pessoais.
+              {isAdminPrincipal
+                ? 'Documentação completa e técnica exclusiva do administrador principal. Sem senhas, chaves, tokens, códigos de recuperação ou dados pessoais.'
+                : 'Guia simples de como usar cada recurso do GimPsique no seu dia a dia. Sem dados de pacientes.'}
             </p>
           </div>
 
           <div className="flex flex-wrap gap-2 shrink-0">
-            <Button type="button" size="sm" onClick={exportarPdfCompleto}>
-              <Download className="h-4 w-4" />
-              PDF Completo
-            </Button>
             <Button
               type="button"
               size="sm"
-              variant="outline"
-              onClick={exportarPdfCiberseguranca}
+              onClick={() =>
+                exportarPdfCompleto({
+                  assuntos: baseAssuntos,
+                  historico: baseHistorico,
+                  isAdmin: isAdminPrincipal,
+                })
+              }
             >
-              <ShieldCheck className="h-4 w-4" />
-              PDF Cibersegurança
+              <Download className="h-4 w-4" />
+              {isAdminPrincipal ? 'PDF Completo' : 'Baixar Guia em PDF'}
             </Button>
+            {isAdminPrincipal && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={exportarPdfCiberseguranca}
+              >
+                <ShieldCheck className="h-4 w-4" />
+                PDF Cibersegurança
+              </Button>
+            )}
           </div>
         </div>
 
@@ -280,7 +320,11 @@ export function DocumentacaoSistemaSection({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar assunto por palavra (ex.: Receita Saúde, Thami, 2FA, backup...)"
+              placeholder={
+                isAdminPrincipal
+                  ? 'Buscar assunto por palavra (ex.: Receita Saúde, Thami, 2FA, backup...)'
+                  : 'Buscar assunto por palavra (ex.: Agenda, Receita Saúde, Página Pública, backup...)'
+              }
               className="pl-9"
             />
           </div>
@@ -292,7 +336,7 @@ export function DocumentacaoSistemaSection({
             className="shrink-0 h-11"
           >
             <History className="h-4 w-4" />
-            Histórico ({DOC_HISTORICO.length})
+            Novidades ({baseHistorico.length})
           </Button>
         </div>
 
@@ -302,7 +346,7 @@ export function DocumentacaoSistemaSection({
               O que mudou nas últimas versões
             </h4>
             <ul className="space-y-2 text-xs text-slate-700">
-              {DOC_HISTORICO.map((h) => (
+              {baseHistorico.map((h) => (
                 <li
                   key={h.versao}
                   className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-slate-100 pb-2 last:border-0 last:pb-0"
@@ -334,7 +378,7 @@ export function DocumentacaoSistemaSection({
         )}
       </div>
 
-      {/* Documento separado de Cibersegurança em destaque */}
+      {/* Documento separado de Cibersegurança em destaque (somente administrador principal) */}
       {showSecurityDoc && (
         <div className="space-y-2">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1">
@@ -344,10 +388,12 @@ export function DocumentacaoSistemaSection({
         </div>
       )}
 
-      {/* Demais assuntos do sistema */}
+      {/* Assuntos visíveis para este perfil */}
       <div className="space-y-2">
         <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1">
-          Assuntos do sistema ({filteredSistema.length} de {DOC_ASSUNTOS_SISTEMA.length})
+          {isAdminPrincipal
+            ? `Assuntos do sistema (${filteredSistema.length} de ${baseAssuntos.length})`
+            : `Guias de uso (${filteredSistema.length} de ${baseAssuntos.length})`}
         </p>
         {filteredSistema.length === 0 && !showSecurityDoc ? (
           <Alert tone="info">

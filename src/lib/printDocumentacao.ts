@@ -5,6 +5,7 @@ import {
   DOC_HISTORICO,
   DOC_VERSION,
   type DocAssunto,
+  type DocHistoricoItem,
 } from '@/data/documentacaoSistema'
 
 function escapeHtml(value: string): string {
@@ -16,7 +17,7 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;')
 }
 
-function renderTopicHtml(assunto: DocAssunto): string {
+function renderTopicHtml(assunto: DocAssunto, isAdmin = false): string {
   const stepsHtml = assunto.comoFunciona
     .map((s) => `<li>${escapeHtml(s)}</li>`)
     .join('')
@@ -24,7 +25,7 @@ function renderTopicHtml(assunto: DocAssunto): string {
     .map((s) => `<li>${escapeHtml(s)}</li>`)
     .join('')
   const pendingHtml =
-    assunto.pendenciasOuLimites && assunto.pendenciasOuLimites.length > 0
+    isAdmin && assunto.pendenciasOuLimites && assunto.pendenciasOuLimites.length > 0
       ? `
         <div class="block warn">
           <h3>Pendências conhecidas e o que ainda não existe</h3>
@@ -55,12 +56,12 @@ function renderTopicHtml(assunto: DocAssunto): string {
       </div>
 
       <div class="block soft">
-        <h3>A lógica por trás</h3>
+        <h3>${isAdmin ? 'A lógica por trás' : 'Por que funciona assim'}</h3>
         <p>${escapeHtml(assunto.logicaPorTras)}</p>
       </div>
 
       <div class="block danger">
-        <h3>O que nunca pode acontecer</h3>
+        <h3>${isAdmin ? 'O que nunca pode acontecer' : 'Regras importantes'}</h3>
         <ul>${neverHtml}</ul>
       </div>
 
@@ -75,6 +76,7 @@ function openDocPdfWindow(params: {
   coverSubtitle: string
   coverTag: string
   bodyHtml: string
+  isAdmin?: boolean
 }) {
   const win = window.open('', '_blank', 'width=900,height=1000')
   if (!win) {
@@ -327,8 +329,11 @@ function openDocPdfWindow(params: {
           <div><strong>Gerado em</strong>${escapeHtml(generatedAt)}</div>
         </div>
         <p class="cover-note">
-          Documento interno restrito à administração e colaboradores autorizados do GimPsique.
-          Não contém senhas, chaves, tokens, códigos de recuperação, dados de pacientes nem dados de psicólogos.
+          ${
+            params.isAdmin
+              ? 'Documento interno restrito ao administrador principal do GimPsique. Não contém senhas, chaves, tokens, códigos de recuperação, dados de pacientes nem dados de psicólogos.'
+              : 'Guia de uso do GimPsique para o dia a dia do consultório. Não contém senhas nem dados de pacientes.'
+          }
         </p>
       </div>
     </div>
@@ -336,7 +341,7 @@ function openDocPdfWindow(params: {
     ${params.bodyHtml}
 
     <footer class="doc-footer">
-      GimPsique · SISTEMA PARA PSICÓLOGOS • Documentação interna v${escapeHtml(DOC_VERSION)} (${escapeHtml(DOC_DATE)})
+      GimPsique · SISTEMA PARA PSICÓLOGOS • ${params.isAdmin ? 'Documentação interna' : 'Guia de uso'} v${escapeHtml(DOC_VERSION)} (${escapeHtml(DOC_DATE)})
     </footer>
   </div>
 </body>
@@ -347,13 +352,16 @@ function openDocPdfWindow(params: {
   win.document.close()
 }
 
-export function exportarPdfAssunto(assunto: DocAssunto) {
+export function exportarPdfAssunto(assunto: DocAssunto, isAdmin = false) {
   openDocPdfWindow({
     windowTitle: `GimPsique: ${assunto.numero} ${assunto.titulo} (v${DOC_VERSION})`,
-    coverTag: `Documentação do Sistema • Parte ${assunto.numero}`,
+    coverTag: isAdmin
+      ? `Documentação do Sistema • Parte ${assunto.numero}`
+      : `Guia de Uso • Parte ${assunto.numero}`,
     coverTitle: assunto.titulo,
     coverSubtitle: assunto.resumo,
-    bodyHtml: renderTopicHtml(assunto),
+    bodyHtml: renderTopicHtml(assunto, isAdmin),
+    isAdmin,
   })
 }
 
@@ -363,39 +371,60 @@ export function exportarPdfCiberseguranca() {
     coverTag: 'Documento Separado • Cibersegurança',
     coverTitle: DOC_CIBERSEGURANCA.titulo,
     coverSubtitle: DOC_CIBERSEGURANCA.resumo,
-    bodyHtml: renderTopicHtml(DOC_CIBERSEGURANCA),
+    bodyHtml: renderTopicHtml(DOC_CIBERSEGURANCA, true),
+    isAdmin: true,
   })
 }
 
-export function exportarPdfCompleto() {
-  const tocRows = DOC_ASSUNTOS_SISTEMA.map(
-    (a) =>
-      `<div class="toc-item"><span><strong>${escapeHtml(a.numero)}.</strong> ${escapeHtml(a.titulo)}</span><span>${escapeHtml(a.categoria)}</span></div>`,
-  ).join('')
-  const histRows = DOC_HISTORICO.map(
-    (h) =>
-      `<li><strong>v${escapeHtml(h.versao)} (${escapeHtml(h.data)}), ${escapeHtml(h.titulo)}:</strong> ${escapeHtml(h.resumo)}</li>`,
-  ).join('')
+export function exportarPdfCompleto(options?: {
+  assuntos?: DocAssunto[]
+  historico?: DocHistoricoItem[]
+  isAdmin?: boolean
+}) {
+  const isAdmin = Boolean(options?.isAdmin)
+  const assuntos = options?.assuntos ?? DOC_ASSUNTOS_SISTEMA
+  const historico = options?.historico ?? DOC_HISTORICO
+
+  const tocRows = assuntos
+    .map(
+      (a) =>
+        `<div class="toc-item"><span><strong>${escapeHtml(a.numero)}.</strong> ${escapeHtml(a.titulo)}</span><span>${escapeHtml(a.categoria)}</span></div>`,
+    )
+    .join('')
+  const histRows = historico
+    .map(
+      (h) =>
+        `<li><strong>v${escapeHtml(h.versao)} (${escapeHtml(h.data)}), ${escapeHtml(h.titulo)}:</strong> ${escapeHtml(h.resumo)}</li>`,
+    )
+    .join('')
 
   const bodyHtml = `
     <div class="toc">
       <h2>Sumário</h2>
       ${tocRows}
-      <h2 style="margin-top: 22px;">Histórico de versões</h2>
+      <h2 style="margin-top: 22px;">${isAdmin ? 'Histórico de versões' : 'Últimas novidades'}</h2>
       <ul style="font-size: 9.5pt; line-height: 1.5; padding-left: 18px;">${histRows}</ul>
-      <p style="font-size: 9pt; color: #64748b; margin-top: 14px;">
+      ${
+        isAdmin
+          ? `<p style="font-size: 9pt; color: #64748b; margin-top: 14px;">
         A documentação de Cibersegurança possui PDF separado próprio, disponível em Configurações → Documentação do sistema.
-      </p>
+      </p>`
+          : ''
+      }
     </div>
-    ${DOC_ASSUNTOS_SISTEMA.map(renderTopicHtml).join('')}
+    ${assuntos.map((a) => renderTopicHtml(a, isAdmin)).join('')}
   `
 
   openDocPdfWindow({
-    windowTitle: `GimPsique: Documentação Completa do Sistema (v${DOC_VERSION})`,
-    coverTag: 'Documentação Completa • Interno',
-    coverTitle: 'Documentação Completa do Sistema',
-    coverSubtitle:
-      'Explicação simples e honesta de cada área do GimPsique, passo a passo, lógica de negócio, regras de segurança e operação.',
+    windowTitle: isAdmin
+      ? `GimPsique: Documentação Completa do Sistema (v${DOC_VERSION})`
+      : `GimPsique: Guia de Uso do Sistema (v${DOC_VERSION})`,
+    coverTag: isAdmin ? 'Documentação Completa • Interno' : 'Guia de Uso • GimPsique',
+    coverTitle: isAdmin ? 'Documentação Completa do Sistema' : 'Guia de Uso do GimPsique',
+    coverSubtitle: isAdmin
+      ? 'Explicação simples e honesta de cada área do GimPsique, passo a passo, lógica de negócio, regras de segurança e operação.'
+      : 'Explicação em português simples de cada recurso do GimPsique para organizar seu consultório no dia a dia.',
     bodyHtml,
+    isAdmin,
   })
 }

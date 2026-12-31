@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { CheckCircle2, Info, AlertCircle, X } from 'lucide-react'
+import { humanizeErrorMessage } from '@/lib/errorMessages'
 import { cn } from '@/lib/utils'
 
 export type ToastTone = 'success' | 'info' | 'error'
@@ -42,7 +43,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const showToast = useCallback(
     (message: string, tone: ToastTone = 'success', durationMs = 3400) => {
-      const clean = message.trim()
+      const clean = (tone === 'error' ? humanizeErrorMessage(message) : message).trim()
       if (!clean) return
       const id = Date.now() + Math.floor(Math.random() * 10000)
       setToasts((prev) => [...prev.slice(-2), { id, message: clean, tone }])
