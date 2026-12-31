@@ -175,65 +175,67 @@ function createDendritesForNeuron(
   const branches: DendriteBranch[] = []
   const count = scale >= 0.85 ? 7 : 6
 
-  // Distribui os galhinhos ao redor do corpo celular, deixando a saída do axônio limpa
-  const startArc = axonExitAngle + 0.68
-  const totalArc = Math.PI * 2 - 1.36
+  // Distribui galhinhos orgânicos ao redor do corpo celular, deixando a saída do axônio livre
+  const startArc = axonExitAngle + 0.72
+  const totalArc = Math.PI * 2 - 1.44
 
   for (let i = 0; i < count; i++) {
     const frac = i / (count - 1)
-    const wobble = Math.sin((i + 1) * 2.1 + seedOffset) * 0.14
+    const wobble = Math.sin((i + 1) * 2.35 + seedOffset * 1.4) * 0.2
     const angle = startArc + frac * totalArc + wobble
 
-    // Verifica se este galhinho aponta para a fenda sináptica de entrada
-    let isReceptive = false
+    // Deixa espaço limpo no setor onde o galho receptor ramificado encontra a fenda sináptica
     if (incomingAngle !== null) {
       const diff = Math.abs(Math.atan2(Math.sin(angle - incomingAngle), Math.cos(angle - incomingAngle)))
-      if (diff < 0.72) {
-        isReceptive = true
-      }
+      if (diff < 0.42) continue
     }
 
-    const len = (isReceptive ? 34 : 26 + ((i * 7 + seedOffset * 5) % 15)) * scale
+    const len = (24 + ((i * 11 + seedOffset * 7) % 18)) * scale
     const rootDist = somaRadius * 0.86
     const start: Point = {
       x: soma.x + Math.cos(angle) * rootDist,
       y: soma.y + Math.sin(angle) * rootDist,
     }
-    const bendDir = i % 2 === 0 ? 1 : -1
+    const bendDir = (i + seedOffset) % 2 === 0 ? 1 : -1
     const perp = angle + bendDir * (Math.PI / 2)
-    const curveAmt = (5 + ((i + seedOffset) % 4) * 2.4) * scale
+    // Curvatura orgânica acentuada para parecer galho de árvore, nunca antena reta
+    const curveAmt = (8.5 + ((i * 3 + seedOffset) % 4) * 2.8) * scale
+    const endAngle = angle + bendDir * (0.14 + ((i + seedOffset) % 3) * 0.05)
     const end: Point = {
-      x: soma.x + Math.cos(angle) * (rootDist + len),
-      y: soma.y + Math.sin(angle) * (rootDist + len),
+      x: soma.x + Math.cos(endAngle) * (rootDist + len),
+      y: soma.y + Math.sin(endAngle) * (rootDist + len),
     }
     const ctrl: Point = {
       x: (start.x + end.x) * 0.5 + Math.cos(perp) * curveAmt,
       y: (start.y + end.y) * 0.5 + Math.sin(perp) * curveAmt,
     }
 
-    // 2 sub-galhinhos delicados saindo do galho principal
+    // 2 a 3 sub-galhinhos curvos saindo em alturas e ângulos variados, como galho de árvore
     const twigs: DendriteBranch['twigs'] = []
     const twigSpecs = [
-      { originT: 0.48, deltaAngle: 0.46 * bendDir, lenFactor: 0.48 },
-      { originT: 0.72, deltaAngle: -0.44 * bendDir, lenFactor: 0.36 },
+      { originT: 0.42, deltaAngle: 0.54 * bendDir, lenFactor: 0.52 },
+      { originT: 0.66, deltaAngle: -0.52 * bendDir, lenFactor: 0.42 },
+      ...(i % 2 === 0 ? [{ originT: 0.8, deltaAngle: 0.36 * bendDir, lenFactor: 0.28 }] : []),
     ]
-    for (const ts of twigSpecs) {
+    for (let tIdx = 0; tIdx < twigSpecs.length; tIdx++) {
+      const ts = twigSpecs[tIdx]
       const origin = quadPoint(start, ctrl, end, ts.originT)
-      const twigAngle = angle + ts.deltaAngle
+      const twigAngle = endAngle + ts.deltaAngle
       const twigLen = len * ts.lenFactor
+      const twigPerp = twigAngle + (tIdx % 2 === 0 ? 1 : -1) * (Math.PI / 2)
       const twigEnd: Point = {
         x: origin.x + Math.cos(twigAngle) * twigLen,
         y: origin.y + Math.sin(twigAngle) * twigLen,
       }
       const twigCtrl: Point = {
-        x: (origin.x + twigEnd.x) * 0.5 + Math.cos(twigAngle + 1.2) * 3.2 * scale,
-        y: (origin.y + twigEnd.y) * 0.5 + Math.sin(twigAngle + 1.2) * 3.2 * scale,
+        x: (origin.x + twigEnd.x) * 0.5 + Math.cos(twigPerp) * 4.8 * scale,
+        y: (origin.y + twigEnd.y) * 0.5 + Math.sin(twigPerp) * 4.8 * scale,
       }
       twigs.push({
         originT: ts.originT,
         ctrl: twigCtrl,
         end: twigEnd,
-        width: Math.max(0.75, 1.05 * scale),
+        width: Math.max(0.72, (1.08 - tIdx * 0.14) * scale),
       })
     }
 
@@ -243,7 +245,7 @@ function createDendritesForNeuron(
       end,
       width: Math.max(1.05, 1.65 * scale),
       twigs,
-      receptive: isReceptive,
+      receptive: false,
     })
   }
 
@@ -275,191 +277,197 @@ function buildNeurons(width: number, height: number): ClassroomNeuron[] {
   const px = (fx: number) => fx * width
   const py = (fy: number) => fy * height
 
-  // Composições sob medida para deixar o centro 100% livre para título, subtítulo e botões
+  // Disposição orgânica e assimétrica: sem espelhamento lateral, com cadeia conectada
+  // atravessando por cima do título (nunca atrás do texto, botões ou WhatsApp).
   const blueprints: NeuronBlueprint[] = isMobile
     ? [
-        // Faixa superior aberta (bem acima do selo e título): par sináptico horizontal limpo
+        // N0 (topo esquerdo, nítido): atravessa em curva suave até N1 acima do selo
         {
           id: 0,
-          somaX: 0.14,
-          somaY: 0.052,
-          scale: 0.68 * sizeUnit,
+          somaX: 0.13,
+          somaY: 0.044,
+          scale: 0.7 * sizeUnit,
           depthAlpha: 0.96,
-          ctrl1X: 0.27,
-          ctrl1Y: 0.022,
-          ctrl2X: 0.42,
-          ctrl2Y: 0.062,
-          axonEndX: 0.56,
-          axonEndY: 0.048,
+          ctrl1X: 0.26,
+          ctrl1Y: 0.018,
+          ctrl2X: 0.38,
+          ctrl2Y: 0.072,
+          axonEndX: 0.49,
+          axonEndY: 0.056,
           targetNeuronId: 1,
         },
+        // N1 (topo direito mais recuado e um pouco mais baixo que N0): desce pela margem direita até N2
         {
           id: 1,
-          somaX: 0.82,
-          somaY: 0.056,
-          scale: 0.64 * sizeUnit,
-          depthAlpha: 0.92,
-          ctrl1X: 0.91,
-          ctrl1Y: 0.11,
+          somaX: 0.76,
+          somaY: 0.064,
+          scale: 0.58 * sizeUnit,
+          depthAlpha: 0.84,
+          ctrl1X: 0.9,
+          ctrl1Y: 0.09,
           ctrl2X: 0.96,
-          ctrl2Y: 0.18,
-          axonEndX: 0.955,
-          axonEndY: 0.25,
-          targetNeuronId: 4,
-          incomingFromX: 0.56,
-          incomingFromY: 0.048,
+          ctrl2Y: 0.155,
+          axonEndX: 0.945,
+          axonEndY: 0.215,
+          targetNeuronId: 2,
+          incomingFromX: 0.49,
+          incomingFromY: 0.056,
         },
-        // Faixa inferior aberta (abaixo dos botões de atalho, sem sobrepor texto): segundo par sináptico
+        // N2 (meio-direito distante e suave ao fundo)
         {
           id: 2,
-          somaX: 0.15,
-          somaY: 0.946,
-          scale: 0.66 * sizeUnit,
-          depthAlpha: 0.94,
-          ctrl1X: 0.29,
-          ctrl1Y: 0.972,
-          ctrl2X: 0.45,
-          ctrl2Y: 0.928,
-          axonEndX: 0.58,
-          axonEndY: 0.946,
-          targetNeuronId: 3,
+          somaX: 0.945,
+          somaY: 0.34,
+          scale: 0.44 * sizeUnit,
+          depthAlpha: 0.36,
+          ctrl1X: 0.965,
+          ctrl1Y: 0.42,
+          ctrl2X: 0.925,
+          ctrl2Y: 0.47,
+          axonEndX: 0.935,
+          axonEndY: 0.54,
+          targetNeuronId: null,
+          incomingFromX: 0.945,
+          incomingFromY: 0.215,
         },
+        // N3 (faixa inferior direita, longe da pílula do WhatsApp, flui da direita para a esquerda)
         {
           id: 3,
-          somaX: 0.83,
+          somaX: 0.77,
           somaY: 0.946,
-          scale: 0.62 * sizeUnit,
-          depthAlpha: 0.88,
-          ctrl1X: 0.91,
-          ctrl1Y: 0.9,
-          ctrl2X: 0.955,
-          ctrl2Y: 0.84,
-          axonEndX: 0.955,
-          axonEndY: 0.77,
-          targetNeuronId: null,
-          incomingFromX: 0.58,
-          incomingFromY: 0.946,
+          scale: 0.64 * sizeUnit,
+          depthAlpha: 0.92,
+          ctrl1X: 0.65,
+          ctrl1Y: 0.976,
+          ctrl2X: 0.53,
+          ctrl2Y: 0.92,
+          axonEndX: 0.43,
+          axonEndY: 0.938,
+          targetNeuronId: 4,
         },
-        // Neurônio menor e mais apagado ao fundo na borda direita
+        // N4 (faixa inferior esquerda, recebe de N3)
         {
           id: 4,
-          somaX: 0.955,
-          somaY: 0.39,
-          scale: 0.44 * sizeUnit,
-          depthAlpha: 0.34,
-          ctrl1X: 0.965,
-          ctrl1Y: 0.49,
-          ctrl2X: 0.94,
-          ctrl2Y: 0.58,
-          axonEndX: 0.93,
-          axonEndY: 0.66,
+          somaX: 0.17,
+          somaY: 0.954,
+          scale: 0.54 * sizeUnit,
+          depthAlpha: 0.76,
+          ctrl1X: 0.1,
+          ctrl1Y: 0.94,
+          ctrl2X: 0.07,
+          ctrl2Y: 0.915,
+          axonEndX: 0.05,
+          axonEndY: 0.89,
           targetNeuronId: null,
-          incomingFromX: 0.955,
-          incomingFromY: 0.25,
+          incomingFromX: 0.43,
+          incomingFromY: 0.938,
         },
       ]
     : [
-        // 6 neurônios no computador/tablet:
-        // 2 maiores e bem nítidos nas laterais (0 e 2), 2 parceiros claros embaixo (1 e 3)
-        // e 2 menores e mais apagados ao fundo superior (4 e 5), sem nada atrás do título central.
+        // 6 neurônios em rede viva assimétrica e conectada entre os dois lados por cima do título:
+        // N0 (inferior-esquerdo distante) -> N1 (médio-esquerdo grande e nítido)
+        // -> N2 (ponte superior acima do selo) -> N3 (superior-direito mais suave)
+        // -> N4 (médio-baixo direito grande e nítido) -> N5 (inferior-direito recuado, acima do WhatsApp).
 
-        // N0: Grande e nítido na lateral esquerda superior -> envia axônio comprido até N1
+        // N0: Mais baixo e recuado na esquerda, ao fundo suave, alimenta N1 subindo em S orgânico
         {
           id: 0,
-          somaX: 0.088,
-          somaY: 0.25,
-          scale: 1.05 * sizeUnit,
-          depthAlpha: 1.0,
-          ctrl1X: 0.135,
-          ctrl1Y: 0.36,
-          ctrl2X: 0.085,
-          ctrl2Y: 0.47,
-          axonEndX: 0.125,
-          axonEndY: 0.575,
+          somaX: 0.135,
+          somaY: 0.72,
+          scale: 0.68 * sizeUnit,
+          depthAlpha: 0.5,
+          ctrl1X: 0.075,
+          ctrl1Y: 0.635,
+          ctrl2X: 0.14,
+          ctrl2Y: 0.555,
+          axonEndX: 0.098,
+          axonEndY: 0.485,
           targetNeuronId: 1,
-          incomingFromX: 0.18,
-          incomingFromY: 0.15,
         },
-        // N1: Parceiro claro na lateral esquerda inferior (recebe sinapse de N0 com fenda visível)
+        // N1: Grande e nítido na lateral esquerda (altura média-alta), envia axônio curvo até a ponte superior N2
         {
           id: 1,
-          somaX: 0.105,
-          somaY: 0.745,
-          scale: 0.88 * sizeUnit,
-          depthAlpha: 0.84,
-          ctrl1X: 0.07,
-          ctrl1Y: 0.83,
-          ctrl2X: 0.045,
-          ctrl2Y: 0.89,
-          axonEndX: 0.025,
-          axonEndY: 0.94,
-          targetNeuronId: null,
-          incomingFromX: 0.125,
-          incomingFromY: 0.575,
+          somaX: 0.088,
+          somaY: 0.34,
+          scale: 1.06 * sizeUnit,
+          depthAlpha: 1.0,
+          ctrl1X: 0.068,
+          ctrl1Y: 0.2,
+          ctrl2X: 0.155,
+          ctrl2Y: 0.115,
+          axonEndX: 0.245,
+          axonEndY: 0.072,
+          targetNeuronId: 2,
+          incomingFromX: 0.098,
+          incomingFromY: 0.485,
         },
-        // N2: Grande e nítido na lateral direita superior -> envia axônio comprido até N3
+        // N2: Ponte superior limpa acima do selo (nunca atrás do texto), cruza o topo até N3
         {
           id: 2,
-          somaX: 0.912,
-          somaY: 0.27,
-          scale: 1.05 * sizeUnit,
-          depthAlpha: 1.0,
-          ctrl1X: 0.865,
-          ctrl1Y: 0.38,
-          ctrl2X: 0.915,
-          ctrl2Y: 0.49,
-          axonEndX: 0.875,
-          axonEndY: 0.595,
+          somaX: 0.37,
+          somaY: 0.054,
+          scale: 0.76 * sizeUnit,
+          depthAlpha: 0.84,
+          ctrl1X: 0.47,
+          ctrl1Y: 0.022,
+          ctrl2X: 0.565,
+          ctrl2Y: 0.082,
+          axonEndX: 0.665,
+          axonEndY: 0.064,
           targetNeuronId: 3,
-          incomingFromX: 0.82,
-          incomingFromY: 0.16,
+          incomingFromX: 0.245,
+          incomingFromY: 0.072,
         },
-        // N3: Parceiro claro na lateral direita inferior (recebe sinapse de N2 com fenda visível)
+        // N3: Superior-direito mais distante e suave, em altura diferente de N1 e N2, conecta em N4
         {
           id: 3,
-          somaX: 0.895,
-          somaY: 0.765,
-          scale: 0.88 * sizeUnit,
-          depthAlpha: 0.84,
-          ctrl1X: 0.93,
-          ctrl1Y: 0.84,
-          ctrl2X: 0.955,
-          ctrl2Y: 0.9,
-          axonEndX: 0.975,
-          axonEndY: 0.945,
-          targetNeuronId: null,
-          incomingFromX: 0.875,
-          incomingFromY: 0.595,
+          somaX: 0.795,
+          somaY: 0.102,
+          scale: 0.64 * sizeUnit,
+          depthAlpha: 0.56,
+          ctrl1X: 0.875,
+          ctrl1Y: 0.14,
+          ctrl2X: 0.855,
+          ctrl2Y: 0.225,
+          axonEndX: 0.892,
+          axonEndY: 0.295,
+          targetNeuronId: 4,
+          incomingFromX: 0.665,
+          incomingFromY: 0.064,
         },
-        // N4: Menor e mais apagado ao fundo (canto superior esquerdo, mais distante -> conecta em N0)
+        // N4: Grande e nítido na lateral direita (mais baixo que N1), envia axônio em S curvo para N5
         {
           id: 4,
-          somaX: 0.215,
-          somaY: 0.105,
-          scale: 0.62 * sizeUnit,
-          depthAlpha: 0.42,
-          ctrl1X: 0.185,
-          ctrl1Y: 0.135,
-          ctrl2X: 0.165,
-          ctrl2Y: 0.16,
-          axonEndX: 0.145,
-          axonEndY: 0.185,
-          targetNeuronId: 0,
+          somaX: 0.905,
+          somaY: 0.455,
+          scale: 1.0 * sizeUnit,
+          depthAlpha: 1.0,
+          ctrl1X: 0.942,
+          ctrl1Y: 0.545,
+          ctrl2X: 0.848,
+          ctrl2Y: 0.615,
+          axonEndX: 0.872,
+          axonEndY: 0.68,
+          targetNeuronId: 5,
+          incomingFromX: 0.892,
+          incomingFromY: 0.295,
         },
-        // N5: Menor e mais apagado ao fundo (canto superior direito, mais distante -> conecta em N2)
+        // N5: Inferior-direito mais recuado e calmo, acima da faixa inferior e longe do botão WhatsApp
         {
           id: 5,
-          somaX: 0.785,
-          somaY: 0.115,
-          scale: 0.62 * sizeUnit,
-          depthAlpha: 0.42,
-          ctrl1X: 0.815,
-          ctrl1Y: 0.145,
-          ctrl2X: 0.835,
-          ctrl2Y: 0.175,
-          axonEndX: 0.855,
-          axonEndY: 0.2,
-          targetNeuronId: 2,
+          somaX: 0.875,
+          somaY: 0.795,
+          scale: 0.72 * sizeUnit,
+          depthAlpha: 0.72,
+          ctrl1X: 0.835,
+          ctrl1Y: 0.83,
+          ctrl2X: 0.795,
+          ctrl2Y: 0.795,
+          axonEndX: 0.755,
+          axonEndY: 0.818,
+          targetNeuronId: null,
+          incomingFromX: 0.872,
+          incomingFromY: 0.68,
         },
       ]
 
@@ -533,75 +541,127 @@ function buildNeurons(width: number, height: number): ClassroomNeuron[] {
       const availableForTerminal = Math.max(12, distToTargetSoma - receptorDistFromTargetSoma - cleftGap)
       const branchLen = Math.min(28 * n.scale, Math.max(14 * n.scale, availableForTerminal))
 
-      // Cria 3 bolinhas terminais em leque suave e 3 galhinhos receptivos alinhados do outro lado do espacinho
-      const spreadAngles = [-0.46, 0, 0.46]
+      // Cria 3 terminações curvas irregulares (como galhos orgânicos) com bolinhas na ponta
+      const spreadAngles = [-0.58, -0.05, 0.5]
+      const lenFactors = [0.92, 1.08, 0.84]
       const terminals: TerminalBranch[] = []
+      const receptorTips: Point[] = []
 
       for (let k = 0; k < spreadAngles.length; k++) {
         const a = dirAngle + spreadAngles[k]
+        const segLen = branchLen * lenFactors[k]
         const bouton: Point = {
-          x: n.axon.p3.x + Math.cos(a) * branchLen,
-          y: n.axon.p3.y + Math.sin(a) * branchLen,
+          x: n.axon.p3.x + Math.cos(a) * segLen,
+          y: n.axon.p3.y + Math.sin(a) * segLen,
         }
+        const perp = a + (k === 1 ? 1 : k === 0 ? -1 : 1) * (Math.PI / 2)
+        const bend = (k === 1 ? 5.5 : 7.5) * n.scale
         const ctrl: Point = {
-          x: n.axon.p3.x + Math.cos(dirAngle + spreadAngles[k] * 0.45) * (branchLen * 0.55),
-          y: n.axon.p3.y + Math.sin(dirAngle + spreadAngles[k] * 0.45) * (branchLen * 0.55),
+          x: (n.axon.p3.x + bouton.x) * 0.5 + Math.cos(perp) * bend,
+          y: (n.axon.p3.y + bouton.y) * 0.5 + Math.sin(perp) * bend,
         }
 
         // Ponta do galho receptor do próximo neurônio do outro lado da fenda visível
         const receptorTip: Point = {
-          x: bouton.x + Math.cos(dirAngle) * cleftGap,
-          y: bouton.y + Math.sin(dirAngle) * cleftGap,
+          x: bouton.x + Math.cos(dirAngle + spreadAngles[k] * 0.25) * cleftGap,
+          y: bouton.y + Math.sin(dirAngle + spreadAngles[k] * 0.25) * cleftGap,
         }
-
-        // Adiciona um galhinho receptor dedicado no neurônio alvo que termina exatamente na borda da fenda
-        const receptorRootAngle = Math.atan2(receptorTip.y - target.soma.y, receptorTip.x - target.soma.x)
-        const receptorStart: Point = {
-          x: target.soma.x + Math.cos(receptorRootAngle) * (target.somaRadius * 0.85),
-          y: target.soma.y + Math.sin(receptorRootAngle) * (target.somaRadius * 0.85),
-        }
-        const receptorCtrl: Point = {
-          x: (receptorStart.x + receptorTip.x) * 0.5 + Math.cos(receptorRootAngle + (k - 1) * 1.15) * 9 * target.scale,
-          y: (receptorStart.y + receptorTip.y) * 0.5 + Math.sin(receptorRootAngle + (k - 1) * 1.15) * 9 * target.scale,
-        }
-        target.dendrites.push({
-          start: receptorStart,
-          ctrl: receptorCtrl,
-          end: receptorTip,
-          width: Math.max(1.0, 1.45 * target.scale),
-          twigs: [],
-          receptive: true,
-        })
+        receptorTips.push(receptorTip)
 
         terminals.push({
           start: n.axon.p3,
           ctrl,
           bouton,
-          boutonRadius: Math.max(2.1, 3.0 * n.scale),
+          boutonRadius: Math.max(2.1, (2.85 + (k === 1 ? 0.25 : 0)) * n.scale),
           receptorTip,
         })
       }
 
+      // Em vez de 3 linhas retas paralelas, cria um galho receptor curvo e ramificado como árvore
+      const midTip = receptorTips[1] ?? receptorTips[0]
+      const trunkAngle = Math.atan2(midTip.y - target.soma.y, midTip.x - target.soma.x)
+      const trunkStart: Point = {
+        x: target.soma.x + Math.cos(trunkAngle) * (target.somaRadius * 0.85),
+        y: target.soma.y + Math.sin(trunkAngle) * (target.somaRadius * 0.85),
+      }
+      const trunkPerp = trunkAngle + (n.id % 2 === 0 ? 1 : -1) * (Math.PI / 2)
+      const trunkCtrl: Point = {
+        x: (trunkStart.x + midTip.x) * 0.5 + Math.cos(trunkPerp) * 9 * target.scale,
+        y: (trunkStart.y + midTip.y) * 0.5 + Math.sin(trunkPerp) * 9 * target.scale,
+      }
+
+      // Sub-galhos curvos saindo do tronco principal até as pontas receptoras laterais
+      const receptorTwigs: DendriteBranch['twigs'] = []
+      const sideSpecs = [
+        { tip: receptorTips[0], originT: 0.44, bendSign: -1 },
+        { tip: receptorTips[2], originT: 0.52, bendSign: 1 },
+      ]
+      for (const spec of sideSpecs) {
+        if (!spec.tip) continue
+        const origin = quadPoint(trunkStart, trunkCtrl, midTip, spec.originT)
+        const sa = Math.atan2(spec.tip.y - origin.y, spec.tip.x - origin.x)
+        const sPerp = sa + spec.bendSign * (Math.PI / 2)
+        receptorTwigs.push({
+          originT: spec.originT,
+          ctrl: {
+            x: (origin.x + spec.tip.x) * 0.5 + Math.cos(sPerp) * 7.5 * target.scale,
+            y: (origin.y + spec.tip.y) * 0.5 + Math.sin(sPerp) * 7.5 * target.scale,
+          },
+          end: spec.tip,
+          width: Math.max(0.95, 1.3 * target.scale),
+        })
+      }
+
+      // Adiciona também um brotinho lateral delicado para reforçar o desenho orgânico de galho
+      const extraOrigin = quadPoint(trunkStart, trunkCtrl, midTip, 0.32)
+      const extraAngle = trunkAngle + (n.id % 2 === 0 ? -0.78 : 0.78)
+      const extraLen = 14 * target.scale
+      const extraEnd: Point = {
+        x: extraOrigin.x + Math.cos(extraAngle) * extraLen,
+        y: extraOrigin.y + Math.sin(extraAngle) * extraLen,
+      }
+      receptorTwigs.push({
+        originT: 0.32,
+        ctrl: {
+          x: (extraOrigin.x + extraEnd.x) * 0.5 + Math.cos(extraAngle + 1.2) * 3.5 * target.scale,
+          y: (extraOrigin.y + extraEnd.y) * 0.5 + Math.sin(extraAngle + 1.2) * 3.5 * target.scale,
+        },
+        end: extraEnd,
+        width: Math.max(0.75, 0.95 * target.scale),
+      })
+
+      target.dendrites.push({
+        start: trunkStart,
+        ctrl: trunkCtrl,
+        end: midTip,
+        width: Math.max(1.15, 1.65 * target.scale),
+        twigs: receptorTwigs,
+        receptive: true,
+      })
+
       n.terminals = terminals
     } else {
-      // Terminação suave livre na borda da tela (também com 3 bolinhas discretas)
-      const spreadAngles = [-0.42, 0, 0.42]
-      const branchLen = 18 * n.scale
-      n.terminals = spreadAngles.map((da) => {
+      // Terminação suave livre (galhinhos curvos e irregulares com bolinhas discretas)
+      const spreadAngles = [-0.54, -0.06, 0.48]
+      const lenFactors = [0.88, 1.08, 0.82]
+      const branchLen = 19 * n.scale
+      n.terminals = spreadAngles.map((da, k) => {
         const a = endAngle + da
+        const segLen = branchLen * lenFactors[k]
         const bouton: Point = {
-          x: n.axon.p3.x + Math.cos(a) * branchLen,
-          y: n.axon.p3.y + Math.sin(a) * branchLen,
+          x: n.axon.p3.x + Math.cos(a) * segLen,
+          y: n.axon.p3.y + Math.sin(a) * segLen,
         }
+        const perp = a + (k === 0 ? -1 : 1) * (Math.PI / 2)
         const ctrl: Point = {
-          x: n.axon.p3.x + Math.cos(endAngle + da * 0.45) * (branchLen * 0.55),
-          y: n.axon.p3.y + Math.sin(endAngle + da * 0.45) * (branchLen * 0.55),
+          x: (n.axon.p3.x + bouton.x) * 0.5 + Math.cos(perp) * 5.2 * n.scale,
+          y: (n.axon.p3.y + bouton.y) * 0.5 + Math.sin(perp) * 5.2 * n.scale,
         }
         return {
           start: n.axon.p3,
           ctrl,
           bouton,
-          boutonRadius: Math.max(1.8, 2.5 * n.scale),
+          boutonRadius: Math.max(1.8, 2.45 * n.scale),
           receptorTip: null,
         }
       })
@@ -1014,9 +1074,9 @@ export function SynapseNetworkCanvas({ className = '' }: { className?: string })
               if (receiver) {
                 receiver.dendriteGlow = Math.max(receiver.dendriteGlow, dot.strength * 0.92)
                 receiver.somaTarget = Math.max(receiver.somaTarget, dot.strength * 0.88)
-                // Se o neurônio receptor também se conecta a outro (ex: N4 -> N0 -> N1), repassa o estímulo
-                if (dot.isPrimaryRelay && receiver.targetNeuronId !== null && dot.strength > 0.4) {
-                  fireNeuron(receiver.id, dot.strength * 0.82, dot.isUserTriggered)
+                // Se o neurônio receptor também se conecta a outro, repassa o estímulo pela cadeia viva
+                if (dot.isPrimaryRelay && receiver.targetNeuronId !== null && dot.strength > 0.28) {
+                  fireNeuron(receiver.id, dot.strength * 0.86, dot.isUserTriggered)
                 }
               }
             }
