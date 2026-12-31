@@ -23,6 +23,29 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_psicologos_pagina_publica_slug_unique
   ON public.psicologos (lower(pagina_publica_slug))
   WHERE pagina_publica_slug IS NOT NULL AND btrim(pagina_publica_slug) <> '';
 
+-- Corrige limite de repetição de regex do Postgres (máximo 255) na validação segura de URLs de imagem
+CREATE OR REPLACE FUNCTION public.gp_is_safe_image_url(p_url text)
+RETURNS boolean
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+BEGIN
+  IF p_url IS NULL OR btrim(p_url) = '' THEN
+    RETURN true;
+  END IF;
+  IF length(p_url) > 1800000 THEN
+    RETURN false;
+  END IF;
+  IF length(p_url) BETWEEN 11 AND 1024 AND p_url ~* '^https://[^[:space:]<>"]+$' THEN
+    RETURN true;
+  END IF;
+  IF p_url ~* '^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$' THEN
+    RETURN true;
+  END IF;
+  RETURN false;
+END;
+$$;
+
 -- Atualiza trigger de cadastro para impedir definição de bloqueio admin pelo cliente
 CREATE OR REPLACE FUNCTION public.gp_psicologos_lock_signup_privileges()
 RETURNS trigger
