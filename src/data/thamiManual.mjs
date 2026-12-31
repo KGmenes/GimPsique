@@ -11,8 +11,8 @@
  * - Nunca escreva chaves, senhas ou detalhes internos de infraestrutura neste arquivo.
  */
 
-export const THAMI_MANUAL_VERSION = '1.10'
-export const THAMI_MANUAL_DATE = '24/12/2026'
+export const THAMI_MANUAL_VERSION = '1.11'
+export const THAMI_MANUAL_DATE = '31/12/2026'
 export const THAMI_DEFAULT_DAILY_LIMIT = 20
 export const DOCS_IA_DEFAULT_MONTHLY_LIMIT = 10
 export const THAMI_SUPPORT_WHATSAPP_NUMBER = '5511917115620'
@@ -345,6 +345,14 @@ Versão do manual: ${THAMI_MANUAL_VERSION} | Data: ${THAMI_MANUAL_DATE}
 - **Mesma fonte do Financeiro:** os cálculos seguem exatamente a mesma fonte e regras da aba **Financeiro**, sem IA para gerar e sem inventar ou arredondar números. Se algum lançamento antigo for corrigido depois que o mês fechou, o relatório mostra um aviso claro informando que foi atualizado e a data/hora do ajuste.
 - **Privacidade:** exibe **apenas números**, sem nenhum nome de paciente, respeita o **Modo Privacidade** e é visível **somente para o próprio psicólogo ou psicóloga** (não aparece para secretária nem para outras contas).
 - **Limite:** não promete crescimento nem resultado financeiro; dado inexistente aparece vazio ou não aparece.
+
+### 4.18 Página Pública do Psicólogo (opcional)
+- **O que é:** cada psicólogo ou psicóloga pode ligar, se quiser, uma página pública própria no endereço \`gimpsique.com.br/seu-nome\`, sem custo adicional e sem usar IA.
+- **Onde clicar:** **Configurações > Página Pública do Psicólogo**.
+- **O que aparece na página:** somente o que o profissional escolhe mostrar: foto, **nome completo e CRP (obrigatórios)**, abordagem terapêutica (opcional), especialidades, apresentação curta escrita por ele, cidade ou bairro, modalidade (online e/ou presencial) e o botão **Agendar consulta**, que leva direto para o agendamento online já existente.
+- **Endereço único:** se outro profissional já usar o mesmo nome no endereço, o sistema adiciona automaticamente um número no final (ex.: \`-2\`), sem quebrar o endereço de quem já tinha.
+- **Ligar e desligar na hora:** desligando em **Configurações > Página Pública do Psicólogo**, a página sai do ar imediatamente.
+- **Privacidade e regras:** nenhum dado de paciente, agenda interna, prontuário ou financeiro aparece na página pública. Endereço residencial nunca é exibido; o endereço completo de um consultório cadastrado só aparece se o profissional marcar essa opção de forma explícita. Não permite promessa de cura, resultado, preço, promoção ou depoimento inventado. O administrador do GimPsique pode retirar uma página do ar em caso de abuso.
 
 ---
 

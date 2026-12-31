@@ -156,6 +156,20 @@ export interface Psicologo {
   // Página pública de agendamento online
   agendamento_online_ativo?: boolean
   agendamento_slug?: string | null
+  // Página pública do psicólogo (gimpsique.com.br/nome)
+  pagina_publica_ativa?: boolean
+  pagina_publica_slug?: string | null
+  pagina_publica_bio?: string | null
+  pagina_publica_especialidades?: string[] | null
+  pagina_publica_mostrar_abordagem?: boolean
+  pagina_publica_cidade?: string | null
+  pagina_publica_atendimento_online?: boolean
+  pagina_publica_atendimento_presencial?: boolean
+  pagina_publica_mostrar_endereco_consultorio?: boolean
+  pagina_publica_endereco_consultorio_id?: string | null
+  pagina_publica_bloqueada_admin?: boolean
+  pagina_publica_bloqueio_motivo?: string | null
+  pagina_publica_bloqueada_em?: string | null
   // Lembrete automático de sessão por e-mail (24h antes)
   lembrete_email_ativo?: boolean
   // Cobrança gentil automática e assistida

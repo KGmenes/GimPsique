@@ -40,6 +40,7 @@ import { MundoPsicologiaPage } from '@/pages/MundoPsicologiaPage'
 import { NovoPacientePage } from '@/pages/NovoPacientePage'
 import { PacienteDetalhesPage } from '@/pages/PacienteDetalhesPage'
 import { PacientesPage } from '@/pages/PacientesPage'
+import { PaginaPublicaPsicologoPage } from '@/pages/PaginaPublicaPsicologoPage'
 import { PrivacidadePublicoPage } from '@/pages/PrivacidadePublicoPage'
 import { QuemFazPublicoPage } from '@/pages/QuemFazPublicoPage'
 import { RedefinirSenhaPage } from '@/pages/RedefinirSenhaPage'
@@ -217,6 +218,9 @@ export function App() {
                 </Route>
               </Route>
             </Route>
+
+            {/* Página pública opt-in do psicólogo (gimpsique.com.br/nome-dele) */}
+            <Route path="/:slug" element={<PaginaPublicaPsicologoPage />} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>

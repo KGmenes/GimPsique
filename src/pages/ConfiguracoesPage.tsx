@@ -18,6 +18,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   FileText,
+  Globe,
   KeyRound,
   Loader2,
   Mail,
@@ -37,6 +38,7 @@ import { isSecretaryProfile } from '@/components/auth/RouteGuards'
 import { obterEstadoClinica, type ClinicaEstadoResponse } from '@/lib/clinicaApi'
 import { ConsultorioEnderecosSection } from '@/components/configuracoes/ConsultorioEnderecosSection'
 import { canAccessDocumentacaoSistema } from '@/components/configuracoes/DocumentacaoUpdateBanner'
+import { PaginaPublicaSection } from '@/components/configuracoes/PaginaPublicaSection'
 import {
   PersonalizacaoSection,
   type PersonalizacaoDraftState,
@@ -228,6 +230,7 @@ function slugifyBookingAddress(raw: string): string {
 
 type SettingsSectionId =
   | 'perfil'
+  | 'pagina-publica'
   | 'consultorio'
   | 'agenda'
   | 'financeiro'
@@ -254,6 +257,7 @@ export function ConfiguracoesPage() {
   const validSections: SettingsSectionId[] = canViewDocs
     ? [
         'perfil',
+        'pagina-publica',
         'consultorio',
         'agenda',
         'financeiro',
@@ -264,6 +268,7 @@ export function ConfiguracoesPage() {
       ]
     : [
         'perfil',
+        'pagina-publica',
         'consultorio',
         'agenda',
         'financeiro',
@@ -1556,6 +1561,42 @@ export function ConfiguracoesPage() {
         </CardContent>
       </Card>
       </SettingsAccordionSection>
+
+      {/* 1B. SEÇÃO PÁGINA PÚBLICA DO PSICÓLOGO (OPT-IN) */}
+      {psicologo && !isSecretaryProfile(psicologo) && (
+        <SettingsAccordionSection
+          id="pagina-publica"
+          title="Página Pública do Psicólogo"
+          summary={
+            psicologo.pagina_publica_bloqueada_admin
+              ? 'Página pública suspensa pela administração.'
+              : psicologo.pagina_publica_ativa && psicologo.pagina_publica_slug
+                ? `No ar em gimpsique.com.br/${psicologo.pagina_publica_slug} (foto, nome, CRP, apresentação e botão de agendar).`
+                : 'Opcional: crie sua página pública em gimpsique.com.br/seu-nome com foto, CRP, apresentação e botão de agendar.'
+          }
+          icon={<Globe className="h-5 w-5" />}
+          badge={
+            psicologo.pagina_publica_bloqueada_admin ? (
+              <Badge tone="rose">Suspensa</Badge>
+            ) : psicologo.pagina_publica_ativa ? (
+              <Badge tone="emerald">No ar</Badge>
+            ) : undefined
+          }
+          open={isSectionOpen('pagina-publica')}
+          onToggle={() => toggleSection('pagina-publica')}
+        >
+          <PaginaPublicaSection
+            psicologo={psicologo}
+            nomeAtual={nome}
+            crpAtual={crp}
+            abordagemAtual={abordagem}
+            cidadeUfAtual={cidadeUf}
+            agendamentoAtivoAtual={agendamentoOnlineAtivo}
+            agendamentoSlugAtual={agendamentoSlug}
+            onUpdated={refreshProfile}
+          />
+        </SettingsAccordionSection>
+      )}
 
       {/* 2. SEÇÃO CONSULTÓRIO / ENDEREÇOS */}
       <SettingsAccordionSection

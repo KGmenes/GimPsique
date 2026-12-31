@@ -395,6 +395,11 @@ export async function executarAdminAction(params: {
            p.email_confirmado,
            p.email_confirmado_em,
            p.email_confirmacao_envio_status,
+           p.pagina_publica_ativa,
+           p.pagina_publica_slug,
+           p.pagina_publica_bloqueada_admin,
+           p.pagina_publica_bloqueio_motivo,
+           p.pagina_publica_bloqueada_em,
            p.created_at,
           p.codigo_id,
            COALESCE(u_cur.geracoes_usadas, 0)::int AS ia_uso_mes_atual,
@@ -3410,6 +3415,98 @@ export async function executarAdminAction(params: {
           ok: true,
           email: target.email,
           mensagem: `Link de redefinição de senha enviado para ${target.email} (válido por 1 hora, uso único).`,
+        },
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 25. MODERAR PÁGINA PÚBLICA DO PSICÓLOGO (TIRAR DO AR / LIBERAR)
+    // ------------------------------------------------------------------------
+    if (acao === 'moderar_pagina_publica') {
+      if (actor.role !== 'super_admin') {
+        return {
+          status: 403,
+          payload: { error: 'Somente o administrador principal pode moderar páginas públicas.' },
+        }
+      }
+
+      const targetId = asTrimmed(reqData.targetId, 80)
+      const operacao = reqData.operacao === 'liberar' ? 'liberar' : 'bloquear'
+      const motivo = asTrimmed(reqData.motivo, 300)
+
+      if (!targetId) {
+        return { status: 400, payload: { error: 'Informe o profissional alvo.' } }
+      }
+
+      const { rows: targetRows } = await pool.query<{
+        id: string
+        nome: string
+        email: string
+        pagina_publica_slug: string | null
+      }>(
+        `SELECT id, nome, email, pagina_publica_slug FROM public.psicologos WHERE id = $1 LIMIT 1`,
+        [targetId],
+      )
+      const target = targetRows[0]
+      if (!target) {
+        return { status: 404, payload: { error: 'Profissional não encontrado.' } }
+      }
+
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        if (operacao === 'bloquear') {
+          await client.query(
+            `UPDATE public.psicologos
+             SET pagina_publica_ativa = false,
+                 pagina_publica_bloqueada_admin = true,
+                 pagina_publica_bloqueio_motivo = $2,
+                 pagina_publica_bloqueada_em = NOW(),
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [target.id, motivo || 'Retirada do ar pela administração por violação de uso.'],
+          )
+        } else {
+          await client.query(
+            `UPDATE public.psicologos
+             SET pagina_publica_bloqueada_admin = false,
+                 pagina_publica_bloqueio_motivo = NULL,
+                 pagina_publica_bloqueada_em = NULL,
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [target.id],
+          )
+        }
+
+        await logAudit(
+          client,
+          actor,
+          operacao === 'bloquear'
+            ? 'bloquear_pagina_publica'
+            : 'liberar_pagina_publica',
+          { id: target.id, email: target.email },
+          {
+            slug: target.pagina_publica_slug,
+            motivo: operacao === 'bloquear' ? motivo || null : null,
+          },
+        )
+        await client.query('COMMIT')
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {})
+        throw txErr
+      } finally {
+        client.release()
+      }
+
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          operacao,
+          mensagem:
+            operacao === 'bloquear'
+              ? `Página pública de ${target.nome} retirada do ar imediatamente.`
+              : `Bloqueio removido. ${target.nome} pode reativar a página pública nas Configurações.`,
         },
       }
     }

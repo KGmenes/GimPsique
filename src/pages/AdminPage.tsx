@@ -72,6 +72,7 @@ import {
   fetchAdminPainel,
   liberarAcessoDias,
   listarHistoricoConta,
+  moderarPaginaPublicaAdmin,
   removerColaborador,
   removerPsicologo,
   resetarSenhaUsuario,
@@ -159,6 +160,8 @@ const auditActionLabels: Record<string, string> = {
   admin_reativar_membro_clinica: 'Reativou afiliado da clínica',
   admin_desligar_membro_clinica: 'Desligou afiliado da clínica',
   enviar_link_redefinir_senha: 'Enviou link de redefinição de senha por e-mail',
+  bloquear_pagina_publica: 'Retirou página pública do ar',
+  liberar_pagina_publica: 'Liberou página pública novamente',
 }
 
 const adminLoginEventMeta: Record<
@@ -676,6 +679,47 @@ export function AdminPage() {
       await loadPainel()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao atualizar limite diário da Thami.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleModerarPaginaPublica(
+    item: AdminPsicologoRow,
+    operacao: 'bloquear' | 'liberar',
+  ) {
+    let motivo: string | undefined
+    if (operacao === 'bloquear') {
+      const resp = window.prompt(
+        `Motivo para retirar a página pública de ${item.nome} do ar (opcional):`,
+        'Conteúdo fora das diretrizes da plataforma.',
+      )
+      if (resp === null) return
+      motivo = resp.trim() || undefined
+    } else {
+      const ok = window.confirm(
+        `Liberar novamente a página pública de ${item.nome}? Ela continuará desligada até o profissional ligar nas Configurações.`,
+      )
+      if (!ok) return
+    }
+
+    setError(null)
+    setSuccess(null)
+    setBusyId(item.id)
+    try {
+      const res = await moderarPaginaPublicaAdmin({
+        targetId: item.id,
+        operacao,
+        motivo,
+      })
+      setSuccess(res.mensagem)
+      await loadPainel()
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível atualizar o status da página pública.',
+      )
     } finally {
       setBusyId(null)
     }
@@ -1838,6 +1882,70 @@ export function AdminPage() {
                           )}
                         </div>
                       </div>
+
+                      {/* Moderação da página pública do psicólogo */}
+                      {isSuperAdmin &&
+                        (item.pagina_publica_ativa ||
+                          item.pagina_publica_bloqueada_admin ||
+                          item.pagina_publica_slug) && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5">
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+                              <Globe className="h-3.5 w-3.5 text-blue-700 shrink-0" />
+                              <span className="font-semibold">Página pública:</span>
+                              {item.pagina_publica_bloqueada_admin ? (
+                                <Badge tone="rose">Retirada do ar pelo admin</Badge>
+                              ) : item.pagina_publica_ativa && item.pagina_publica_slug ? (
+                                <>
+                                  <Badge tone="emerald">No ar</Badge>
+                                  <a
+                                    href={`/${encodeURIComponent(item.pagina_publica_slug)}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="font-medium text-blue-700 underline hover:text-blue-900"
+                                  >
+                                    gimpsique.com.br/{item.pagina_publica_slug}
+                                  </a>
+                                </>
+                              ) : (
+                                <Badge tone="slate">
+                                  Desligada
+                                  {item.pagina_publica_slug ? ` (/${item.pagina_publica_slug})` : ''}
+                                </Badge>
+                              )}
+                              {item.pagina_publica_bloqueada_admin &&
+                                item.pagina_publica_bloqueio_motivo && (
+                                  <span className="text-[11px] text-rose-700">
+                                    Motivo: {item.pagina_publica_bloqueio_motivo}
+                                  </span>
+                                )}
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              {item.pagina_publica_bloqueada_admin ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isBusy}
+                                  onClick={() => void handleModerarPaginaPublica(item, 'liberar')}
+                                  className="h-8 text-xs border-emerald-200 text-emerald-800 hover:bg-emerald-50"
+                                >
+                                  Liberar página pública
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isBusy}
+                                  onClick={() => void handleModerarPaginaPublica(item, 'bloquear')}
+                                  className="h-8 text-xs border-rose-200 text-rose-700 hover:bg-rose-50"
+                                >
+                                  <ShieldAlert className="h-3.5 w-3.5" />
+                                  Tirar página do ar
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        )}
 
                       {/* Controles exclusivos do dono: Liberar +X dias e Desconto na próxima fatura */}
                       {isSuperAdmin && (

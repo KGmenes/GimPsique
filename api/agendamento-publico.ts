@@ -861,19 +861,180 @@ async function readJsonBody(req: VercelLikeRequest): Promise<unknown> {
   return JSON.parse(raw) as unknown
 }
 
-function extractSlugFromReq(req: VercelLikeRequest): string | undefined {
-  if (req.query?.slug) {
-    return Array.isArray(req.query.slug) ? req.query.slug[0] : req.query.slug
+function extractQueryParamFromReq(req: VercelLikeRequest, key: string): string | undefined {
+  if (req.query?.[key]) {
+    const val = req.query[key]
+    return Array.isArray(val) ? val[0] : val
   }
   if (req.url) {
     try {
       const parsedUrl = new URL(req.url, 'http://localhost')
-      return parsedUrl.searchParams.get('slug') ?? undefined
+      return parsedUrl.searchParams.get(key) ?? undefined
     } catch {
       return undefined
     }
   }
   return undefined
+}
+
+const RESERVED_PROFILE_SLUGS = new Set([
+  'agenda', 'pacientes', 'financeiro', 'relatorio-mensal', 'colaboradores',
+  'clinica', 'configuracoes', 'cantinho-ludico', 'mundo-da-psicologia',
+  'seedmkt', 'vitrine-digital', 'admin', 'login', 'cadastro', 'esqueci-senha',
+  'redefinir-senha', 'confirmar-email', 'agendar', 'confirmar', 'convite-clinica',
+  'jogos', 'termos', 'privacidade', 'seguranca', 'quem-faz',
+  'agenda-para-psicologos', 'receita-saude-psicologos',
+  'prontuario-psicologico-online', 'cobranca-pacientes-psicologia',
+  'api', 'assets', 'brand', 'videos', 'suporte', 'ajuda', 'planos', 'precos',
+  'sobre', 'contato', 'blog', 'app', 'sistema', 'dashboard', 'auth',
+  'logout', 'sair', 'entrar', 'criar-conta', 'perfil', 'psicologo',
+  'psicologa', 'gimpsique', 'robots.txt', 'sitemap.xml', 'favicon.ico',
+])
+
+export async function executarPaginaPublicaPerfilGet(params: {
+  slug?: string
+  databaseUrl?: string
+}): Promise<AgendamentoPublicoResult> {
+  const cleanSlug = normalizeSlug(params.slug)
+  if (!cleanSlug || RESERVED_PROFILE_SLUGS.has(cleanSlug)) {
+    return {
+      status: 404,
+      payload: { error: 'Página pública não encontrada ou indisponível no momento.' },
+    }
+  }
+
+  const databaseUrl = params.databaseUrl?.trim()
+  if (!databaseUrl) {
+    return {
+      status: 500,
+      payload: { error: 'Configuração de banco indisponível no servidor.' },
+    }
+  }
+
+  const pool = getPool(databaseUrl)
+  try {
+    const profRes = await pool.query<{
+      id: string
+      nome: string
+      crp: string
+      foto_url: string | null
+      cor_principal: string | null
+      abordagem: string | null
+      pagina_publica_slug: string
+      pagina_publica_bio: string | null
+      pagina_publica_especialidades: string[] | null
+      pagina_publica_mostrar_abordagem: boolean | null
+      pagina_publica_cidade: string | null
+      pagina_publica_atendimento_online: boolean | null
+      pagina_publica_atendimento_presencial: boolean | null
+      pagina_publica_mostrar_endereco_consultorio: boolean | null
+      pagina_publica_endereco_consultorio_id: string | null
+      agendamento_online_ativo: boolean | null
+      agendamento_slug: string | null
+    }>(
+      `SELECT
+         id,
+         nome,
+         crp,
+         foto_url,
+         cor_principal,
+         abordagem,
+         pagina_publica_slug,
+         pagina_publica_bio,
+         pagina_publica_especialidades,
+         pagina_publica_mostrar_abordagem,
+         pagina_publica_cidade,
+         pagina_publica_atendimento_online,
+         pagina_publica_atendimento_presencial,
+         pagina_publica_mostrar_endereco_consultorio,
+         pagina_publica_endereco_consultorio_id,
+         agendamento_online_ativo,
+         agendamento_slug
+       FROM public.psicologos
+       WHERE lower(pagina_publica_slug) = $1
+         AND COALESCE(pagina_publica_ativa, false) = true
+         AND COALESCE(pagina_publica_bloqueada_admin, false) = false
+         AND status_conta = 'ativo'
+         AND COALESCE(tipo_acesso, 'psicologo') = 'psicologo'
+         AND btrim(COALESCE(nome, '')) <> ''
+         AND btrim(COALESCE(crp, '')) <> ''
+       LIMIT 1`,
+      [cleanSlug],
+    )
+
+    const prof = profRes.rows[0]
+    if (!prof) {
+      return {
+        status: 404,
+        payload: { error: 'Página pública não encontrada ou indisponível no momento.' },
+      }
+    }
+
+    let enderecoConsultorio: { nome_local: string; endereco_completo: string } | null = null
+    if (
+      prof.pagina_publica_mostrar_endereco_consultorio === true &&
+      prof.pagina_publica_endereco_consultorio_id
+    ) {
+      const addrRes = await pool.query<{ nome_local: string; endereco_completo: string }>(
+        `SELECT nome_local, endereco_completo
+         FROM public.consultorio_enderecos
+         WHERE id = $1
+           AND psicologo_id = $2
+         LIMIT 1`,
+        [prof.pagina_publica_endereco_consultorio_id, prof.id],
+      )
+      if (addrRes.rows[0]) {
+        enderecoConsultorio = {
+          nome_local: addrRes.rows[0].nome_local,
+          endereco_completo: addrRes.rows[0].endereco_completo,
+        }
+      }
+    }
+
+    const especialidades = Array.isArray(prof.pagina_publica_especialidades)
+      ? prof.pagina_publica_especialidades
+          .map((item) => (typeof item === 'string' ? item.trim() : ''))
+          .filter((item) => item.length > 0)
+          .slice(0, 12)
+      : []
+
+    const agendamentoSlugClean =
+      prof.agendamento_online_ativo === true && prof.agendamento_slug?.trim()
+        ? prof.agendamento_slug.trim().toLowerCase()
+        : null
+
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        perfil: {
+          slug: prof.pagina_publica_slug.trim().toLowerCase(),
+          nome: prof.nome.trim(),
+          crp: prof.crp.trim(),
+          foto_url: prof.foto_url || null,
+          cor_principal: prof.cor_principal || 'azul',
+          abordagem:
+            prof.pagina_publica_mostrar_abordagem !== false && prof.abordagem?.trim()
+              ? prof.abordagem.trim()
+              : null,
+          especialidades,
+          bio: prof.pagina_publica_bio?.trim() || null,
+          cidade: prof.pagina_publica_cidade?.trim() || null,
+          atendimento_online: prof.pagina_publica_atendimento_online !== false,
+          atendimento_presencial: prof.pagina_publica_atendimento_presencial === true,
+          endereco_consultorio: enderecoConsultorio,
+          agendamento_ativo: Boolean(agendamentoSlugClean),
+          agendamento_slug: agendamentoSlugClean,
+        },
+      },
+    }
+  } catch (err) {
+    console.error('[GimPsique /api/agendamento-publico] Erro ao buscar página pública:', err)
+    return {
+      status: 500,
+      payload: { error: 'Não foi possível carregar esta página agora. Tente novamente em instantes.' },
+    }
+  }
 }
 
 export default async function handler(req: VercelLikeRequest, res: VercelLikeResponse) {
@@ -888,7 +1049,17 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
   }
 
   if (req.method === 'GET') {
-    const slug = extractSlugFromReq(req)
+    const slug = extractQueryParamFromReq(req, 'slug')
+    const mode = extractQueryParamFromReq(req, 'mode')
+    if (mode === 'perfil') {
+      const result = await executarPaginaPublicaPerfilGet({
+        slug,
+        databaseUrl: process.env.DATABASE_URL,
+      })
+      sendJson(res, result.status, result.payload)
+      return
+    }
+
     const result = await executarAgendamentoPublicoGet({
       slug,
       databaseUrl: process.env.DATABASE_URL,

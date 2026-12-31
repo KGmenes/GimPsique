@@ -72,6 +72,11 @@ export interface AdminPsicologoRow {
   email_confirmado?: boolean
   email_confirmado_em: string | null
   email_confirmacao_envio_status: 'enviado' | 'nao_configurado' | 'falha_envio' | 'confirmado_manual' | null
+  pagina_publica_ativa?: boolean
+  pagina_publica_slug?: string | null
+  pagina_publica_bloqueada_admin?: boolean
+  pagina_publica_bloqueio_motivo?: string | null
+  pagina_publica_bloqueada_em?: string | null
   created_at: string
   total_pacientes: number
   total_sessoes: number
@@ -638,6 +643,17 @@ export function checarVigiaAgoraAdmin() {
     timestamp: string
     services: Record<string, { ok: boolean; ms: number; detalhe: string }>
   }>({ acao: 'checar_vigia_agora' })
+}
+
+export function moderarPaginaPublicaAdmin(params: {
+  targetId: string
+  operacao: 'bloquear' | 'liberar'
+  motivo?: string
+}) {
+  return callAdminApi<{ ok: true; operacao: 'bloquear' | 'liberar'; mensagem: string }>({
+    acao: 'moderar_pagina_publica',
+    ...params,
+  })
 }
 
 export function definirDescontoClinicaOuAcesso(params: {

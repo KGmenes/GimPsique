@@ -9,8 +9,8 @@
  * - Sempre atualizar JUNTO com o Manual da Thami (src/data/thamiManual.mjs) e o Cartão de Novidades.
  */
 
-export const DOC_VERSION = '1.10'
-export const DOC_DATE = '24/12/2026'
+export const DOC_VERSION = '1.11'
+export const DOC_DATE = '31/12/2026'
 
 export interface DocHistoricoItem {
   versao: string
@@ -35,6 +35,14 @@ export interface DocAssunto {
 }
 
 export const DOC_HISTORICO: DocHistoricoItem[] = [
+  {
+    versao: '1.11',
+    data: '31/12/2026',
+    titulo: 'Página Pública do Psicólogo (opt-in) e acabamento calmo',
+    resumo:
+      'Cada psicólogo pode ligar sua página pública própria em gimpsique.com.br/seu-nome com foto, nome, CRP obrigatório, especialidades, apresentação curta, cidade/online e botão de agendar ligado ao agendamento online existente, com desligamento imediato, proteção de endereço repetido e moderação no admin.',
+    assuntoId: 'pagina-publica-psicologo',
+  },
   {
     versao: '1.10',
     data: '24/12/2026',
@@ -656,6 +664,46 @@ export const DOC_ASSUNTOS_SISTEMA: DocAssunto[] = [
       'faltas',
       'cancelamentos',
       'comparacao mensal',
+    ],
+  },
+  {
+    id: 'pagina-publica-psicologo',
+    numero: '19',
+    categoria: 'Divulgação',
+    titulo: 'Página Pública do Psicólogo (gimpsique.com.br/seu-nome)',
+    resumo:
+      'Página profissional opt-in com foto, nome, CRP obrigatório, especialidades, apresentação curta, cidade ou atendimento online e botão de agendar.',
+    oQueE:
+      'Cartão de apresentação público e opcional que cada psicólogo ou psicóloga pode ligar em Configurações > Página Pública do Psicólogo, no endereço gimpsique.com.br/nome-dele, sem custo extra e sem uso de IA.',
+    comoFunciona: [
+      'O profissional liga ou desliga a página em Configurações > Página Pública do Psicólogo. Desligou, ela sai do ar imediatamente.',
+      'Nome completo e CRP são obrigatórios no servidor e na tela; sem eles a página não entra no ar.',
+      'Se outro profissional já usa o mesmo endereço, a função resolver_slug_pagina_publica adiciona número no final (-2, -3...) automaticamente sem alterar o endereço existente.',
+      'A rota pública /:slug consulta GET /api/agendamento-publico?mode=perfil&slug=... e recebe apenas campos públicos escolhidos pelo profissional.',
+      'O botão Agendar consulta leva direto ao agendamento online já existente (/agendar/:agendamento_slug) quando ativo.',
+      'Endereço residencial nunca entra; endereço completo de consultório só aparece se o profissional marcar a opção explícita para um consultório cadastrado.',
+      'O rodapé exibe a logo completa GimPsique / SISTEMA PARA PSICÓLOGOS de forma discreta, com convite simples para outros psicólogos conhecerem o sistema.',
+      'Na aba Administração, o super admin pode retirar uma página pública do ar em caso de abuso (bloqueio protegido por trigger no banco, impedindo reativação pelo usuário até liberação do admin).',
+    ],
+    logicaPorTras:
+      'Permitir que o psicólogo compartilhe um link limpo, ético e rápido no celular com pacientes em potencial, mantendo isolamento absoluto entre dados públicos de apresentação e dados clínicos internos.',
+    nuncaPodeAcontecer: [
+      'Exibir qualquer dado de paciente, agenda interna, prontuário, financeiro, telefone privado ou e-mail pessoal na página pública.',
+      'Publicar página sem nome e CRP preenchidos.',
+      'Exibir endereço residencial ou endereço completo sem escolha explícita do psicólogo.',
+      'Prometer cura, resultado clínico, preço, promoção ou depoimento inventado.',
+      'Quebrar o endereço de um psicólogo que já tinha o slug quando outro com nome parecido ativa a página.',
+      'Permitir que usuário comum desbloqueie sozinho uma página suspensa pelo administrador.',
+    ],
+    palavrasChave: [
+      'pagina publica',
+      'perfil publico',
+      'link profissional',
+      'gimpsique.com.br',
+      'crp',
+      'especialidades',
+      'agendar consulta',
+      'moderacao admin',
     ],
   },
 ]
