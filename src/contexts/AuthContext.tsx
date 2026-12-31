@@ -105,7 +105,10 @@ function translateAuthError(rawMessage?: string | null): string {
     msg.includes('invalid email or password') ||
     msg.includes('invalid credentials') ||
     msg.includes('wrong password') ||
-    msg.includes('user not found')
+    msg.includes('user not found') ||
+    msg.includes('unauthorized') ||
+    msg.includes('401') ||
+    msg.includes('credential')
   ) {
     return 'E-mail ou senha incorretos. Verifique seus dados e tente novamente.'
   }
@@ -346,50 +349,67 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Se o endpoint auxiliar estiver temporariamente indisponível, continua com o Neon Auth
     }
 
+    const recordFailureAndBuildResult = async (rawMessage?: string | null): Promise<AuthResult> => {
+      try {
+        const failRes = await fetch('/api/auth-security', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ acao: 'registrar_falha_login', email: normalizedEmail }),
+        })
+        if (failRes.status === 429) {
+          const failData = (await failRes.json().catch(() => null)) as {
+            error?: string
+            retry_after_seconds?: number
+          } | null
+          return {
+            error:
+              failData?.error ||
+              'Muitas tentativas de acesso em sequência. Por segurança, aguarde alguns instantes e tente novamente.',
+            retryAfterSeconds:
+              typeof failData?.retry_after_seconds === 'number'
+                ? failData.retry_after_seconds
+                : 30,
+          }
+        }
+      } catch {
+        // fallback para mensagem genérica padrão
+      }
+      return { error: translateAuthError(rawMessage) }
+    }
+
     try {
       // Garante que cada novo login comece sem sessão 2FA herdada
       await encerrarSessao2FA()
       setTwoFactorStatus(null)
 
-      const { error } = await neon.auth.signIn.email({
-        email: normalizedEmail,
-        password,
-      })
-
-      if (error) {
-        // 2. Registra falha de login para bloqueio progressivo (mesma mensagem genérica)
-        try {
-          const failRes = await fetch('/api/auth-security', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ acao: 'registrar_falha_login', email: normalizedEmail }),
-          })
-          if (failRes.status === 429) {
-            const failData = (await failRes.json().catch(() => null)) as {
-              error?: string
-              retry_after_seconds?: number
-            } | null
-            return {
-              error:
-                failData?.error ||
-                'Muitas tentativas de acesso em sequência. Por segurança, aguarde alguns instantes e tente novamente.',
-              retryAfterSeconds:
-                typeof failData?.retry_after_seconds === 'number'
-                  ? failData.retry_after_seconds
-                  : 30,
-            }
-          }
-        } catch {
-          // fallback para mensagem genérica padrão
+      let signInErrorMessage: string | null = null
+      let signInFailed = false
+      try {
+        const signInResult = await neon.auth.signIn.email({
+          email: normalizedEmail,
+          password,
+        })
+        if (signInResult?.error) {
+          signInFailed = true
+          signInErrorMessage =
+            typeof signInResult.error.message === 'string'
+              ? signInResult.error.message
+              : 'invalid credentials'
         }
-        return { error: translateAuthError(error.message) }
+      } catch (authErr) {
+        signInFailed = true
+        signInErrorMessage = authErr instanceof Error ? authErr.message : 'invalid credentials'
+      }
+
+      if (signInFailed) {
+        return await recordFailureAndBuildResult(signInErrorMessage)
       }
 
       const sessionRes = await neon.auth.getSession()
       const loggedUser = extractUserFromSession(sessionRes?.data)
 
       if (!loggedUser) {
-        return { error: 'Sessão não inicializada após o login. Tente novamente.' }
+        return await recordFailureAndBuildResult('invalid credentials')
       }
 
       const profile = await fetchOrCreatePsicologo(loggedUser)
