@@ -9,8 +9,10 @@ import {
   CalendarCheck2,
   CalendarDays,
   CalendarX2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   History,
   Info,
@@ -69,6 +71,7 @@ import {
   type RelatorioMensalLeituraRow,
 } from '@/lib/relatorioMensal'
 import { cn, formatCurrency, formatShortDatePtBr, formatTimePtBr } from '@/lib/utils'
+import { useVisualizacaoPrefs } from '@/lib/visualizacaoPrefs'
 import type { Paciente, Sessao, TransacaoFinanceira } from '@/types/database'
 
 function DeltaChip({
@@ -110,6 +113,8 @@ export function RelatorioMensalPage() {
   const { psicologo } = useAuth()
   const { privacyMode } = usePrivacy()
   const { palette, isDark } = useThemePreferences()
+  const { prefs, setPref } = useVisualizacaoPrefs()
+  const showDetails = Boolean(prefs.relatorio_detalhes_abertos)
   const primaryChartColor = isDark ? palette.chartStrokeDark : palette.chartStroke
 
   const [pacientes, setPacientes] = useState<Paciente[]>([])
@@ -365,10 +370,8 @@ export function RelatorioMensalPage() {
               <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
                 Relatório de {report.monthLabel}
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 max-w-2xl">
-                Resumo calmo do mês que fechou, calculado direto dos seus registros reais (mesmas
-                regras do Financeiro), com somente números, sem nomes de pacientes e visível apenas
-                para você.
+              <p className="text-xs sm:text-sm text-slate-500 max-w-xl">
+                Resumo do mês fechado com números reais da sua conta, sem nomes de pacientes.
               </p>
             </div>
 
@@ -659,50 +662,43 @@ export function RelatorioMensalPage() {
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               {/* RECEBIDO */}
-              <Card className="border-emerald-200/90 bg-emerald-50/35">
-                <CardContent className="p-5 space-y-2.5">
+              <Card className="border-emerald-200/90 bg-emerald-50/35 overflow-hidden">
+                <CardContent className="p-5 space-y-2 min-w-0">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="space-y-1">
+                    <div className="space-y-1 min-w-0 flex-1">
                       <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
                         Recebido
                       </p>
-                      <p className="font-display text-2xl sm:text-3xl font-bold text-emerald-950">
+                      <p className="font-display text-xl sm:text-2xl font-bold text-emerald-950 tabular-nums break-words leading-tight">
                         {displayMoney(report.recebido)}
                       </p>
                     </div>
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-                      <Wallet className="h-5 w-5" />
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                      <Wallet className="h-4.5 w-4.5" />
                     </span>
                   </div>
-                  <p className="text-xs text-emerald-900/80">
-                    {report.qtdItensRecebidos === 0
-                      ? 'Nenhum pagamento recebido registrado nesse mês.'
-                      : `${report.qtdItensRecebidos} recebimento(s) efetivamente pago(s).`}
-                  </p>
                   <DeltaChip delta={comparison.recebido} />
                 </CardContent>
               </Card>
 
               {/* A RECEBER (NO PRAZO) */}
-              <Card className="border-blue-200/80 bg-blue-50/25">
-                <CardContent className="p-5 space-y-2.5">
+              <Card className="border-blue-200/80 bg-blue-50/25 overflow-hidden">
+                <CardContent className="p-5 space-y-2 min-w-0">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="space-y-1">
+                    <div className="space-y-1 min-w-0 flex-1">
                       <p className="text-xs font-bold uppercase tracking-wider text-blue-800">
-                        A receber (no prazo)
+                        A receber
                       </p>
-                      <p className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
+                      <p className="font-display text-xl sm:text-2xl font-bold text-slate-900 tabular-nums break-words leading-tight">
                         {displayMoney(report.aReceber)}
                       </p>
                     </div>
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
-                      <Clock className="h-5 w-5" />
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
+                      <Clock className="h-4.5 w-4.5" />
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600">
-                    {report.qtdItensAReceber === 0
-                      ? 'Nenhum valor pendente dentro do prazo.'
-                      : `${report.qtdItensAReceber} pendência(s) ainda dentro do prazo de pagamento.`}
+                  <p className="text-xs text-slate-500">
+                    {report.qtdItensAReceber} pendência(s) no prazo
                   </p>
                 </CardContent>
               </Card>
@@ -710,25 +706,26 @@ export function RelatorioMensalPage() {
               {/* VENCIDO (EM ATRASO) */}
               <Card
                 className={cn(
+                  'overflow-hidden',
                   report.vencido > 0
                     ? 'border-rose-200/90 bg-rose-50/35'
                     : 'border-slate-200/80 bg-white',
                 )}
               >
-                <CardContent className="p-5 space-y-2.5">
+                <CardContent className="p-5 space-y-2 min-w-0">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="space-y-1">
+                    <div className="space-y-1 min-w-0 flex-1">
                       <p
                         className={cn(
                           'text-xs font-bold uppercase tracking-wider',
                           report.vencido > 0 ? 'text-rose-800' : 'text-slate-600',
                         )}
                       >
-                        Vencido (em atraso)
+                        Vencido
                       </p>
                       <p
                         className={cn(
-                          'font-display text-2xl sm:text-3xl font-bold',
+                          'font-display text-xl sm:text-2xl font-bold tabular-nums break-words leading-tight',
                           report.vencido > 0 ? 'text-rose-950' : 'text-slate-900',
                         )}
                       >
@@ -737,19 +734,19 @@ export function RelatorioMensalPage() {
                     </div>
                     <span
                       className={cn(
-                        'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
+                        'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl',
                         report.vencido > 0
                           ? 'bg-rose-100 text-rose-700'
                           : 'bg-slate-100 text-slate-500',
                       )}
                     >
-                      <AlertTriangle className="h-5 w-5" />
+                      <AlertTriangle className="h-4.5 w-4.5" />
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600">
+                  <p className="text-xs text-slate-500">
                     {report.qtdItensVencidos === 0
-                      ? 'Nenhum pagamento vencido em aberto nesse mês.'
-                      : `${report.qtdItensVencidos} pendência(s) com data/prazo já ultrapassado.`}
+                      ? 'Sem atrasos'
+                      : `${report.qtdItensVencidos} pendência(s) vencida(s)`}
                   </p>
                 </CardContent>
               </Card>
@@ -781,15 +778,36 @@ export function RelatorioMensalPage() {
             </div>
           </section>
 
-          {/* 3. COMPARAÇÃO SIMPLES COM O MÊS ANTERIOR */}
+          {/* Botão expandir/encolher comparação e gráficos (salvo por psicólogo) */}
+          <div className="flex justify-start print:hidden">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void setPref('relatorio_detalhes_abertos', !showDetails)}
+            >
+              {showDetails ? (
+                <>
+                  <ChevronUp className="h-4 w-4" />
+                  Ocultar comparação e gráficos
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-4 w-4" />
+                  Ver comparação e gráficos
+                </>
+              )}
+            </Button>
+          </div>
+
+          {/* 3. COMPARAÇÃO SIMPLES COM O MÊS ANTERIOR + GRÁFICOS (EXPANSÍVEL) */}
+          {showDetails && (
+            <>
           <Card className="border-slate-200/80">
             <CardHeader className="pb-3">
               <CardTitle className="text-base">
-                Comparação simples com o mês anterior ({previousReport.monthLabel})
+                Comparação com {previousReport.monthLabel}
               </CardTitle>
-              <CardDescription>
-                Apenas os números reais lado a lado, sem metas impostas e sem inventar dados.
-              </CardDescription>
             </CardHeader>
             <CardContent>
               {!comparison.hasPreviousData ? (
@@ -955,57 +973,17 @@ export function RelatorioMensalPage() {
               </Card>
             </div>
           )}
+            </>
+          )}
 
         </>
       )}
-
-      {/* 5. ACESSO RÁPIDO AOS MESES ANTERIORES (SEMPRE ACESSÍVEL, COM DESTAQUE PARA MESES COM REGISTROS) */}
-      <Card className="border-slate-200/80 print:hidden">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Meses anteriores</CardTitle>
-          <CardDescription>
-            Escolha qualquer mês fechado para abrir o resumo correspondente. Meses sem lançamento
-            aparecem vazios, sem inventar números.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-wrap gap-2">
-            {selectablePeriods.map((p) => {
-              const key = formatPeriodKey(p.year, p.month)
-              const isSelected = p.year === selectedPeriod.year && p.month === selectedPeriod.month
-              const hasData = recordKeysSet.has(key)
-              const label = getMonthLabelPt(p.year, p.month)
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setSelectedPeriod(p)}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer',
-                    isSelected
-                      ? 'border-blue-700 bg-blue-700 text-white shadow-2xs'
-                      : hasData
-                        ? 'border-blue-200 bg-blue-50/50 text-blue-900 hover:border-blue-400 hover:bg-blue-50'
-                        : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700',
-                  )}
-                >
-                  <span>{label}</span>
-                  {hasData && !isSelected && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-blue-600" aria-hidden="true" />
-                  )}
-                </button>
-              )
-            })}
-          </div>
-        </CardContent>
-      </Card>
 
       {/* Rodapé discreto de sigilo */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-4 text-[11px] text-slate-500">
         <span className="inline-flex items-center gap-1.5">
           <ShieldCheck className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-          Somente números reais da sua conta, sem nomes de pacientes e sem IA. Visível apenas para
-          você.
+          Somente números reais da sua conta, sem nomes de pacientes e sem IA.
         </span>
         <span>Gerado pelo GimPsique</span>
       </div>

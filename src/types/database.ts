@@ -79,6 +79,15 @@ export type TamanhoFonte = 'pequeno' | 'normal' | 'grande'
 export type TelaInicial = 'dashboard' | 'agenda' | 'pacientes'
 export type ChavePixTipo = 'aleatoria' | 'email' | 'telefone' | 'cpf' | 'cnpj'
 
+export interface PreferenciasVisualizacao {
+  agenda_expandir_todos?: boolean
+  financeiro_detalhes_abertos?: boolean
+  financeiro_grafico_aberto?: boolean
+  dashboard_detalhes_abertos?: boolean
+  dashboard_grafico_aberto?: boolean
+  relatorio_detalhes_abertos?: boolean
+}
+
 export interface Psicologo {
   id: string
   auth_user_id: string
@@ -158,6 +167,8 @@ export interface Psicologo {
   mensagem_lista_espera_padrao?: string | null
   // Aceite de Termos & Política de Privacidade + Confirmação de e-mail
   termos_aceitos_em?: string | null
+  // Preferências de expandir/encolher nas telas internas (salvas por psicólogo)
+  preferencias_visualizacao?: PreferenciasVisualizacao | null
   termos_versao?: string | null
   termos_aceitos_ip?: string | null
   termos_aceitos_navegador?: string | null

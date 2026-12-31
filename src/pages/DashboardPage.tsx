@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowRight,
@@ -9,8 +9,11 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
+  Link2,
   Loader2,
   MapPin,
   Quote,
@@ -37,6 +40,7 @@ import { ListaEsperaAlertsPanel } from '@/components/agenda/ListaEsperaAlertsPan
 import { NovidadesVersaoCard } from '@/components/dashboard/NovidadesVersaoCard'
 import { CadastroProgressoCard } from '@/components/onboarding/CadastroProgressoCard'
 import { CobrancaGentilPanel } from '@/components/financeiro/CobrancaGentilPanel'
+import { SessaoModal } from '@/components/sessao/SessaoModal'
 import { getFraseDoDia } from '@/lib/frasesDoDia'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -51,6 +55,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { useThemePreferences } from '@/contexts/ThemeContext'
+import { copySessionConfirmationLink } from '@/lib/lembreteEmail'
 import { neon } from '@/lib/neon'
 import {
   buildSessionConfirmUrl,
@@ -72,6 +77,13 @@ import {
   shouldCountSessionAsRecebido,
 } from '@/lib/sessionBilling'
 import {
+  formatRelativeSessionDayTime,
+  getPastSessionsAwaitingRegistration,
+  getPendingConfirmationNext24h,
+  isPastSessionAwaitingRegistration,
+  isSessionConfirmationLinkAllowed,
+} from '@/lib/sessionLifecycle'
+import {
   buildWhatsAppUrl,
   cn,
   formatCurrency,
@@ -81,6 +93,7 @@ import {
   getGreetingByHour,
   getSaoPauloDateParts,
 } from '@/lib/utils'
+import { useVisualizacaoPrefs } from '@/lib/visualizacaoPrefs'
 import type {
   ConsultorioEndereco,
   ListaEsperaItem,
@@ -190,8 +203,12 @@ export function DashboardPage() {
   const { user, psicologo, loading: authLoading } = useAuth()
   const { privacyMode } = usePrivacy()
   const { palette, isDark } = useThemePreferences()
+  const navigate = useNavigate()
+  const { prefs, setPref } = useVisualizacaoPrefs()
   const chartStroke = isDark ? palette.chartStrokeDark : palette.chartStroke
   const chartFill = isDark ? palette.chartStrokeDark : palette.chartFill
+  const showDashboardDetails = Boolean(prefs.dashboard_detalhes_abertos)
+  const showDashboardChart = prefs.dashboard_grafico_aberto !== false
 
   const [pacientes, setPacientes] = useState<Paciente[]>([])
   const [sessoes, setSessoes] = useState<Sessao[]>([])
@@ -204,6 +221,9 @@ export function DashboardPage() {
   const [error, setError] = useState<string | null>(null)
   const [bookingActionId, setBookingActionId] = useState<string | null>(null)
   const [bookingFeedback, setBookingFeedback] = useState<string | null>(null)
+  const [copiedConfirmId, setCopiedConfirmId] = useState<string | null>(null)
+  const [postActionBusyId, setPostActionBusyId] = useState<string | null>(null)
+  const [rescheduleModalSessao, setRescheduleModalSessao] = useState<Sessao | null>(null)
   const [chartMetric, setChartMetric] = useState<'sessoes' | 'receita'>('sessoes')
   const [unreadMonthlyReport, setUnreadMonthlyReport] = useState<{
     period: MonthlyReportPeriod
@@ -479,6 +499,12 @@ export function DashboardPage() {
       })
     }
 
+    // PRÉ SESSÃO: consultas nas próximas 24h ainda sem confirmação do paciente
+    const pendingConfirmation24h = getPendingConfirmationNext24h(sessoes, nowMs)
+
+    // PÓS SESSÃO: horário da sessão já passou e status continua Agendada ou Confirmada
+    const pastAwaitingRegistration = getPastSessionsAwaitingRegistration(sessoes, nowMs)
+
     return {
       activePatientsCount: activePatients.length,
       totalPatientsCount: pacientes.length,
@@ -492,6 +518,8 @@ export function DashboardPage() {
       weekCanceled,
       pendingOnlineBookings,
       rescheduleRequestedSessions,
+      pendingConfirmation24h,
+      pastAwaitingRegistration,
       weekRangeLabel,
       nextUpcomingSession,
       receivedMonth,
@@ -503,6 +531,73 @@ export function DashboardPage() {
       monthlySeries,
     }
   }, [pacientes, sessoes, transacoes])
+
+  async function handleCopyConfirmLink(sessao: Sessao) {
+    const res = await copySessionConfirmationLink(sessao)
+    if (res.ok) {
+      if (res.token && !sessao.confirmacao_token) {
+        setSessoes((prev) =>
+          prev.map((s) => (s.id === sessao.id ? { ...s, confirmacao_token: res.token } : s)),
+        )
+      }
+      setCopiedConfirmId(sessao.id)
+      window.setTimeout(
+        () => setCopiedConfirmId((cur) => (cur === sessao.id ? null : cur)),
+        2400,
+      )
+    } else {
+      setError('Não foi possível copiar o link de confirmação agora.')
+    }
+  }
+
+  async function handlePostSessionAconteceu(sessao: Sessao) {
+    if (postActionBusyId) return
+    setPostActionBusyId(sessao.id)
+    setError(null)
+    try {
+      const { error: updErr } = await neon
+        .from('sessoes')
+        .update({ status: 'realizada' })
+        .eq('id', sessao.id)
+      if (updErr) throw new Error(updErr.message)
+      setSessoes((prev) =>
+        prev.map((s) => (s.id === sessao.id ? { ...s, status: 'realizada' } : s)),
+      )
+      navigate(`/pacientes/${sessao.paciente_id}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível registrar a sessão.')
+    } finally {
+      setPostActionBusyId(null)
+    }
+  }
+
+  async function handlePostSessionFaltou(sessao: Sessao) {
+    if (postActionBusyId) return
+    // Se a sessão já teve pagamento, abre o modal para decidir manter receita, estorno ou crédito
+    if (getSessionReceivedAmount(sessao) > 0) {
+      setRescheduleModalSessao(sessao)
+      return
+    }
+    setPostActionBusyId(sessao.id)
+    setError(null)
+    try {
+      const { error: updErr } = await neon
+        .from('sessoes')
+        .update({ status: 'falta', cobrar_falta: false })
+        .eq('id', sessao.id)
+      if (updErr) throw new Error(updErr.message)
+      setSessoes((prev) =>
+        prev.map((s) =>
+          s.id === sessao.id ? { ...s, status: 'falta', cobrar_falta: false } : s,
+        ),
+      )
+      setBookingFeedback('Sessão registrada como falta.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível registrar a falta.')
+    } finally {
+      setPostActionBusyId(null)
+    }
+  }
 
   async function handleConfirmarAgendamentoOnline(sessao: Sessao) {
     if (bookingActionId) return
@@ -615,10 +710,6 @@ export function DashboardPage() {
                   {psicologo.abordagem}
                 </span>
               )}
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-3 py-1 text-xs font-medium text-emerald-100 ring-1 ring-emerald-300/25">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
-                Neon conectado em tempo real
-              </span>
             </div>
           </div>
 
@@ -723,9 +814,183 @@ export function DashboardPage() {
       </Card>
 
       {bookingFeedback && (
-        <Alert tone="success" title="Agendamento atualizado">
+        <Alert tone="success" title="Atualizado">
           {bookingFeedback}
         </Alert>
+      )}
+
+      {/* PÓS SESSÃO: sessões cujo horário passou e continuam Agendada ou Confirmada */}
+      {metrics.pastAwaitingRegistration.length > 0 && (
+        <Card data-dashboard-post-session="true" className="border-indigo-200 bg-indigo-50/50 shadow-2xs">
+          <CardHeader className="border-b border-indigo-200/70 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-base text-indigo-950">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white">
+                  <CalendarClock className="h-4 w-4" />
+                </span>
+                Sessões aguardando registro ({metrics.pastAwaitingRegistration.length})
+              </CardTitle>
+              <Link
+                to="/agenda"
+                className="text-xs font-semibold text-indigo-900 hover:underline inline-flex items-center gap-1"
+              >
+                Abrir agenda
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-3.5 space-y-2">
+            {metrics.pastAwaitingRegistration.map((sessao) => {
+              const patient = pacientesById.get(sessao.paciente_id)
+              const patientName = patient?.nome ?? 'Paciente'
+              const isBusy = postActionBusyId === sessao.id
+              return (
+                <div
+                  key={sessao.id}
+                  className="flex flex-col gap-2.5 rounded-xl border border-indigo-200/80 bg-white px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+                    <span className="text-xs font-bold text-indigo-900 whitespace-nowrap">
+                      {formatRelativeSessionDayTime(sessao.data_hora)}
+                    </span>
+                    <Link
+                      to={`/pacientes/${sessao.paciente_id}`}
+                      className={cn(
+                        'text-sm font-semibold text-slate-900 hover:text-blue-700 break-words',
+                        privacyMode && 'text-slate-500 italic select-none',
+                      )}
+                    >
+                      {maskPatientName(privacyMode, patientName)}
+                    </Link>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={isBusy}
+                      onClick={() => void handlePostSessionAconteceu(sessao)}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white h-8 px-3 text-xs"
+                    >
+                      {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Aconteceu'}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isBusy}
+                      onClick={() => void handlePostSessionFaltou(sessao)}
+                      className="border-rose-200 text-rose-700 hover:bg-rose-50 h-8 px-3 text-xs"
+                    >
+                      Faltou
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isBusy}
+                      onClick={() => setRescheduleModalSessao(sessao)}
+                      className="h-8 px-3 text-xs"
+                    >
+                      Remarcou
+                    </Button>
+                  </div>
+                </div>
+              )
+            })}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* PRÉ SESSÃO: consultas das próximas 24 horas ainda sem confirmação */}
+      {metrics.pendingConfirmation24h.length > 0 && (
+        <Card data-dashboard-pre-session="true" className="border-amber-200 bg-amber-50/45 shadow-2xs">
+          <CardHeader className="border-b border-amber-200/70 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-base text-amber-950">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500 text-white">
+                  <Clock className="h-4 w-4" />
+                </span>
+                Consultas pendentes de confirmação ({metrics.pendingConfirmation24h.length})
+              </CardTitle>
+              <span className="text-xs font-medium text-amber-900/75">Próximas 24h</span>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-3.5 space-y-2">
+            {metrics.pendingConfirmation24h.map((sessao) => {
+              const patient = pacientesById.get(sessao.paciente_id)
+              const patientName = patient?.nome ?? 'Paciente'
+              const confirmUrl = buildSessionConfirmUrl(sessao.confirmacao_token)
+              const clinicAddr = resolveSessionClinicAddress(sessao, consultorioEnderecos)
+              const whatsUrl = privacyMode
+                ? null
+                : buildWhatsAppUrl(
+                    patient?.whatsapp || patient?.telefone,
+                    formatWhatsAppReminderMessage({
+                      template: psicologo?.mensagem_whatsapp_padrao,
+                      patientName,
+                      dataHoraIso: sessao.data_hora,
+                      confirmUrl,
+                      localNome: clinicAddr?.localNome,
+                      localEndereco: clinicAddr?.localEndereco,
+                    }),
+                  )
+
+              return (
+                <div
+                  key={sessao.id}
+                  className="flex flex-col gap-2.5 rounded-xl border border-amber-200/80 bg-white px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+                    <span className="text-xs font-bold text-amber-900 whitespace-nowrap">
+                      {formatRelativeSessionDayTime(sessao.data_hora)}
+                    </span>
+                    <Link
+                      to={`/pacientes/${sessao.paciente_id}`}
+                      className={cn(
+                        'text-sm font-semibold text-slate-900 hover:text-blue-700 break-words',
+                        privacyMode && 'text-slate-500 italic select-none',
+                      )}
+                    >
+                      {maskPatientName(privacyMode, patientName)}
+                    </Link>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyConfirmLink(sessao)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 cursor-pointer"
+                    >
+                      {copiedConfirmId === sessao.id ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          Link copiado
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className="h-3.5 w-3.5" />
+                          Copiar link
+                        </>
+                      )}
+                    </button>
+                    {whatsUrl && (
+                      <a
+                        href={whatsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                      >
+                        <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
+                        Lembrar no WhatsApp
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </CardContent>
+        </Card>
       )}
 
       {/* Notificação de solicitações de Agendamento Online */}
@@ -956,185 +1221,188 @@ export function DashboardPage() {
         maxItems={5}
       />
 
-      {/* 4 Executive KPI Cards */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card className="transition-shadow hover:shadow-md">
-          <CardContent className="p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Pacientes Ativos
-                </p>
-                <p className="mt-2 font-display text-3xl font-bold text-slate-900">
-                  {metrics.activePatientsCount}
-                </p>
+      {/* 4 Executive KPI Cards (limpos por padrão, sem vazar valores) */}
+      <section className="space-y-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Card className="transition-shadow hover:shadow-md overflow-hidden">
+            <CardContent className="p-5 min-w-0">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Pacientes Ativos
+                  </p>
+                  <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tabular-nums text-slate-900">
+                    {metrics.activePatientsCount}
+                  </p>
+                </div>
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 ring-1 ring-blue-100">
+                  <Users className="h-5 w-5" />
+                </div>
               </div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 ring-1 ring-blue-100">
-                <Users className="h-5 w-5" />
-              </div>
-            </div>
-            <p className="mt-3 text-xs text-slate-500">
-              {metrics.totalPatientsCount}{' '}
-              {metrics.totalPatientsCount === 1 ? 'paciente cadastrado' : 'pacientes cadastrados'} no
-              total
-            </p>
-          </CardContent>
-        </Card>
+              {showDashboardDetails && (
+                <p className="mt-2.5 text-xs text-slate-500">
+                  {metrics.totalPatientsCount} cadastrados no total
+                </p>
+              )}
+            </CardContent>
+          </Card>
 
-        <Card className="transition-shadow hover:shadow-md">
-          <CardContent className="p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Sessões desta semana
-                </p>
-                <p className="mt-2 font-display text-3xl font-bold text-slate-900">
-                  {metrics.weekSessionsCount}
-                </p>
+          <Card className="transition-shadow hover:shadow-md overflow-hidden">
+            <CardContent className="p-5 min-w-0">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Sessões da Semana
+                  </p>
+                  <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tabular-nums text-slate-900">
+                    {metrics.weekSessionsCount}
+                  </p>
+                </div>
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-sky-50 text-sky-700 ring-1 ring-sky-100">
+                  <CalendarCheck2 className="h-5 w-5" />
+                </div>
               </div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-50 text-sky-700 ring-1 ring-sky-100">
-                <CalendarCheck2 className="h-5 w-5" />
-              </div>
-            </div>
-            <p className="mt-2.5 text-xs text-slate-500 leading-relaxed">
-              <span className="font-medium text-slate-600">{metrics.weekRangeLabel}</span>
-              {' · '}
-              <span className="font-semibold text-emerald-700">{metrics.weekRealized} realizadas</span>
-              {metrics.weekConfirmed > 0 && (
-                <>
-                  {' · '}
-                  <span className="font-semibold text-sky-700">{metrics.weekConfirmed} confirmadas</span>
-                </>
+              {showDashboardDetails && (
+                <div className="mt-2.5 space-y-1">
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    <span className="font-medium text-slate-600">{metrics.weekRangeLabel}</span>
+                    {' · '}
+                    <span className="font-semibold text-emerald-700">
+                      {metrics.weekRealized} realizadas
+                    </span>
+                    {metrics.weekConfirmed > 0 && (
+                      <>
+                        {' · '}
+                        <span className="font-semibold text-sky-700">
+                          {metrics.weekConfirmed} confirmadas
+                        </span>
+                      </>
+                    )}
+                    {' · '}
+                    <span className="font-semibold text-blue-700">
+                      {metrics.weekScheduled} agendadas
+                    </span>
+                    {metrics.weekAbsences > 0 && (
+                      <>
+                        {' · '}
+                        <span className="font-semibold text-rose-700">
+                          {metrics.weekAbsences} faltas
+                        </span>
+                      </>
+                    )}
+                  </p>
+                  {metrics.nextUpcomingSession && (
+                    <p className="text-[11px] font-medium text-blue-700">
+                      Próxima: {formatShortDatePtBr(metrics.nextUpcomingSession.data_hora).slice(0, 5)} às{' '}
+                      {formatTimePtBr(metrics.nextUpcomingSession.data_hora)}
+                    </p>
+                  )}
+                </div>
               )}
-              {' · '}
-              <span className="font-semibold text-blue-700">{metrics.weekScheduled} agendadas</span>
-              {metrics.weekAwaitingConfirm > 0 && (
-                <>
-                  {' · '}
-                  <span className="font-semibold text-amber-700">
-                    {metrics.weekAwaitingConfirm} aguard. confirmação
-                  </span>
-                </>
-              )}
-              {metrics.weekAbsences > 0 && (
-                <>
-                  {' · '}
-                  <span className="font-semibold text-rose-700">{metrics.weekAbsences} faltas</span>
-                </>
-              )}
-              {metrics.weekRescheduled > 0 && (
-                <>
-                  {' · '}
-                  <span className="font-semibold text-slate-600">
-                    {metrics.weekRescheduled} remarcadas
-                  </span>
-                </>
-              )}
-            </p>
-            {metrics.weekCanceled > 0 && (
-              <p className="mt-0.5 text-[11px] text-slate-400">
-                Fora do total: {metrics.weekCanceled}{' '}
-                {metrics.weekCanceled === 1 ? 'cancelada' : 'canceladas'}
-              </p>
-            )}
-            {metrics.nextUpcomingSession && (
-              <p className="mt-1 text-[11px] font-medium text-blue-700">
-                Próxima agendada: {formatShortDatePtBr(metrics.nextUpcomingSession.data_hora).slice(0, 5)} às{' '}
-                {formatTimePtBr(metrics.nextUpcomingSession.data_hora)}
-              </p>
-            )}
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
 
-        <Card className="transition-shadow hover:shadow-md">
-          <CardContent className="p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Recebido no Mês
-                </p>
-                <p
-                  className={cn(
-                    'mt-2 font-display text-3xl font-bold text-slate-900',
-                    privacyMode && 'text-slate-400 select-none',
-                  )}
-                >
-                  {maskCurrency(privacyMode, metrics.receivedMonth)}
-                </p>
-              </div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100">
-                <Wallet className="h-5 w-5" />
-              </div>
-            </div>
-            <div className="mt-2.5 space-y-0.5 text-xs text-slate-500">
-              <p>
-                Pendente (ocorridas):{' '}
-                <span
-                  className={cn(
-                    'font-semibold text-amber-700',
-                    privacyMode && 'text-slate-400 select-none',
-                  )}
-                >
-                  {maskCurrency(privacyMode, metrics.pendingMonth)}
-                </span>
-              </p>
-              {metrics.forecastFutureMonth > 0 && (
-                <p className="text-[11px]">
-                  Previsão (sessões futuras):{' '}
-                  <span
+          <Card className="transition-shadow hover:shadow-md overflow-hidden">
+            <CardContent className="p-5 min-w-0">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Recebido no Mês
+                  </p>
+                  <p
                     className={cn(
-                      'font-semibold text-blue-700',
+                      'mt-2 font-display text-xl sm:text-2xl font-bold tabular-nums leading-tight break-words text-slate-900',
                       privacyMode && 'text-slate-400 select-none',
                     )}
                   >
-                    {maskCurrency(privacyMode, metrics.forecastFutureMonth)}
-                  </span>
-                </p>
+                    {maskCurrency(privacyMode, metrics.receivedMonth)}
+                  </p>
+                </div>
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100">
+                  <Wallet className="h-5 w-5" />
+                </div>
+              </div>
+              {showDashboardDetails && (
+                <div className="mt-2.5 space-y-0.5 text-xs text-slate-500">
+                  <p>
+                    A receber:{' '}
+                    <span
+                      className={cn(
+                        'font-semibold text-amber-700 tabular-nums',
+                        privacyMode && 'text-slate-400 select-none',
+                      )}
+                    >
+                      {maskCurrency(privacyMode, metrics.pendingMonth)}
+                    </span>
+                  </p>
+                  {metrics.forecastFutureMonth > 0 && (
+                    <p className="text-[11px]">
+                      Previsão:{' '}
+                      <span
+                        className={cn(
+                          'font-semibold text-blue-700 tabular-nums',
+                          privacyMode && 'text-slate-400 select-none',
+                        )}
+                      >
+                        {maskCurrency(privacyMode, metrics.forecastFutureMonth)}
+                      </span>
+                    </p>
+                  )}
+                </div>
               )}
-              {metrics.receivedFutureMonth > 0 && (
-                <p className="text-[11px]">
-                  Antecipado (futuras já pagas):{' '}
-                  <span
-                    className={cn(
-                      'font-semibold text-emerald-700',
-                      privacyMode && 'text-slate-400 select-none',
-                    )}
-                  >
-                    {maskCurrency(privacyMode, metrics.receivedFutureMonth)}
-                  </span>
-                </p>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
 
-        <Card className="transition-shadow hover:shadow-md">
-          <CardContent className="p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Pacientes sem Retorno
-                </p>
-                <p className="mt-2 font-display text-3xl font-bold text-slate-900">
-                  {metrics.noReturnPatients.length}
-                </p>
+          <Card className="transition-shadow hover:shadow-md overflow-hidden">
+            <CardContent className="p-5 min-w-0">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Sem Retorno
+                  </p>
+                  <p className="mt-2 font-display text-2xl sm:text-3xl font-bold tabular-nums text-slate-900">
+                    {metrics.noReturnPatients.length}
+                  </p>
+                </div>
+                <div
+                  className={cn(
+                    'flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ring-1',
+                    metrics.noReturnPatients.length > 0
+                      ? 'bg-amber-50 text-amber-700 ring-amber-200/80'
+                      : 'bg-blue-50 text-blue-700 ring-blue-100',
+                  )}
+                >
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
               </div>
-              <div
-                className={cn(
-                  'flex h-11 w-11 items-center justify-center rounded-2xl ring-1',
-                  metrics.noReturnPatients.length > 0
-                    ? 'bg-amber-50 text-amber-700 ring-amber-200/80'
-                    : 'bg-blue-50 text-blue-700 ring-blue-100',
-                )}
-              >
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-            </div>
-            <p className="mt-3 text-xs text-slate-500">
-              Sem sessão há mais de 21 dias e sem retorno agendado
-            </p>
-          </CardContent>
-        </Card>
+              {showDashboardDetails && (
+                <p className="mt-2.5 text-xs text-slate-500">Mais de 21 dias sem consulta</p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="flex justify-start">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => void setPref('dashboard_detalhes_abertos', !showDashboardDetails)}
+            className="text-xs text-slate-600"
+          >
+            {showDashboardDetails ? (
+              <>
+                <ChevronUp className="h-3.5 w-3.5" />
+                Ocultar detalhes dos cartões
+              </>
+            ) : (
+              <>
+                <ChevronDown className="h-3.5 w-3.5" />
+                Ver detalhes dos cartões
+              </>
+            )}
+          </Button>
+        </div>
       </section>
 
       {/* Agenda de Hoje + Pacientes sem Retorno */}
@@ -1192,34 +1460,32 @@ export function DashboardPage() {
                   const patientName = patient?.nome ?? 'Paciente'
                   const timeStr = formatTimePtBr(sessao.data_hora)
                   const badgeInfo = statusConfig[sessao.status]
-                  const canWhatsRemind =
-                    !privacyMode &&
-                    (sessao.status === 'agendada' ||
-                      sessao.status === 'confirmada' ||
-                      sessao.status === 'aguardando_confirmacao')
+                  const awaitingPost = isPastSessionAwaitingRegistration(sessao)
+                  const allowConfirm = isSessionConfirmationLinkAllowed(sessao)
                   const confirmUrl = buildSessionConfirmUrl(sessao.confirmacao_token)
                   const clinicAddr = resolveSessionClinicAddress(sessao, consultorioEnderecos)
-                  const whatsUrl = canWhatsRemind
-                    ? buildWhatsAppUrl(
-                        patient?.whatsapp || patient?.telefone,
-                        formatWhatsAppReminderMessage({
-                          template: psicologo?.mensagem_whatsapp_padrao,
-                          patientName,
-                          dataHoraIso: sessao.data_hora,
-                          confirmUrl,
-                          localNome: clinicAddr?.localNome,
-                          localEndereco: clinicAddr?.localEndereco,
-                        }),
-                      )
-                    : null
+                  const whatsUrl =
+                    !privacyMode && allowConfirm
+                      ? buildWhatsAppUrl(
+                          patient?.whatsapp || patient?.telefone,
+                          formatWhatsAppReminderMessage({
+                            template: psicologo?.mensagem_whatsapp_padrao,
+                            patientName,
+                            dataHoraIso: sessao.data_hora,
+                            confirmUrl,
+                            localNome: clinicAddr?.localNome,
+                            localEndereco: clinicAddr?.localEndereco,
+                          }),
+                        )
+                      : null
 
                   return (
                     <div
                       key={sessao.id}
-                      className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/40 p-4 transition-all hover:border-blue-200 hover:bg-blue-50/30 sm:flex-row sm:items-center sm:justify-between"
+                      className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/40 p-3.5 transition-all hover:border-blue-200 hover:bg-blue-50/30 sm:flex-row sm:items-center sm:justify-between"
                     >
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <div className="flex flex-col items-center justify-center rounded-xl bg-blue-700 px-3 py-2 text-white min-w-[68px]">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex flex-col items-center justify-center rounded-xl bg-blue-700 px-3 py-2 text-white min-w-[64px] shrink-0">
                           <span className="font-display text-sm font-bold leading-none">
                             {timeStr}
                           </span>
@@ -1233,26 +1499,17 @@ export function DashboardPage() {
                           <Link
                             to={`/pacientes/${sessao.paciente_id}`}
                             className={cn(
-                              'block truncate font-semibold text-slate-900 hover:text-blue-700 transition-colors',
+                              'block font-semibold text-slate-900 hover:text-blue-700 transition-colors break-words',
                               privacyMode && 'text-slate-500 italic select-none',
                             )}
                           >
                             {maskPatientName(privacyMode, patientName)}
                           </Link>
                           <div className="mt-1 flex flex-wrap items-center gap-2">
-                            <Badge tone={badgeInfo.tone}>{badgeInfo.label}</Badge>
-                            {sessao.confirmacao_paciente_status === 'confirmada' && (
-                              <Badge tone="emerald">
-                                <CheckCircle2 className="h-3 w-3" />
-                                Presença confirmada
-                              </Badge>
-                            )}
-                            {sessao.confirmacao_paciente_status === 'remarcacao_solicitada' &&
-                              sessao.status !== 'aguardando_confirmacao' && (
-                              <Badge tone="rose">
-                                <CalendarClock className="h-3 w-3" />
-                                Paciente pediu remarcação
-                              </Badge>
+                            {awaitingPost ? (
+                              <Badge tone="amber">Aguardando registro</Badge>
+                            ) : (
+                              <Badge tone={badgeInfo.tone}>{badgeInfo.label}</Badge>
                             )}
                             <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                               {sessao.modalidade === 'online' ? (
@@ -1271,7 +1528,7 @@ export function DashboardPage() {
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         {sessao.modalidade === 'online' && sessao.link_teleconsulta && (
                           <a
                             href={sessao.link_teleconsulta}
@@ -1280,7 +1537,7 @@ export function DashboardPage() {
                             className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-800 hover:bg-blue-100 transition-colors"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />
-                            Teleconsulta
+                            Sala
                           </a>
                         )}
                         {whatsUrl && (
@@ -1291,7 +1548,7 @@ export function DashboardPage() {
                             className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 transition-colors"
                           >
                             <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
-                            Lembrar no WhatsApp
+                            WhatsApp
                           </a>
                         )}
                         <Link to={`/pacientes/${sessao.paciente_id}`}>
@@ -1367,126 +1624,170 @@ export function DashboardPage() {
         </Card>
       </section>
 
-      {/* Gráfico de Evolução Mensal */}
-      <Card>
-        <CardHeader className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
-              <TrendingUp className="h-5 w-5 text-blue-700" />
-              Evolução Mensal do Consultório
-            </CardTitle>
-            <CardDescription>
-              Acompanhe o ritmo de atendimentos realizados e a receita dos últimos 6 meses
-            </CardDescription>
-          </div>
+      {/* Gráfico de Evolução Mensal (compacto se sem dados; expandir/encolher salvo por psicólogo) */}
+      {(() => {
+        const hasChartData = metrics.monthlySeries.some(
+          (item) => item.sessoes > 0 || item.receita > 0,
+        )
+        return (
+          <Card>
+            <CardHeader className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+                <TrendingUp className="h-5 w-5 text-blue-700" />
+                Evolução Mensal (6 meses)
+              </CardTitle>
 
-          <div className="inline-flex rounded-xl bg-slate-100 p-1 self-start sm:self-auto">
-            <button
-              type="button"
-              onClick={() => setChartMetric('sessoes')}
-              className={cn(
-                'rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer',
-                chartMetric === 'sessoes'
-                  ? 'bg-white text-blue-800 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900',
-              )}
-            >
-              Sessões realizadas
-            </button>
-            <button
-              type="button"
-              onClick={() => setChartMetric('receita')}
-              className={cn(
-                'rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer',
-                chartMetric === 'receita'
-                  ? 'bg-white text-blue-800 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900',
-              )}
-            >
-              Receita mensal
-            </button>
-          </div>
-        </CardHeader>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                {hasChartData && showDashboardChart && (
+                  <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setChartMetric('sessoes')}
+                      className={cn(
+                        'rounded-lg px-3 py-1 text-xs font-semibold transition-all cursor-pointer',
+                        chartMetric === 'sessoes'
+                          ? 'bg-white text-blue-800 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900',
+                      )}
+                    >
+                      Sessões
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChartMetric('receita')}
+                      className={cn(
+                        'rounded-lg px-3 py-1 text-xs font-semibold transition-all cursor-pointer',
+                        chartMetric === 'receita'
+                          ? 'bg-white text-blue-800 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900',
+                      )}
+                    >
+                      Receita
+                    </button>
+                  </div>
+                )}
+                {hasChartData && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void setPref('dashboard_grafico_aberto', !showDashboardChart)}
+                    className="text-xs text-slate-600"
+                  >
+                    {showDashboardChart ? (
+                      <>
+                        <ChevronUp className="h-4 w-4" />
+                        Encolher
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="h-4 w-4" />
+                        Expandir
+                      </>
+                    )}
+                  </Button>
+                )}
+              </div>
+            </CardHeader>
 
-        <CardContent className="pt-6">
-          {chartMetric === 'receita' && privacyMode ? (
-            <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-6 text-center select-none">
-              <p className="text-sm font-semibold text-slate-700">
-                Valores de receita ocultos no Modo Privacidade
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Desligue o Modo Privacidade (Ctrl + Shift + P) para visualizar o gráfico financeiro.
-              </p>
-            </div>
-          ) : (
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart
-                  data={metrics.monthlySeries}
-                  margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
-                >
-                  <defs>
-                    <linearGradient id="gpBlueArea" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor={chartFill} stopOpacity={0.28} />
-                      <stop offset="95%" stopColor={chartFill} stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    vertical={false}
-                    stroke={isDark ? '#243249' : '#E2E8F0'}
-                  />
-                  <XAxis
-                    dataKey="mes"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: isDark ? '#94A3B8' : '#64748B', fontSize: 12 }}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: isDark ? '#94A3B8' : '#64748B', fontSize: 12 }}
-                    width={chartMetric === 'receita' ? 76 : 36}
-                    tickFormatter={(val: number) =>
-                      chartMetric === 'receita' ? `R$ ${val}` : String(val)
-                    }
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: '12px',
-                      border: `1px solid ${isDark ? '#334155' : palette.softRing}`,
-                      backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                      color: isDark ? '#f1f5f9' : '#0f172a',
-                      boxShadow: '0 8px 24px -8px rgba(15, 23, 42, 0.2)',
-                      fontSize: '13px',
-                    }}
-                    formatter={(value) => {
-                      const num = Number(value ?? 0)
-                      return chartMetric === 'receita'
-                        ? [formatCurrency(num), 'Receita recebida']
-                        : [`${num} sessão(ões)`, 'Atendimentos']
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey={chartMetric}
-                    stroke={chartStroke}
-                    strokeWidth={2.5}
-                    fill="url(#gpBlueArea)"
-                    activeDot={{
-                      r: 5,
-                      fill: chartStroke,
-                      stroke: isDark ? '#0f172a' : '#FFFFFF',
-                      strokeWidth: 2,
-                    }}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            {!hasChartData ? (
+              <CardContent className="pt-0 pb-4">
+                <p className="text-xs text-slate-500">
+                  Sem sessões realizadas ou receitas registradas nos últimos 6 meses.
+                </p>
+              </CardContent>
+            ) : showDashboardChart ? (
+              <CardContent className="border-t border-slate-100 pt-5">
+                {chartMetric === 'receita' && privacyMode ? (
+                  <p className="py-4 text-xs text-slate-500 select-none">
+                    Valores ocultos no Modo Privacidade.
+                  </p>
+                ) : (
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart
+                        data={metrics.monthlySeries}
+                        margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
+                      >
+                        <defs>
+                          <linearGradient id="gpBlueArea" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor={chartFill} stopOpacity={0.28} />
+                            <stop offset="95%" stopColor={chartFill} stopOpacity={0.02} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          vertical={false}
+                          stroke={isDark ? '#243249' : '#E2E8F0'}
+                        />
+                        <XAxis
+                          dataKey="mes"
+                          axisLine={false}
+                          tickLine={false}
+                          tick={{ fill: isDark ? '#94A3B8' : '#64748B', fontSize: 12 }}
+                        />
+                        <YAxis
+                          allowDecimals={false}
+                          axisLine={false}
+                          tickLine={false}
+                          tick={{ fill: isDark ? '#94A3B8' : '#64748B', fontSize: 12 }}
+                          width={chartMetric === 'receita' ? 76 : 36}
+                          tickFormatter={(val: number) =>
+                            chartMetric === 'receita' ? `R$ ${val}` : String(val)
+                          }
+                        />
+                        <Tooltip
+                          contentStyle={{
+                            borderRadius: '12px',
+                            border: `1px solid ${isDark ? '#334155' : palette.softRing}`,
+                            backgroundColor: isDark ? '#0f172a' : '#ffffff',
+                            color: isDark ? '#f1f5f9' : '#0f172a',
+                            boxShadow: '0 8px 24px -8px rgba(15, 23, 42, 0.2)',
+                            fontSize: '13px',
+                          }}
+                          formatter={(value) => {
+                            const num = Number(value ?? 0)
+                            return chartMetric === 'receita'
+                              ? [formatCurrency(num), 'Receita recebida']
+                              : [`${num} sessão(ões)`, 'Atendimentos']
+                          }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey={chartMetric}
+                          stroke={chartStroke}
+                          strokeWidth={2.5}
+                          fill="url(#gpBlueArea)"
+                          activeDot={{
+                            r: 5,
+                            fill: chartStroke,
+                            stroke: isDark ? '#0f172a' : '#FFFFFF',
+                            strokeWidth: 2,
+                          }}
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </CardContent>
+            ) : null}
+          </Card>
+        )
+      })()}
+
+      {/* Modal existente reutilizado ao clicar em Remarcou (ou falta em sessão já paga) */}
+      <SessaoModal
+        open={Boolean(rescheduleModalSessao)}
+        onClose={() => setRescheduleModalSessao(null)}
+        onSaved={() => {
+          setRescheduleModalSessao(null)
+          void loadDashboardData(true)
+        }}
+        pacientes={pacientes}
+        sessaoInicial={rescheduleModalSessao}
+        allowRecurrence={false}
+        context="agenda"
+      />
     </div>
   )
 }

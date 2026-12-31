@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   Building2,
@@ -8,14 +8,16 @@ import {
   CalendarPlus,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   ExternalLink,
   Link2,
   Loader2,
-  Mail,
   MapPin,
+  Pencil,
   RefreshCw,
   Users,
   Video,
@@ -31,18 +33,11 @@ import { Badge, Card, CardContent } from '@/components/ui/card'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { registrarAuditoriaFinanceira } from '@/lib/auditoriaFinanceira'
-import {
-  consultarStatusServicoEmail,
-  copySessionConfirmationLink,
-  getCachedEmailServiceStatus,
-  getSessionReminderBadgeInfo,
-} from '@/lib/lembreteEmail'
+import { copySessionConfirmationLink } from '@/lib/lembreteEmail'
 import { neon } from '@/lib/neon'
 import {
   buildSessionConfirmUrl,
   formatWhatsAppReminderMessage,
-  getAttendanceSchedule,
-  isDateTimeWithinAttendanceSchedule,
   isDateWithinAttendanceDays,
   resolveSessionClinicAddress,
 } from '@/lib/personalizacao'
@@ -53,12 +48,20 @@ import {
   isNonBillableStatus,
 } from '@/lib/sessionBilling'
 import {
+  formatRelativeSessionDayTime,
+  getPastSessionsAwaitingRegistration,
+  getPendingConfirmationNext24h,
+  isPastSessionAwaitingRegistration,
+  isSessionConfirmationLinkAllowed,
+} from '@/lib/sessionLifecycle'
+import {
   buildWhatsAppUrl,
   cn,
   formatCurrency,
   formatShortDatePtBr,
   formatTimePtBr,
 } from '@/lib/utils'
+import { useVisualizacaoPrefs } from '@/lib/visualizacaoPrefs'
 import {
   SESSAO_STATUS_OPTIONS,
   type ConsultorioEndereco,
@@ -137,7 +140,9 @@ function isSameDate(a: Date, b: Date): boolean {
 export function AgendaPage() {
   const { psicologo } = useAuth()
   const { privacyMode } = usePrivacy()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+  const { prefs, setPref } = useVisualizacaoPrefs()
 
   const [activeTab, setActiveTab] = useState<'agenda' | 'espera' | 'equipe'>(() =>
     searchParams.get('aba') === 'espera'
@@ -161,25 +166,35 @@ export function AgendaPage() {
     paidAmount: number
   } | null>(null)
   const [savingPaidCancel, setSavingPaidCancel] = useState(false)
+  const [quickRegisterBusyId, setQuickRegisterBusyId] = useState<string | null>(null)
+
+  // Expansão individual de cartões (padrão fechado para tela limpa; escolha global salva no banco)
+  const expandAllDefault = Boolean(prefs.agenda_expandir_todos)
+  const [cardToggles, setCardToggles] = useState<Record<string, boolean>>({})
 
   // Modal
   const [modalOpen, setModalOpen] = useState(false)
   const [editingSessao, setEditingSessao] = useState<Sessao | null>(null)
   const [defaultModalDate, setDefaultModalDate] = useState<string | undefined>(undefined)
   const [copiedConfirmSessaoId, setCopiedConfirmSessaoId] = useState<string | null>(null)
-  const [emailServiceConfigured, setEmailServiceConfigured] = useState<boolean | null>(() =>
-    getCachedEmailServiceStatus(),
-  )
 
-  useEffect(() => {
-    let active = true
-    void consultarStatusServicoEmail().then((configured) => {
-      if (active) setEmailServiceConfigured(configured)
-    })
-    return () => {
-      active = false
-    }
-  }, [psicologo?.id])
+  function isCardExpanded(sessaoId: string): boolean {
+    if (sessaoId in cardToggles) return cardToggles[sessaoId]
+    return expandAllDefault
+  }
+
+  function toggleCardExpanded(sessaoId: string) {
+    setCardToggles((prev) => ({
+      ...prev,
+      [sessaoId]: !(sessaoId in prev ? prev[sessaoId] : expandAllDefault),
+    }))
+  }
+
+  function handleToggleExpandAll() {
+    const next = !expandAllDefault
+    setCardToggles({})
+    void setPref('agenda_expandir_todos', next)
+  }
 
   useEffect(() => {
     if (searchParams.get('aba') === 'espera') {
@@ -408,9 +423,47 @@ export function AgendaPage() {
     setModalOpen(true)
   }
 
+  async function handleCopyConfirmLink(sessao: Sessao) {
+    const res = await copySessionConfirmationLink(sessao)
+    if (res.ok) {
+      if (res.token && !sessao.confirmacao_token) {
+        setSessoes((prev) =>
+          prev.map((s) => (s.id === sessao.id ? { ...s, confirmacao_token: res.token } : s)),
+        )
+      }
+      setCopiedConfirmSessaoId(sessao.id)
+      window.setTimeout(
+        () => setCopiedConfirmSessaoId((cur) => (cur === sessao.id ? null : cur)),
+        2400,
+      )
+    } else {
+      setError('Não foi possível copiar o link de confirmação agora.')
+    }
+  }
+
+  async function handlePostSessionAconteceu(sessao: Sessao) {
+    if (quickRegisterBusyId) return
+    setQuickRegisterBusyId(sessao.id)
+    setError(null)
+    try {
+      const { error: updateErr } = await neon
+        .from('sessoes')
+        .update({ status: 'realizada' })
+        .eq('id', sessao.id)
+      if (updateErr) throw new Error(updateErr.message)
+      setSessoes((prev) =>
+        prev.map((s) => (s.id === sessao.id ? { ...s, status: 'realizada' } : s)),
+      )
+      navigate(`/pacientes/${sessao.paciente_id}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao registrar sessão realizada.')
+    } finally {
+      setQuickRegisterBusyId(null)
+    }
+  }
+
   const today = new Date()
-  const tomorrow = new Date(today)
-  tomorrow.setDate(today.getDate() + 1)
+  const nowMs = today.getTime()
 
   const rescheduleRequestedSessions = sessoes
     .filter(
@@ -420,14 +473,17 @@ export function AgendaPage() {
     )
     .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
 
-  const tomorrowUnconfirmedSessions = sessoes
-    .filter(
-      (s) =>
-        s.status === 'agendada' &&
-        !s.confirmacao_paciente_status &&
-        isSameDate(new Date(s.data_hora), tomorrow),
-    )
-    .sort((a, b) => new Date(a.data_hora).getTime() - new Date(b.data_hora).getTime())
+  // PRÉ SESSÃO: consultas das próximas 24h ainda sem confirmação do paciente
+  const pendingConfirmation24h = useMemo(
+    () => getPendingConfirmationNext24h(sessoes, nowMs),
+    [sessoes, nowMs],
+  )
+
+  // PÓS SESSÃO: sessões cujo horário já passou e continuam Agendada ou Confirmada
+  const pastAwaitingRegistration = useMemo(
+    () => getPastSessionsAwaitingRegistration(sessoes, nowMs),
+    [sessoes, nowMs],
+  )
 
   return (
     <div className="space-y-6">
@@ -556,7 +612,25 @@ export function AgendaPage() {
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleToggleExpandAll}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              {expandAllDefault ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5 text-slate-500" />
+                  Encolher cartões
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+                  Expandir cartões
+                </>
+              )}
+            </button>
+
             <div className="inline-flex rounded-xl bg-slate-100 p-1">
               <button
                 type="button"
@@ -703,25 +777,19 @@ export function AgendaPage() {
         </Card>
       )}
 
-      {/* Aviso das sessões de amanhã ainda sem confirmação de presença */}
-      {!loading && tomorrowUnconfirmedSessions.length > 0 && (
-        <Card className="border-amber-200 bg-amber-50/50 shadow-xs">
-          <CardContent className="p-4 sm:p-5 space-y-2.5">
+      {/* PRÉ SESSÃO: consultas das próximas 24h ainda sem confirmação */}
+      {!loading && pendingConfirmation24h.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50/45 shadow-2xs">
+          <CardContent className="p-4 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-bold text-amber-950 flex items-center gap-2">
-                <Clock className="h-4 w-4 text-amber-700" />
-                Amanhã ({formatShortDatePtBr(tomorrow.toISOString())}):{' '}
-                {tomorrowUnconfirmedSessions.length}{' '}
-                {tomorrowUnconfirmedSessions.length === 1
-                  ? 'sessão ainda sem confirmação'
-                  : 'sessões ainda sem confirmação'}
+                <Clock className="h-4 w-4 text-amber-700 shrink-0" />
+                Consultas pendentes de confirmação ({pendingConfirmation24h.length})
               </p>
-              <span className="text-[11px] text-amber-900/80">
-                A sessão segue agendada normalmente. Envie o link pelo WhatsApp se desejar
-              </span>
+              <span className="text-[11px] font-medium text-amber-900/75">Próximas 24h</span>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {tomorrowUnconfirmedSessions.map((sessao) => {
+            <div className="space-y-2">
+              {pendingConfirmation24h.map((sessao) => {
                 const pac = pacientesById.get(sessao.paciente_id)
                 const pacName = pac?.nome ?? 'Paciente'
                 const confirmUrl = buildSessionConfirmUrl(sessao.confirmacao_token)
@@ -742,30 +810,129 @@ export function AgendaPage() {
                 return (
                   <div
                     key={sessao.id}
-                    className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-amber-200/90 bg-white px-3 py-1.5 text-xs"
+                    className="flex flex-col gap-2 rounded-xl border border-amber-200/80 bg-white px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <span className="font-bold text-amber-900">
-                      {formatTimePtBr(sessao.data_hora)}
-                    </span>
-                    <span
-                      className={cn(
-                        'font-medium text-slate-800',
-                        privacyMode && 'text-slate-400 italic select-none',
-                      )}
-                    >
-                      {maskPatientName(privacyMode, pacName)}
-                    </span>
-                    {whatsUrl && (
-                      <a
-                        href={whatsUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm min-w-0">
+                      <span className="font-bold text-amber-900 whitespace-nowrap">
+                        {formatRelativeSessionDayTime(sessao.data_hora, today)}
+                      </span>
+                      <span
+                        className={cn(
+                          'font-semibold text-slate-900 break-words',
+                          privacyMode && 'text-slate-500 italic select-none',
+                        )}
                       >
-                        <WhatsAppLogo variant="color" className="h-3 w-3" />
-                        Lembrar no WhatsApp
-                      </a>
-                    )}
+                        {maskPatientName(privacyMode, pacName)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyConfirmLink(sessao)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50 cursor-pointer"
+                      >
+                        {copiedConfirmSessaoId === sessao.id ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            Link copiado
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="h-3.5 w-3.5" />
+                            Copiar link
+                          </>
+                        )}
+                      </button>
+                      {whatsUrl && (
+                        <a
+                          href={whatsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                        >
+                          <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
+                          Lembrar no WhatsApp
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* PÓS SESSÃO: sessões passadas ainda como Agendada ou Confirmada */}
+      {!loading && pastAwaitingRegistration.length > 0 && (
+        <Card className="border-indigo-200 bg-indigo-50/45 shadow-2xs">
+          <CardContent className="p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-bold text-indigo-950 flex items-center gap-2">
+                <CalendarClock className="h-4 w-4 text-indigo-700 shrink-0" />
+                Sessões aguardando registro ({pastAwaitingRegistration.length})
+              </p>
+              <span className="text-[11px] font-medium text-indigo-900/75">
+                Escolha o desfecho de cada consulta
+              </span>
+            </div>
+            <div className="space-y-2">
+              {pastAwaitingRegistration.slice(0, 6).map((sessao) => {
+                const pac = pacientesById.get(sessao.paciente_id)
+                const pacName = pac?.nome ?? 'Paciente'
+                const busy = quickRegisterBusyId === sessao.id
+                return (
+                  <div
+                    key={sessao.id}
+                    className="flex flex-col gap-2 rounded-xl border border-indigo-200/80 bg-white px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm min-w-0">
+                      <span className="font-bold text-indigo-900 whitespace-nowrap">
+                        {formatRelativeSessionDayTime(sessao.data_hora, today)}
+                      </span>
+                      <span
+                        className={cn(
+                          'font-semibold text-slate-900 break-words',
+                          privacyMode && 'text-slate-500 italic select-none',
+                        )}
+                      >
+                        {maskPatientName(privacyMode, pacName)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void handlePostSessionAconteceu(sessao)}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white h-8 px-2.5 text-xs"
+                      >
+                        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Aconteceu'}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void handleQuickStatusChange(sessao.id, 'falta')}
+                        className="border-rose-200 text-rose-700 hover:bg-rose-50 h-8 px-2.5 text-xs"
+                      >
+                        Faltou
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => {
+                          setEditingSessao(sessao)
+                          setModalOpen(true)
+                        }}
+                        className="h-8 px-2.5 text-xs"
+                      >
+                        Remarcou
+                      </Button>
+                    </div>
                   </div>
                 )
               })}
@@ -776,16 +943,18 @@ export function AgendaPage() {
 
       {/* Grade Semanal / Diária */}
       {loading ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-7 animate-pulse">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7 animate-pulse">
           {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-            <div key={n} className="h-64 rounded-2xl border border-slate-200 bg-white" />
+            <div key={n} className="h-52 rounded-2xl border border-slate-200 bg-white" />
           ))}
         </div>
       ) : (
         <div
           className={cn(
             'grid gap-4',
-            viewMode === 'semana' ? 'grid-cols-1 md:grid-cols-2 xl:grid-cols-7' : 'grid-cols-1',
+            viewMode === 'semana'
+              ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7'
+              : 'grid-cols-1',
           )}
         >
           {daysToDisplay.map((day) => {
@@ -804,7 +973,7 @@ export function AgendaPage() {
               <Card
                 key={day.toISOString()}
                 className={cn(
-                  'flex flex-col overflow-hidden',
+                  'flex flex-col overflow-hidden min-w-0',
                   isToday && 'border-blue-400 ring-2 ring-blue-100',
                   !isWorkingDay && !isToday && 'border-dashed border-slate-300/90 opacity-90',
                 )}
@@ -836,19 +1005,6 @@ export function AgendaPage() {
                     >
                       {dayNumber}
                     </span>
-                    {!isWorkingDay && (
-                      <span
-                        title="Dia fora dos seus dias de atendimento configurados"
-                        className={cn(
-                          'rounded-full px-1.5 py-0.5 text-[9px] font-semibold truncate',
-                          isToday
-                            ? 'bg-white/20 text-white'
-                            : 'bg-amber-100/80 text-amber-800',
-                        )}
-                      >
-                        Fora
-                      </span>
-                    )}
                   </div>
 
                   {pacientes.length > 0 && (
@@ -868,10 +1024,10 @@ export function AgendaPage() {
                   )}
                 </div>
 
-                <CardContent className="flex-1 p-3 space-y-2.5">
+                <CardContent className="flex-1 p-2.5 space-y-2 min-w-0">
                   {daySessions.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-8 text-center text-xs text-slate-400">
-                      <CalendarDays className="h-5 w-5 opacity-40 mb-1" />
+                    <div className="flex flex-col items-center justify-center py-6 text-center text-xs text-slate-400">
+                      <CalendarDays className="h-4.5 w-4.5 opacity-40 mb-1" />
                       {isWorkingDay ? 'Livre' : 'Fora do expediente'}
                     </div>
                   ) : (
@@ -880,18 +1036,13 @@ export function AgendaPage() {
                       const patientName = patient?.nome ?? 'Paciente'
                       const timeStr = formatTimePtBr(sessao.data_hora)
                       const st = statusStyles[sessao.status]
-                      const scheduleCheck = isDateTimeWithinAttendanceSchedule(
-                        sessao.data_hora,
-                        psicologo,
-                      )
-                      const canSendWhatsappReminder =
-                        sessao.status === 'agendada' ||
-                        sessao.status === 'confirmada' ||
-                        sessao.status === 'aguardando_confirmacao'
+                      const awaitingPostRegister = isPastSessionAwaitingRegistration(sessao, nowMs)
+                      const allowConfirmLink = isSessionConfirmationLinkAllowed(sessao, nowMs)
+                      const expanded = isCardExpanded(sessao.id)
                       const confirmUrl = buildSessionConfirmUrl(sessao.confirmacao_token)
                       const clinicAddr = resolveSessionClinicAddress(sessao, consultorioEnderecos)
                       const whatsUrl =
-                        privacyMode || !canSendWhatsappReminder
+                        privacyMode || !allowConfirmLink
                           ? null
                           : buildWhatsAppUrl(
                               patient?.whatsapp || patient?.telefone,
@@ -904,246 +1055,259 @@ export function AgendaPage() {
                                 localEndereco: clinicAddr?.localEndereco,
                               }),
                             )
-                      const isTomorrowUnconfirmed =
-                        isSameDate(day, tomorrow) &&
-                        sessao.status === 'agendada' &&
-                        !sessao.confirmacao_paciente_status
-                      const reminderBadge = getSessionReminderBadgeInfo({
-                        sessao,
-                        paciente: patient,
-                        psicologo,
-                        emailServiceConfigured,
-                      })
 
                       return (
                         <div
                           key={sessao.id}
+                          data-agenda-card="true"
                           className={cn(
-                            'rounded-xl border p-3 transition-shadow hover:shadow-xs space-y-2',
-                            st.cardClass,
+                            'rounded-xl border p-2.5 transition-shadow hover:shadow-xs min-w-0 overflow-hidden',
+                            awaitingPostRegister
+                              ? 'border-l-4 border-l-indigo-500 bg-indigo-50/55 border-indigo-200'
+                              : st.cardClass,
                           )}
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingSessao(sessao)
-                                setModalOpen(true)
-                              }}
-                              className="text-left min-w-0 flex-1 cursor-pointer"
-                            >
-                              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-blue-900">
+                          {/* Cartão fechado limpo: apenas hora, nome inteiro do paciente e status com cor */}
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            onClick={() => toggleCardExpanded(sessao.id)}
+                            className="w-full text-left space-y-1.5 min-w-0 cursor-pointer"
+                          >
+                            <div className="flex items-center justify-between gap-2 min-w-0">
+                              <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-950 shrink-0">
                                 <Clock className="h-3 w-3 shrink-0" />
-                                <span>{timeStr}</span>
-                                <span className="font-normal text-slate-500">
-                                  ({sessao.duracao_minutos}m)
-                                </span>
-                                {!scheduleCheck.inSchedule && (
-                                  <span
-                                    title={`Fora do seu expediente (${getAttendanceSchedule(psicologo).startTime}–${getAttendanceSchedule(psicologo).endTime})`}
-                                    className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800"
+                                {timeStr}
+                              </span>
+                              <span className="inline-flex items-center gap-1 min-w-0">
+                                {awaitingPostRegister ? (
+                                  <Badge
+                                    tone="amber"
+                                    className="max-w-full whitespace-normal text-[10px] leading-tight px-2 py-0.5"
                                   >
-                                    Fora do horário
-                                  </span>
+                                    Aguardando registro
+                                  </Badge>
+                                ) : (
+                                  <Badge
+                                    tone={st.tone}
+                                    className="max-w-full whitespace-normal text-[10px] leading-tight px-2 py-0.5"
+                                  >
+                                    {st.label}
+                                  </Badge>
                                 )}
-                                {sessao.origem_agendamento_online && (
-                                  <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-[9px] font-semibold text-blue-800">
-                                    Online
-                                  </span>
+                                {expanded ? (
+                                  <ChevronUp className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                                 )}
+                              </span>
+                            </div>
+
+                            <p
+                              className={cn(
+                                'text-sm font-semibold text-slate-900 leading-snug break-words whitespace-normal',
+                                privacyMode && 'text-slate-500 italic select-none',
+                              )}
+                            >
+                              {maskPatientName(privacyMode, patientName)}
+                            </p>
+                          </button>
+
+                          {/* Detalhes expandidos somente quando o psicólogo clicar */}
+                          {expanded && (
+                            <div className="mt-2.5 pt-2.5 border-t border-slate-200/70 space-y-2.5 min-w-0">
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                                <span>{sessao.duracao_minutos} min</span>
+                                <span className="inline-flex items-center gap-1">
+                                  {sessao.modalidade === 'online' ? (
+                                    <>
+                                      <Video className="h-3 w-3 text-blue-600 shrink-0" />
+                                      Online
+                                    </>
+                                  ) : (
+                                    <>
+                                      <MapPin className="h-3 w-3 shrink-0" />
+                                      Presencial
+                                    </>
+                                  )}
+                                </span>
                               </div>
-                              {sessao.confirmacao_paciente_status === 'confirmada' && (
-                                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                                  <CheckCircle2 className="h-3 w-3 shrink-0" />
-                                  Presença confirmada
-                                </span>
-                              )}
-                              {sessao.confirmacao_paciente_status === 'remarcacao_solicitada' &&
-                                sessao.status !== 'aguardando_confirmacao' && (
-                                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
-                                  <CalendarClock className="h-3 w-3 shrink-0" />
-                                  Paciente pediu remarcação
-                                </span>
-                              )}
-                              {isTomorrowUnconfirmed && (
-                                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                                  <Clock className="h-3 w-3 shrink-0" />
-                                  Sem confirmação (amanhã)
-                                </span>
-                              )}
-                              <p
-                                className={cn(
-                                  'mt-1 truncate text-sm font-semibold text-slate-900 hover:text-blue-700',
-                                  privacyMode && 'text-slate-500 italic select-none',
-                                )}
-                              >
-                                {maskPatientName(privacyMode, patientName)}
-                              </p>
+
                               {clinicAddr && (
                                 <p
                                   title={clinicAddr.localEndereco}
-                                  className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-slate-500"
+                                  className="flex items-start gap-1 text-[11px] text-slate-600 leading-snug break-words"
                                 >
-                                  <MapPin className="h-3 w-3 shrink-0 text-slate-400" />
-                                  <span className="truncate">{clinicAddr.localNome}</span>
+                                  <MapPin className="h-3 w-3 mt-0.5 shrink-0 text-slate-400" />
+                                  <span>{clinicAddr.localNome}</span>
                                 </p>
                               )}
-                            </button>
-                          </div>
 
-                          {sessao.status === 'aguardando_confirmacao' && (
-                            <div className="flex items-center gap-1.5 pt-1">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handleQuickStatusChange(sessao.id, 'confirmada')
-                                }
-                                className="flex-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 transition-colors cursor-pointer"
-                              >
-                                Confirmar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (
-                                    window.confirm(
-                                      'Recusar esta solicitação e liberar o horário novamente?',
+                              {sessao.confirmacao_paciente_status === 'confirmada' && (
+                                <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                  Presença confirmada pelo paciente
+                                </p>
+                              )}
+
+                              {sessao.confirmacao_paciente_status === 'remarcacao_solicitada' &&
+                                sessao.status !== 'aguardando_confirmacao' && (
+                                  <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700">
+                                    <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                                    Paciente pediu remarcação
+                                  </p>
+                                )}
+
+                              {sessao.status === 'aguardando_confirmacao' && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleQuickStatusChange(sessao.id, 'confirmada')
+                                    }
+                                    className="flex-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 transition-colors cursor-pointer"
+                                  >
+                                    Confirmar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (
+                                        window.confirm(
+                                          'Recusar esta solicitação e liberar o horário novamente?',
+                                        )
+                                      ) {
+                                        void handleQuickStatusChange(sessao.id, 'cancelada')
+                                      }
+                                    }}
+                                    className="flex-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                                  >
+                                    Recusar
+                                  </button>
+                                </div>
+                              )}
+
+                              {/* Pós sessão: 3 toques diretos para registrar */}
+                              {awaitingPostRegister && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={quickRegisterBusyId === sessao.id}
+                                    onClick={() => void handlePostSessionAconteceu(sessao)}
+                                    className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                                  >
+                                    Aconteceu
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={quickRegisterBusyId === sessao.id}
+                                    onClick={() =>
+                                      void handleQuickStatusChange(sessao.id, 'falta')
+                                    }
+                                    className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                  >
+                                    Faltou
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={quickRegisterBusyId === sessao.id}
+                                    onClick={() => {
+                                      setEditingSessao(sessao)
+                                      setModalOpen(true)
+                                    }}
+                                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                  >
+                                    Remarcou
+                                  </button>
+                                </div>
+                              )}
+
+                              <div className="space-y-1">
+                                <label className="sr-only" htmlFor={`status-${sessao.id}`}>
+                                  Status da sessão
+                                </label>
+                                <select
+                                  id={`status-${sessao.id}`}
+                                  aria-label="Alterar status da sessão"
+                                  value={sessao.status}
+                                  onChange={(e) =>
+                                    void handleQuickStatusChange(
+                                      sessao.id,
+                                      e.target.value as SessaoStatus,
                                     )
-                                  ) {
-                                    void handleQuickStatusChange(sessao.id, 'cancelada')
                                   }
-                                }}
-                                className="flex-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
-                              >
-                                Recusar
-                              </button>
+                                  className="w-full max-w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 focus:border-blue-500 focus:outline-none cursor-pointer"
+                                >
+                                  {SESSAO_STATUS_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Link
+                                  to={`/pacientes/${sessao.paciente_id}`}
+                                  className="inline-flex items-center rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-blue-800 ring-1 ring-blue-100 hover:bg-blue-50"
+                                >
+                                  Prontuário
+                                </Link>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingSessao(sessao)
+                                    setModalOpen(true)
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50 cursor-pointer"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  Editar
+                                </button>
+                                {sessao.modalidade === 'online' && sessao.link_teleconsulta && (
+                                  <a
+                                    href={sessao.link_teleconsulta}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-100 hover:bg-blue-50"
+                                  >
+                                    <ExternalLink className="h-3 w-3" />
+                                    Sala
+                                  </a>
+                                )}
+                                {allowConfirmLink && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopyConfirmLink(sessao)}
+                                    className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200 hover:bg-blue-50 cursor-pointer"
+                                  >
+                                    {copiedConfirmSessaoId === sessao.id ? (
+                                      <>
+                                        <Check className="h-3 w-3 text-emerald-600" />
+                                        Copiado
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Link2 className="h-3 w-3" />
+                                        Copiar link
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                                {whatsUrl && (
+                                  <a
+                                    href={whatsUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                                  >
+                                    <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
+                                    WhatsApp
+                                  </a>
+                                )}
+                              </div>
                             </div>
                           )}
-
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-600">
-                              {sessao.modalidade === 'online' ? (
-                                <>
-                                  <Video className="h-3 w-3 text-blue-600" />
-                                  Online
-                                </>
-                              ) : (
-                                <>
-                                  <MapPin className="h-3 w-3" />
-                                  Presencial
-                                </>
-                              )}
-                            </span>
-
-                            <select
-                              aria-label="Alterar status da sessão"
-                              value={sessao.status}
-                              onChange={(e) =>
-                                void handleQuickStatusChange(
-                                  sessao.id,
-                                  e.target.value as SessaoStatus,
-                                )
-                              }
-                              className="rounded-lg border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 focus:border-blue-500 focus:outline-none cursor-pointer"
-                            >
-                              {SESSAO_STATUS_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.shortLabel}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/60">
-                            <Link
-                              to={`/pacientes/${sessao.paciente_id}`}
-                              className="rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-blue-800 ring-1 ring-blue-100 hover:bg-blue-50"
-                            >
-                              Prontuário
-                            </Link>
-                            {sessao.modalidade === 'online' && sessao.link_teleconsulta && (
-                              <a
-                                href={sessao.link_teleconsulta}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-100 hover:bg-blue-50"
-                              >
-                                <ExternalLink className="h-3 w-3" />
-                                Sala
-                              </a>
-                            )}
-                            {reminderBadge && (
-                              <span
-                                title={reminderBadge.tooltip}
-                                className={cn(
-                                  'inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold ring-1',
-                                  reminderBadge.state === 'enviado'
-                                    ? 'bg-blue-50 text-blue-800 ring-blue-100'
-                                    : reminderBadge.state === 'falhou'
-                                      ? 'bg-rose-50 text-rose-800 ring-rose-200'
-                                      : 'bg-slate-50 text-slate-700 ring-slate-200',
-                                )}
-                              >
-                                <Mail className="h-3 w-3" />
-                                {reminderBadge.shortLabel}
-                              </span>
-                            )}
-                            {canSendWhatsappReminder && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  const res = await copySessionConfirmationLink(sessao)
-                                  if (res.ok) {
-                                    if (res.token && !sessao.confirmacao_token) {
-                                      setSessoes((prev) =>
-                                        prev.map((s) =>
-                                          s.id === sessao.id
-                                            ? { ...s, confirmacao_token: res.token }
-                                            : s,
-                                        ),
-                                      )
-                                    }
-                                    setCopiedConfirmSessaoId(sessao.id)
-                                    window.setTimeout(
-                                      () =>
-                                        setCopiedConfirmSessaoId((cur) =>
-                                          cur === sessao.id ? null : cur,
-                                        ),
-                                      2400,
-                                    )
-                                  } else {
-                                    setError('Não foi possível copiar o link de confirmação agora.')
-                                  }
-                                }}
-                                title="Copiar link único para o paciente confirmar presença ou pedir remarcação"
-                                className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200 hover:bg-blue-50 cursor-pointer"
-                              >
-                                {copiedConfirmSessaoId === sessao.id ? (
-                                  <>
-                                    <Check className="h-3 w-3 text-emerald-600" />
-                                    Link copiado!
-                                  </>
-                                ) : (
-                                  <>
-                                    <Link2 className="h-3 w-3" />
-                                    Copiar link de confirmação
-                                  </>
-                                )}
-                              </button>
-                            )}
-                            {whatsUrl && (
-                              <a
-                                href={whatsUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                title="Abrir WhatsApp com lembrete pronto para enviar"
-                                className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100"
-                              >
-                                <WhatsAppLogo variant="color" className="h-3.5 w-3.5" />
-                                Lembrar no WhatsApp
-                              </a>
-                            )}
-                          </div>
                         </div>
                       )
                     })

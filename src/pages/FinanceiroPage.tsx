@@ -5,8 +5,10 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   Edit3,
   ExternalLink,
@@ -90,6 +92,7 @@ import {
   toSaoPauloDateIso,
   validateMonetaryValue,
 } from '@/lib/utils'
+import { useVisualizacaoPrefs } from '@/lib/visualizacaoPrefs'
 import type {
   AuditoriaFinanceira,
   FormaPagamentoTransacao,
@@ -126,11 +129,19 @@ interface LedgerItem {
 const CATEGORIAS_RECEITA = ['Sessão avulsa', 'Pacote mensal', 'Avaliação psicológica', 'Palestra / Supervisão', 'Outros']
 const CATEGORIAS_DESPESA = ['Aluguel / Sublocação', 'Supervisão clínica', 'Anuidade CRP', 'Softwares e Plataformas', 'Impostos / Contabilidade', 'Marketing', 'Outros']
 
+function getMoneySizeClass(displayValue: string): string {
+  if (displayValue.length >= 13) return 'text-lg sm:text-xl'
+  return 'text-xl sm:text-2xl'
+}
+
 export function FinanceiroPage() {
   const { psicologo } = useAuth()
   const { privacyMode } = usePrivacy()
   const { palette, isDark } = useThemePreferences()
+  const { prefs, setPref } = useVisualizacaoPrefs()
   const chartReceitaFill = isDark ? palette.chartStrokeDark : palette.chartStroke
+  const showFinanceDetails = Boolean(prefs.financeiro_detalhes_abertos)
+  const showFinanceChart = prefs.financeiro_grafico_aberto !== false
 
   const now = new Date()
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth())
@@ -771,175 +782,225 @@ export function FinanceiroPage() {
         </CardContent>
       </Card>
 
-      {/* KPIs financeiros (Realizado vs. Pendente ocorrido vs. Previsão futura) */}
-      <div data-tour="financeiro-resumo" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        <Card>
-          <CardContent className="p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Recebido
-              </p>
-              <ArrowUpRight className="h-4.5 w-4.5 text-emerald-600" />
-            </div>
-            {loading ? (
-              <div
-                className="mt-2.5 h-8 w-28 animate-pulse rounded-lg bg-slate-200/80"
-                aria-label="Carregando"
-              />
-            ) : (
-              <p
-                className={cn(
-                  'mt-2 font-display text-2xl font-bold text-emerald-700',
-                  privacyMode && 'text-slate-400 select-none',
-                )}
-              >
-                {maskCurrency(privacyMode, monthData.recebido)}
-              </p>
-            )}
-            <p className="mt-1 text-[11px] text-slate-500">Sessões ocorridas e receitas pagas</p>
-            {monthData.recebidoAntecipado > 0 && (
-              <p className="mt-1 text-[11px] font-semibold text-emerald-700">
-                + {maskCurrency(privacyMode, monthData.recebidoAntecipado)} antecipado (futuras)
-              </p>
-            )}
-          </CardContent>
-        </Card>
+      {/* 3 KPIs principais na frente (sempre separados, nunca vazam da borda) */}
+      <div data-tour="financeiro-resumo" className="space-y-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {(() => {
+            const recebidoStr = maskCurrency(privacyMode, monthData.recebido)
+            const aReceberStr = maskCurrency(privacyMode, monthData.aReceber)
+            const saldoStr = maskCurrency(privacyMode, monthData.saldoLiquido)
+            return (
+              <>
+                <Card data-finance-kpi="recebido" className="overflow-hidden">
+                  <CardContent className="p-5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        Recebido
+                      </p>
+                      <ArrowUpRight className="h-4.5 w-4.5 shrink-0 text-emerald-600" />
+                    </div>
+                    {loading ? (
+                      <div
+                        className="mt-2.5 h-8 w-28 animate-pulse rounded-lg bg-slate-200/80"
+                        aria-label="Carregando"
+                      />
+                    ) : (
+                      <p
+                        className={cn(
+                          'mt-2 font-display font-bold tabular-nums leading-tight break-words text-emerald-700',
+                          getMoneySizeClass(recebidoStr),
+                          privacyMode && 'text-slate-400 select-none',
+                        )}
+                      >
+                        {recebidoStr}
+                      </p>
+                    )}
+                    {monthData.recebidoAntecipado > 0 && (
+                      <p className="mt-1 text-[11px] font-semibold text-emerald-700">
+                        + {maskCurrency(privacyMode, monthData.recebidoAntecipado)} antecipado
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
 
-        <Card>
-          <CardContent className="p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                A Receber
-              </p>
-              <Wallet className="h-4.5 w-4.5 text-amber-600" />
-            </div>
-            {loading ? (
-              <div
-                className="mt-2.5 h-8 w-28 animate-pulse rounded-lg bg-slate-200/80"
-                aria-label="Carregando"
-              />
-            ) : (
-              <p
-                className={cn(
-                  'mt-2 font-display text-2xl font-bold text-amber-700',
-                  privacyMode && 'text-slate-400 select-none',
-                )}
-              >
-                {maskCurrency(privacyMode, monthData.aReceber)}
-              </p>
-            )}
-            <p className="mt-1 text-[11px] text-slate-500">Pendente de sessões já ocorridas</p>
-          </CardContent>
-        </Card>
+                <Card data-finance-kpi="a-receber" className="overflow-hidden">
+                  <CardContent className="p-5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        A Receber
+                      </p>
+                      <Wallet className="h-4.5 w-4.5 shrink-0 text-amber-600" />
+                    </div>
+                    {loading ? (
+                      <div
+                        className="mt-2.5 h-8 w-28 animate-pulse rounded-lg bg-slate-200/80"
+                        aria-label="Carregando"
+                      />
+                    ) : (
+                      <p
+                        className={cn(
+                          'mt-2 font-display font-bold tabular-nums leading-tight break-words text-amber-700',
+                          getMoneySizeClass(aReceberStr),
+                          privacyMode && 'text-slate-400 select-none',
+                        )}
+                      >
+                        {aReceberStr}
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
 
-        <Card className="border-sky-200/80 bg-sky-50/30">
-          <CardContent className="p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wide text-sky-800">
-                Previsão Futura
-              </p>
-              <Clock className="h-4.5 w-4.5 text-sky-600" />
-            </div>
-            {loading ? (
-              <div
-                className="mt-2.5 h-8 w-28 animate-pulse rounded-lg bg-sky-200/60"
-                aria-label="Carregando"
-              />
-            ) : (
-              <p
-                className={cn(
-                  'mt-2 font-display text-2xl font-bold text-sky-800',
-                  privacyMode && 'text-slate-400 select-none',
-                )}
-              >
-                {maskCurrency(privacyMode, monthData.previsaoFutura)}
-              </p>
-            )}
-            <p className="mt-1 text-[11px] text-slate-500">Sessões futuras agendadas</p>
-          </CardContent>
-        </Card>
+                <Card
+                  data-finance-kpi="saldo"
+                  className="border-blue-200/80 bg-blue-50/40 overflow-hidden"
+                >
+                  <CardContent className="p-5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">
+                        Saldo do Mês
+                      </p>
+                      <TrendingUp className="h-4.5 w-4.5 shrink-0 text-blue-700" />
+                    </div>
+                    {loading ? (
+                      <div
+                        className="mt-2.5 h-8 w-28 animate-pulse rounded-lg bg-blue-200/70"
+                        aria-label="Carregando"
+                      />
+                    ) : (
+                      <p
+                        className={cn(
+                          'mt-2 font-display font-bold tabular-nums leading-tight break-words',
+                          getMoneySizeClass(saldoStr),
+                          monthData.saldoLiquido >= 0 ? 'text-blue-900' : 'text-rose-700',
+                          privacyMode && 'text-slate-400 select-none',
+                        )}
+                      >
+                        {saldoStr}
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+              </>
+            )
+          })()}
+        </div>
 
-        <Card>
-          <CardContent className="p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Despesas Pagas
-              </p>
-              <ArrowDownRight className="h-4.5 w-4.5 text-rose-600" />
-            </div>
-            {loading ? (
-              <div
-                className="mt-2.5 h-8 w-28 animate-pulse rounded-lg bg-slate-200/80"
-                aria-label="Carregando"
-              />
+        {/* Botão expandir/encolher detalhes secundários (salvo por psicólogo) */}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void setPref('financeiro_detalhes_abertos', !showFinanceDetails)}
+          >
+            {showFinanceDetails ? (
+              <>
+                <ChevronUp className="h-4 w-4" />
+                Ocultar detalhes
+              </>
             ) : (
-              <p
-                className={cn(
-                  'mt-2 font-display text-2xl font-bold text-rose-700',
-                  privacyMode && 'text-slate-400 select-none',
-                )}
-              >
-                {maskCurrency(privacyMode, monthData.despesasPagas)}
-              </p>
+              <>
+                <ChevronDown className="h-4 w-4" />
+                Ver detalhes (previsão e despesas)
+              </>
             )}
-            <p className="mt-1 text-[11px] text-slate-500">Saídas já quitadas</p>
-          </CardContent>
-        </Card>
+          </Button>
+        </div>
 
-        <Card className="border-orange-200/70 bg-orange-50/30">
-          <CardContent className="p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wide text-orange-800">
-                A Pagar
-              </p>
-              <Clock className="h-4.5 w-4.5 text-orange-600" />
-            </div>
-            {loading ? (
-              <div
-                className="mt-2.5 h-8 w-28 animate-pulse rounded-lg bg-orange-200/60"
-                aria-label="Carregando"
-              />
-            ) : (
-              <p
-                className={cn(
-                  'mt-2 font-display text-2xl font-bold text-orange-700',
-                  privacyMode && 'text-slate-400 select-none',
-                )}
-              >
-                {maskCurrency(privacyMode, monthData.aPagar)}
-              </p>
-            )}
-            <p className="mt-1 text-[11px] text-slate-500">Despesas pendentes</p>
-          </CardContent>
-        </Card>
+        {/* Detalhes secundários (Previsão Futura, Despesas Pagas e A Pagar) */}
+        {showFinanceDetails && (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {(() => {
+              const previsaoStr = maskCurrency(privacyMode, monthData.previsaoFutura)
+              const despPagasStr = maskCurrency(privacyMode, monthData.despesasPagas)
+              const aPagarStr = maskCurrency(privacyMode, monthData.aPagar)
+              return (
+                <>
+                  <Card className="border-sky-200/80 bg-sky-50/30 overflow-hidden">
+                    <CardContent className="p-5 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-sky-800">
+                          Previsão Futura
+                        </p>
+                        <Clock className="h-4.5 w-4.5 shrink-0 text-sky-600" />
+                      </div>
+                      {loading ? (
+                        <div
+                          className="mt-2.5 h-8 w-28 animate-pulse rounded-lg bg-sky-200/60"
+                          aria-label="Carregando"
+                        />
+                      ) : (
+                        <p
+                          className={cn(
+                            'mt-2 font-display font-bold tabular-nums leading-tight break-words text-sky-800',
+                            getMoneySizeClass(previsaoStr),
+                            privacyMode && 'text-slate-400 select-none',
+                          )}
+                        >
+                          {previsaoStr}
+                        </p>
+                      )}
+                    </CardContent>
+                  </Card>
 
-        <Card className="border-blue-200/80 bg-blue-50/40 sm:col-span-2 lg:col-span-1">
-          <CardContent className="p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">
-                Saldo do Mês
-              </p>
-              <TrendingUp className="h-4.5 w-4.5 text-blue-700" />
-            </div>
-            {loading ? (
-              <div
-                className="mt-2.5 h-8 w-28 animate-pulse rounded-lg bg-blue-200/70"
-                aria-label="Carregando"
-              />
-            ) : (
-              <p
-                className={cn(
-                  'mt-2 font-display text-2xl font-bold',
-                  monthData.saldoLiquido >= 0 ? 'text-blue-900' : 'text-rose-700',
-                  privacyMode && 'text-slate-400 select-none',
-                )}
-              >
-                {maskCurrency(privacyMode, monthData.saldoLiquido)}
-              </p>
-            )}
-            <p className="mt-1 text-[11px] text-blue-900/70">Recebido − Despesas pagas</p>
-          </CardContent>
-        </Card>
+                  <Card className="overflow-hidden">
+                    <CardContent className="p-5 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                          Despesas Pagas
+                        </p>
+                        <ArrowDownRight className="h-4.5 w-4.5 shrink-0 text-rose-600" />
+                      </div>
+                      {loading ? (
+                        <div
+                          className="mt-2.5 h-8 w-28 animate-pulse rounded-lg bg-slate-200/80"
+                          aria-label="Carregando"
+                        />
+                      ) : (
+                        <p
+                          className={cn(
+                            'mt-2 font-display font-bold tabular-nums leading-tight break-words text-rose-700',
+                            getMoneySizeClass(despPagasStr),
+                            privacyMode && 'text-slate-400 select-none',
+                          )}
+                        >
+                          {despPagasStr}
+                        </p>
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  <Card className="border-orange-200/70 bg-orange-50/30 overflow-hidden">
+                    <CardContent className="p-5 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-orange-800">
+                          A Pagar
+                        </p>
+                        <Clock className="h-4.5 w-4.5 shrink-0 text-orange-600" />
+                      </div>
+                      {loading ? (
+                        <div
+                          className="mt-2.5 h-8 w-28 animate-pulse rounded-lg bg-orange-200/60"
+                          aria-label="Carregando"
+                        />
+                      ) : (
+                        <p
+                          className={cn(
+                            'mt-2 font-display font-bold tabular-nums leading-tight break-words text-orange-700',
+                            getMoneySizeClass(aPagarStr),
+                            privacyMode && 'text-slate-400 select-none',
+                          )}
+                        >
+                          {aPagarStr}
+                        </p>
+                      )}
+                    </CardContent>
+                  </Card>
+                </>
+              )
+            })()}
+          </div>
+        )}
       </div>
 
       {/* Lista de pagamentos pendentes para cobrar (Cobrança Gentil) */}
@@ -953,71 +1014,103 @@ export function FinanceiroPage() {
         />
       )}
 
-      {/* Gráfico 6 meses */}
-      <Card>
-        <CardHeader className="border-b border-slate-100 pb-4">
-          <CardTitle className="text-base sm:text-lg">Receitas vs. Despesas (Últimos 6 meses)</CardTitle>
-          <CardDescription>Comparativo mensal do fluxo de caixa do consultório</CardDescription>
-        </CardHeader>
-        <CardContent className="pt-6">
-          {loading ? (
-            <div className="h-64 w-full animate-pulse rounded-2xl bg-slate-100" />
-          ) : privacyMode ? (
-            <div className="flex h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-6 text-center select-none">
-              <p className="text-sm font-semibold text-slate-700">
-                Gráfico financeiro oculto no Modo Privacidade
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Desligue o Modo Privacidade (Ctrl + Shift + P) para visualizar receitas e despesas.
-              </p>
-            </div>
-          ) : (
-            <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartSeries} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke={isDark ? '#243249' : '#E2E8F0'}
-                />
-                <XAxis
-                  dataKey="mes"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: isDark ? '#94A3B8' : '#64748B', fontSize: 12 }}
-                />
-                <YAxis
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: isDark ? '#94A3B8' : '#64748B', fontSize: 12 }}
-                  width={76}
-                  tickFormatter={(v: number) => `R$ ${v}`}
-                />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: '12px',
-                    border: `1px solid ${isDark ? '#334155' : palette.softRing}`,
-                    backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                    color: isDark ? '#f1f5f9' : '#0f172a',
-                    fontSize: '13px',
-                  }}
-                  formatter={(value, name) => [
-                    formatCurrency(Number(value ?? 0)),
-                    name === 'receitas' ? 'Receitas recebidas' : 'Despesas',
-                  ]}
-                />
-                <Legend
-                  wrapperStyle={{ fontSize: '12px' }}
-                  formatter={(val) => (val === 'receitas' ? 'Receitas' : 'Despesas')}
-                />
-                <Bar dataKey="receitas" fill={chartReceitaFill} radius={[8, 8, 0, 0]} maxBarSize={36} />
-                <Bar dataKey="despesas" fill={isDark ? '#64748B' : '#94A3B8'} radius={[8, 8, 0, 0]} maxBarSize={36} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-          )}
-        </CardContent>
-      </Card>
+      {/* Gráfico 6 meses: só ocupa altura real quando tem dados e respeita expandir/encolher */}
+      {(() => {
+        const hasChartData = chartSeries.some((row) => row.receitas > 0 || row.despesas > 0)
+        return (
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between gap-3 py-4">
+              <CardTitle className="text-base sm:text-lg">
+                Receitas e Despesas (6 meses)
+              </CardTitle>
+              {!loading && hasChartData && !privacyMode && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void setPref('financeiro_grafico_aberto', !showFinanceChart)}
+                  className="text-xs text-slate-600"
+                >
+                  {showFinanceChart ? (
+                    <>
+                      <ChevronUp className="h-4 w-4" />
+                      Encolher
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-4 w-4" />
+                      Expandir
+                    </>
+                  )}
+                </Button>
+              )}
+            </CardHeader>
+            {loading ? (
+              <CardContent className="pt-0 pb-5">
+                <div className="h-14 w-full animate-pulse rounded-xl bg-slate-100" />
+              </CardContent>
+            ) : privacyMode ? (
+              <CardContent className="pt-0 pb-4">
+                <p className="text-xs text-slate-500 select-none">
+                  Gráfico oculto no Modo Privacidade.
+                </p>
+              </CardContent>
+            ) : !hasChartData ? (
+              <CardContent className="pt-0 pb-4">
+                <p className="text-xs text-slate-500">
+                  Sem movimentações nos últimos 6 meses para exibir no gráfico.
+                </p>
+              </CardContent>
+            ) : showFinanceChart ? (
+              <CardContent className="border-t border-slate-100 pt-5">
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartSeries} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        vertical={false}
+                        stroke={isDark ? '#243249' : '#E2E8F0'}
+                      />
+                      <XAxis
+                        dataKey="mes"
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: isDark ? '#94A3B8' : '#64748B', fontSize: 12 }}
+                      />
+                      <YAxis
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: isDark ? '#94A3B8' : '#64748B', fontSize: 12 }}
+                        width={76}
+                        tickFormatter={(v: number) => `R$ ${v}`}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          borderRadius: '12px',
+                          border: `1px solid ${isDark ? '#334155' : palette.softRing}`,
+                          backgroundColor: isDark ? '#0f172a' : '#ffffff',
+                          color: isDark ? '#f1f5f9' : '#0f172a',
+                          fontSize: '13px',
+                        }}
+                        formatter={(value, name) => [
+                          formatCurrency(Number(value ?? 0)),
+                          name === 'receitas' ? 'Receitas recebidas' : 'Despesas',
+                        ]}
+                      />
+                      <Legend
+                        wrapperStyle={{ fontSize: '12px' }}
+                        formatter={(val) => (val === 'receitas' ? 'Receitas' : 'Despesas')}
+                      />
+                      <Bar dataKey="receitas" fill={chartReceitaFill} radius={[8, 8, 0, 0]} maxBarSize={36} />
+                      <Bar dataKey="despesas" fill={isDark ? '#64748B' : '#94A3B8'} radius={[8, 8, 0, 0]} maxBarSize={36} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            ) : null}
+          </Card>
+        )
+      })()}
 
       {/* Extrato Consolidado */}
       <Card>
