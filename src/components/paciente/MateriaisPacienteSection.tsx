@@ -962,6 +962,7 @@ export function MateriaisPacienteSection({
               <Button
                 type="button"
                 size="sm"
+                loading={generating}
                 disabled={generating || isAiLimitReached}
                 onClick={() => void handleGenerateWithAI()}
               >

@@ -29,8 +29,10 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Badge, Card, CardContent } from '@/components/ui/card'
 import { Input, Label } from '@/components/ui/input'
+import { SlidingTabPanel, SlidingTabs } from '@/components/ui/SlidingTabs'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
+import { emitToast } from '@/contexts/ToastContext'
 import { neon } from '@/lib/neon'
 import {
   buildSessionConfirmUrl,
@@ -509,45 +511,46 @@ export function PacienteDetalhesPage() {
             </div>
           </div>
 
-          {/* Navegação de abas */}
-          <div className="mt-6 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-            {(
-              [
-                { id: 'sessoes', label: `Evolução & Sessões (${sessoes.length})`, icon: CalendarClock },
+          {/* Navegação de abas deslizantes */}
+          <div className="mt-6 border-t border-slate-100 pt-4">
+            <SlidingTabs
+              ariaLabel="Seções do paciente"
+              activeTab={activeTab}
+              onChange={(next) => setActiveTab(next)}
+              tabs={[
+                {
+                  id: 'sessoes',
+                  label: `Evolução & Sessões (${sessoes.length})`,
+                  icon: <CalendarClock className="h-4 w-4" />,
+                },
                 {
                   id: 'documentos',
                   label: `Assistente IA & Documentos (${documentos.length})`,
-                  icon: Sparkles,
+                  icon: <Sparkles className="h-4 w-4" />,
                 },
                 {
                   id: 'materiais',
                   label: `Materiais do Paciente (${materiais.length})`,
-                  icon: BookOpen,
+                  icon: <BookOpen className="h-4 w-4" />,
                 },
-                { id: 'dados', label: 'Dados & Anamnese', icon: User },
-                { id: 'financeiro', label: 'Financeiro do Paciente', icon: Wallet },
-              ] as const
-            ).map(({ id: tabId, label, icon: Icon }) => (
-              <button
-                key={tabId}
-                type="button"
-                onClick={() => setActiveTab(tabId)}
-                className={cn(
-                  'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
-                  activeTab === tabId
-                    ? 'bg-blue-700 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-800',
-                )}
-              >
-                <Icon className="h-4 w-4" />
-                {label}
-              </button>
-            ))}
+                {
+                  id: 'dados',
+                  label: 'Dados & Anamnese',
+                  icon: <User className="h-4 w-4" />,
+                },
+                {
+                  id: 'financeiro',
+                  label: 'Financeiro do Paciente',
+                  icon: <Wallet className="h-4 w-4" />,
+                },
+              ]}
+            />
           </div>
         </CardContent>
       </Card>
 
-      {/* Conteúdo das 4 Abas */}
+      {/* Conteúdo das Abas com entrada calma */}
+      <SlidingTabPanel direction="right" panelKey={activeTab}>
       {activeTab === 'sessoes' && (
         <SessoesPacienteSection
           paciente={paciente}
@@ -576,6 +579,7 @@ export function PacienteDetalhesPage() {
           documentos={documentos}
           onDocumentSaved={() => {
             setSuccessMessage('Documento clínico salvo no histórico do paciente!')
+            emitToast('Documento clínico salvo no histórico.')
             void loadAll()
           }}
         />
@@ -607,11 +611,12 @@ export function PacienteDetalhesPage() {
           onMarcarPago={handleMarcarPago}
         />
       )}
+      </SlidingTabPanel>
 
       {/* Modal de confirmação: Inativar paciente com sessões futuras */}
       {pendingInactivation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-lg overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+        <div className="gp-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]">
+          <div className="gp-modal-in w-full max-w-lg overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
             <div className="border-b border-amber-100 bg-amber-50/80 px-6 py-4 flex items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
                 <AlertTriangle className="h-5 w-5" />

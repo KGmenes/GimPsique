@@ -17,6 +17,7 @@ import { InactivityLockGuard } from '@/components/security/InactivityLockGuard'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { PrivacyProvider } from '@/contexts/PrivacyContext'
 import { ThemeProvider } from '@/contexts/ThemeContext'
+import { ToastProvider } from '@/contexts/ToastContext'
 import { AdminPage } from '@/pages/AdminPage'
 import { AgendamentoPublicoPage } from '@/pages/AgendamentoPublicoPage'
 import { AgendaPage } from '@/pages/AgendaPage'
@@ -113,8 +114,9 @@ export function App() {
       <NonIndexableRouteSeoGuard />
       <AuthProvider>
         <ThemeProvider>
-          <PrivacyProvider>
-            <InactivityLockGuard>
+          <ToastProvider>
+            <PrivacyProvider>
+              <InactivityLockGuard>
               <Routes>
             {/* Raiz "/": página de vendas para visitantes deslogados; Dashboard ou Recepção para quem está logado */}
             <Route element={<RootHomeGate publicElement={<LandingPage />} />}>
@@ -218,8 +220,9 @@ export function App() {
 
             <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
-            </InactivityLockGuard>
-          </PrivacyProvider>
+              </InactivityLockGuard>
+            </PrivacyProvider>
+          </ToastProvider>
         </ThemeProvider>
       </AuthProvider>
     </BrowserRouter>

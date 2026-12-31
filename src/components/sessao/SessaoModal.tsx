@@ -27,6 +27,7 @@ import { Badge } from '@/components/ui/card'
 import { Input, Label, Select, Textarea } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
+import { emitToast } from '@/contexts/ToastContext'
 import {
   AiLimitReachedError,
   consultarUsoMensalIA,
@@ -1246,6 +1247,7 @@ export function SessaoModal({
       setExtremeDateWarning(null)
       setFutureStatusWarning(null)
       setZeroValueWarningOpen(false)
+      emitToast(isEditing ? 'Sessão atualizada.' : 'Sessão agendada com sucesso.')
       onSaved(saveReason)
       onClose()
     } catch (err) {
@@ -1268,6 +1270,7 @@ export function SessaoModal({
       const { error: delErr } = await neon.from('sessoes').delete().eq('id', sessaoInicial.id)
       if (delErr) throw new Error(delErr.message)
       setConfirmDeleteOpen(false)
+      emitToast('Sessão excluída.', 'info')
       onSaved('deleted')
       onClose()
     } catch (err) {
@@ -1278,8 +1281,8 @@ export function SessaoModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-5 backdrop-blur-[2px]">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+    <div className="gp-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-5 backdrop-blur-[2px]">
+      <div className="gp-modal-in flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-blue-950 via-blue-800 to-blue-700 px-6 py-4 text-white">
           <div className="flex items-center gap-3">
@@ -2928,7 +2931,7 @@ export function SessaoModal({
               >
                 Cancelar
               </Button>
-              <Button type="submit" disabled={submitting}>
+              <Button type="submit" loading={submitting} disabled={submitting}>
                 {submitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />

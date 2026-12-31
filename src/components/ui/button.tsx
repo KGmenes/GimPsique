@@ -7,6 +7,12 @@ type ButtonSize = 'sm' | 'md' | 'lg' | 'icon'
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant
   size?: ButtonSize
+  /** Exibe barra de progresso suave dentro do botão e impede duplo clique */
+  loading?: boolean
+  /** Texto opcional exibido enquanto loading está ativo */
+  loadingText?: string
+  /** Dispara um pulso discreto único (320ms) de confirmação */
+  confirmed?: boolean
 }
 
 const variantStyles: Record<ButtonVariant, string> = {
@@ -32,6 +38,11 @@ const sizeStyles: Record<ButtonSize, string> = {
 export function Button({
   variant = 'primary',
   size = 'md',
+  loading = false,
+  loadingText,
+  confirmed = false,
+  disabled,
+  children,
   className,
   type = 'button',
   ...props
@@ -39,15 +50,24 @@ export function Button({
   return (
     <button
       type={type}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={cn(
-        'inline-flex items-center justify-center gap-2 font-medium transition-all duration-150 cursor-pointer',
+        'relative inline-flex items-center justify-center gap-2 overflow-hidden font-medium transition-all duration-150 cursor-pointer',
+        'active:scale-[0.985] active:brightness-95 motion-reduce:active:scale-100',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2',
-        'disabled:pointer-events-none disabled:opacity-55',
+        'disabled:pointer-events-none disabled:opacity-65',
         variantStyles[variant],
         sizeStyles[size],
+        confirmed && 'gp-pulse-once',
         className,
       )}
       {...props}
-    />
+    >
+      <span className="inline-flex items-center justify-center gap-2">
+        {loading && loadingText ? loadingText : children}
+      </span>
+      {loading && <span aria-hidden="true" className="gp-btn-progress-bar" />}
+    </button>
   )
 }

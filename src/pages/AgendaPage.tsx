@@ -31,8 +31,10 @@ import { SessaoModal } from '@/components/sessao/SessaoModal'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Badge, Card, CardContent } from '@/components/ui/card'
+import { Select } from '@/components/ui/input'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
+import { emitToast } from '@/contexts/ToastContext'
 import { registrarAuditoriaFinanceira } from '@/lib/auditoriaFinanceira'
 import { copySessionConfirmationLink } from '@/lib/lembreteEmail'
 import { neon } from '@/lib/neon'
@@ -62,6 +64,7 @@ import {
   formatShortDatePtBr,
   formatTimePtBr,
 } from '@/lib/utils'
+import { useScrollRestoration } from '@/lib/useScrollRestoration'
 import { useVisualizacaoPrefs } from '@/lib/visualizacaoPrefs'
 import {
   SESSAO_STATUS_OPTIONS,
@@ -183,6 +186,8 @@ export function AgendaPage() {
   const [editingSessao, setEditingSessao] = useState<Sessao | null>(null)
   const [defaultModalDate, setDefaultModalDate] = useState<string | undefined>(undefined)
   const [copiedConfirmSessaoId, setCopiedConfirmSessaoId] = useState<string | null>(null)
+
+  useScrollRestoration('agenda', !loading)
 
   function isCardExpanded(sessaoId: string): boolean {
     if (sessaoId in cardToggles) return cardToggles[sessaoId]
@@ -1232,7 +1237,7 @@ export function AgendaPage() {
 
                           {/* Detalhes expandidos somente quando o psicólogo clicar */}
                           {expanded && (
-                            <div className="mt-2.5 pt-2.5 border-t border-slate-200/70 space-y-2.5 min-w-0">
+                            <div className="gp-expand-panel mt-2.5 pt-2.5 border-t border-slate-200/70 space-y-2.5 min-w-0">
                               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
                                 <span>{sessao.duracao_minutos} min</span>
                                 <span className="inline-flex items-center gap-1">
@@ -1279,10 +1284,11 @@ export function AgendaPage() {
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <button
                                     type="button"
-                                    onClick={() =>
+                                    onClick={() => {
                                       void handleQuickStatusChange(sessao.id, 'confirmada')
-                                    }
-                                    className="flex-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 transition-colors cursor-pointer"
+                                      emitToast('Sessão confirmada na agenda.')
+                                    }}
+                                    className="flex-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 active:scale-[0.98] transition-all cursor-pointer"
                                   >
                                     Confirmar
                                   </button>
@@ -1338,24 +1344,25 @@ export function AgendaPage() {
                                 <label className="sr-only" htmlFor={`status-${sessao.id}`}>
                                   Status da sessão
                                 </label>
-                                <select
+                                <Select
                                   id={`status-${sessao.id}`}
                                   aria-label="Alterar status da sessão"
                                   value={sessao.status}
-                                  onChange={(e) =>
+                                  onChange={(e) => {
                                     void handleQuickStatusChange(
                                       sessao.id,
                                       e.target.value as SessaoStatus,
                                     )
-                                  }
-                                  className="w-full max-w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 focus:border-blue-500 focus:outline-none cursor-pointer"
+                                    emitToast('Status da sessão atualizado.')
+                                  }}
+                                  className="h-9 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700"
                                 >
                                   {SESSAO_STATUS_OPTIONS.map((opt) => (
                                     <option key={opt.value} value={opt.value}>
                                       {opt.label}
                                     </option>
                                   ))}
-                                </select>
+                                </Select>
                               </div>
 
                               <div className="flex flex-wrap items-center gap-1.5">

@@ -559,6 +559,7 @@ export function DocumentosClinicosSection({
               <div className="flex flex-wrap items-center gap-2.5">
                 <Button
                   variant="secondary"
+                  loading={generatingAction === 'plano_terapeutico'}
                   disabled={generatingAction === 'plano_terapeutico' || isAiLimitReached}
                   onClick={() => void handleGenerateWithAI('plano_terapeutico')}
                   className="bg-white text-blue-950 hover:bg-blue-50 font-semibold"
@@ -578,6 +579,7 @@ export function DocumentosClinicosSection({
 
                 <Button
                   variant="secondary"
+                  loading={generatingAction === 'atividade_terapeutica'}
                   disabled={generatingAction === 'atividade_terapeutica' || isAiLimitReached}
                   onClick={() => void handleGenerateWithAI('atividade_terapeutica')}
                   className="bg-blue-600/80 text-white border border-white/20 hover:bg-blue-600 font-semibold"

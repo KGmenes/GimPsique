@@ -1777,7 +1777,7 @@ export function PacienteForm({
             </Button>
           )}
 
-          <Button type="submit" disabled={submitting}>
+          <Button type="submit" loading={submitting} disabled={submitting}>
             {submitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />

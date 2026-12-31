@@ -59,6 +59,7 @@ import {
   normalizeLogoFormato,
 } from '@/lib/personalizacao'
 import { usePageSeo } from '@/lib/seo'
+import { useElasticScroll } from '@/lib/useElasticScroll'
 import {
   criarCheckoutAssinaturaAsaas,
   evaluateSubscriptionAccess,
@@ -220,6 +221,26 @@ export function AppShell() {
     ignore: boolean
     axis: 'none' | 'h' | 'v'
   } | null>(null)
+  const sidebarNavRef = useRef<HTMLElement | null>(null)
+  useElasticScroll(sidebarNavRef)
+
+  // No celular, ao focar um campo de texto, rola suavemente para o teclado não tampar o campo nem o botão de salvar
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      if (window.innerWidth >= 768) return
+      const target = e.target as HTMLElement | null
+      if (!target) return
+      const tag = target.tagName
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA') return
+      const inputType = (target as HTMLInputElement).type
+      if (inputType === 'checkbox' || inputType === 'radio' || inputType === 'file') return
+      window.setTimeout(() => {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 240)
+    }
+    document.addEventListener('focusin', onFocusIn)
+    return () => document.removeEventListener('focusin', onFocusIn)
+  }, [])
 
   const displayName = psicologo?.nome || user?.name || 'Psicólogo(a)'
   const initials = getInitials(displayName)
@@ -556,6 +577,7 @@ export function AppShell() {
 
         {/* Navigation */}
         <nav
+          ref={sidebarNavRef}
           className={cn(
             'flex-1 overflow-y-auto py-5 space-y-1',
             isCollapsedDesktop ? 'px-2' : 'px-3',

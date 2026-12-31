@@ -3148,7 +3148,13 @@ export function ConfiguracoesPage() {
           Suas alterações nas seções acima ficam guardadas ao abrir ou recolher. Clique para salvar
           tudo.
         </p>
-        <Button type="submit" size="lg" disabled={saving}>
+        <Button
+          type="submit"
+          size="lg"
+          loading={saving}
+          confirmed={Boolean(success)}
+          disabled={saving}
+        >
           {saving ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />

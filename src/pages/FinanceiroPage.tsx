@@ -47,9 +47,11 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Input, Label, Select } from '@/components/ui/input'
+import { SlidingTabs } from '@/components/ui/SlidingTabs'
 import { useAuth } from '@/contexts/AuthContext'
 import { usePrivacy } from '@/contexts/PrivacyContext'
 import { useThemePreferences } from '@/contexts/ThemeContext'
+import { emitToast } from '@/contexts/ToastContext'
 import {
   listarAuditoriaFinanceira,
   registrarAuditoriaFinanceira,
@@ -64,6 +66,7 @@ import {
 import { neon } from '@/lib/neon'
 import { maskClinicalText, maskCurrency, maskPatientName } from '@/lib/privacy'
 import { getPendingReceitaSaudeMonths } from '@/lib/receitaSaude'
+import { useScrollRestoration } from '@/lib/useScrollRestoration'
 import { emitirReciboSessaoComRegistro } from '@/lib/recibos'
 import {
   canEmitirReciboSessao,
@@ -160,6 +163,8 @@ export function FinanceiroPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
+
+  useScrollRestoration('financeiro', !loading)
 
   // Modal Novo / Editar Lançamento
   const [modalOpen, setModalOpen] = useState(false)
@@ -679,50 +684,33 @@ export function FinanceiroPage() {
         </Alert>
       )}
 
-      {/* Alternador de seção: Movimentações vs Receita Saúde */}
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-xs">
-        <button
-          type="button"
-          onClick={() => setActiveSection('fluxo')}
-          className={cn(
-            'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
-            activeSection === 'fluxo'
-              ? 'bg-blue-700 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
-          )}
-        >
-          <Wallet className="h-4 w-4" />
-          Movimentações e Fluxo
-        </button>
+      {/* Alternador de seção: Movimentações vs Receita Saúde (aba deslizante) */}
+      <SlidingTabs
+        ariaLabel="Seções do Financeiro"
+        activeTab={activeSection}
+        onChange={(next) => setActiveSection(next)}
+        tabs={[
+          {
+            id: 'fluxo',
+            label: 'Movimentações e Fluxo',
+            icon: <Wallet className="h-4 w-4" />,
+          },
+          {
+            id: 'receita_saude',
+            label: 'Receita Saúde (Recibo oficial e-CAC)',
+            icon: <Receipt className="h-4 w-4" />,
+            badge:
+              !loading
+                ? getPendingReceitaSaudeMonths(sessoes, competenciasReceitaSaude).length || null
+                : null,
+          },
+        ]}
+      />
 
-        <button
-          type="button"
-          onClick={() => setActiveSection('receita_saude')}
-          className={cn(
-            'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer',
-            activeSection === 'receita_saude'
-              ? 'bg-blue-700 text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
-          )}
-        >
-          <Receipt className="h-4 w-4" />
-          Receita Saúde (Recibo oficial e-CAC)
-          {!loading &&
-            getPendingReceitaSaudeMonths(sessoes, competenciasReceitaSaude).length > 0 && (
-              <span
-                className={cn(
-                  'rounded-full px-2 py-0.5 text-[10px] font-bold',
-                  activeSection === 'receita_saude'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-amber-100 text-amber-800',
-                )}
-              >
-                {getPendingReceitaSaudeMonths(sessoes, competenciasReceitaSaude).length}
-              </span>
-            )}
-        </button>
-      </div>
-
+      <div
+        key={activeSection}
+        className={activeSection === 'receita_saude' ? 'gp-tab-panel-right' : 'gp-tab-panel-left'}
+      >
       {activeSection === 'receita_saude' ? (
         <ReceitaSaudeSection
           sessoes={sessoes}
@@ -1925,6 +1913,7 @@ export function FinanceiroPage() {
                         setError(res.error || 'Não foi possível registrar a cobrança no histórico.')
                       } else {
                         setSuccessMsg('Cobrança gentil registrada na sessão e no histórico!')
+                        emitToast('Cobrança gentil registrada no histórico.')
                         await loadFinanceiro()
                       }
                     } finally {
@@ -1949,6 +1938,7 @@ export function FinanceiroPage() {
       )}
         </>
       )}
+      </div>
     </div>
   )
 }
