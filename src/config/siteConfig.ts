@@ -8,8 +8,8 @@ export const SITE_CONFIG = {
   siteUrl: 'https://www.gimpsique.com.br',
   responsibleName: 'Kevin Gimenes',
   responsibleCity: 'São Paulo, SP',
-  // Quando a foto real do fundador for colocada em public/brand/kevin-gimenes.jpg, basta apontar aqui
-  founderPhotoUrl: '',
+  // Foto real do fundador exibida em /quem-faz
+  founderPhotoUrl: '/brand/kevin-gimenes.jpg',
   termsVersion: '2026-12-14',
   legalUpdatedAt: '24/12/2026',
   legalUpdatedIso: '2026-12-24',

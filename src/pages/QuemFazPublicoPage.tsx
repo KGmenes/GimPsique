@@ -111,7 +111,7 @@ export function QuemFazPublicoPage() {
                     src={SITE_CONFIG.founderPhotoUrl}
                     alt={`${SITE_CONFIG.responsibleName}, criador do GimPsique em ${SITE_CONFIG.responsibleCity}`}
                     onError={() => setPhotoFailed(true)}
-                    className="h-32 w-32 sm:h-36 sm:w-36 rounded-3xl object-cover border-2 border-[#0F3278]/15 shadow-sm"
+                    className="h-32 w-32 sm:h-36 sm:w-36 rounded-3xl object-cover object-[50%_28%] border-2 border-[#0F3278]/15 shadow-sm"
                   />
                 ) : (
                   <div
@@ -148,27 +148,28 @@ export function QuemFazPublicoPage() {
           {/* Por que o GimPsique nasceu */}
           <section className="space-y-4">
             <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#132E53]">
-              Por que criei o {SITE_CONFIG.brandName}
+              Por que criei o GimPsique
             </h2>
             <div className="rounded-3xl border border-[#DDD7CC] bg-white p-6 sm:p-8 space-y-4 text-sm sm:text-base text-stone-700 leading-relaxed">
               <p>
-                Acompanhar de perto a rotina de quem atende em consultório deixa uma coisa muito
-                clara: sobra tempo de menos e burocracia demais. Entre um atendimento e outro, o
-                profissional acaba dividido entre planilha financeira, agenda no papel ou no
-                celular, anotações soltas, lembrete digitado na mão e o peso de ter que cobrar quem
-                esqueceu de pagar.
+                Sempre fui ligado à psicologia. Sempre gostei de entender o lado humano, o porquê
+                das coisas, o que se passa dentro de uma pessoa.
               </p>
               <p>
-                Criei o <strong>{SITE_CONFIG.brandName}</strong> para juntar essa rotina inteira em
-                um único lugar calmo, direto e acessível: agenda com confirmação de presença em 1
-                clique, prontuário separado das anotações privadas, cobrança gentil pronta para
-                enviar, arquivo em lote do Receita Saúde (sem nunca pedir senha do gov.br) e até o
-                Cantinho Lúdico para quem atende crianças e adolescentes.
+                Cheguei a fazer um ano de faculdade de psicologia, mas o destino me levou para outro
+                caminho. Mesmo assim, continuo acreditando que minha maior inclinação, minha maior
+                aptidão, ainda é essa área.
               </p>
               <p>
-                A ideia nunca foi encher a tela de botões complicados ou fazer promessas vazias, e
-                sim construir uma ferramenta séria, com sigilo de verdade, preço justo e suporte
-                próximo para evoluir junto com quem usa no dia a dia.
+                Enquanto ainda não atuo como psicólogo, quis contribuir de outro jeito: tornar o dia
+                a dia de quem atende mais leve. Criei o GimPsique para o psicólogo se preocupar só
+                com o paciente, que é onde a atenção dele precisa estar. Agenda, prontuário,
+                financeiro, lembrete e cobrança, o sistema cuida junto com você.
+              </p>
+              <p>
+                Não é uma ferramenta fria de uma empresa distante. É um sistema feito por uma pessoa
+                que gosta dessa área, conhece a rotina de quem atende e responde pessoalmente quando
+                você precisa.
               </p>
             </div>
           </section>
